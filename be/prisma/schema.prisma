@@ -188,15 +188,13 @@ model Item {
   drawerId        String?
   drawer          Drawer?       @relation(fields: [drawerId], references: [id], onDelete: SetNull)
   slotPosition    String?       // Posisi slot eksplisit e.g. "SLOT-01"
-  customerName    String?
-  customerNik     String?
-  customerPhone   String?
   notes           String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   histories       ItemHistory[]
   poItems         POItem[]
+  sales           CustomerSale[]
   inboundOrderId  String?
   inboundOrder    InboundOrder? @relation("InboundItems", fields: [inboundOrderId], references: [id], onDelete: SetNull)
 
@@ -329,4 +327,26 @@ model AuditTrail {
   ipAddress       String?
 
   @@map("audit_trails")
+}
+
+// -------------------------------------------------------------
+// PENJUALAN KE NASABAH (PII nasabah dipisah dari tabel item)
+// -------------------------------------------------------------
+
+model CustomerSale {
+  id             String   @id @default(uuid())
+  invoiceNumber  String   @unique
+  itemId         String
+  item           Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  outletLocationId String
+  customerName   String
+  customerNik    String   // 16 digit
+  customerPhone  String?
+  salePrice      Float
+  totalWeight    Float
+  notes          String?
+  soldBy         String   // username petugas
+  soldAt         DateTime @default(now())
+
+  @@map("customer_sales")
 }

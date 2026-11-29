@@ -13,20 +13,43 @@ export function AuthProvider({ children }) {
   const router = useRouter();
 
   useEffect(() => {
-    // Check saved token & user on mount
     const savedToken = localStorage.getItem('pegadaian_token');
     const savedUser = localStorage.getItem('pegadaian_user');
 
-    if (savedToken && savedUser) {
+    if (!savedToken) {
+      setLoading(false);
+      return;
+    }
+
+    // Restore dulu dari localStorage agar UI tidak berkedip,
+    // lalu revalidasi ke /auth/me agar perubahan role/location/non-aktif terdeteksi.
+    if (savedUser) {
       try {
         setToken(savedToken);
         setUser(JSON.parse(savedUser));
       } catch (e) {
         localStorage.removeItem('pegadaian_token');
         localStorage.removeItem('pegadaian_user');
+        setLoading(false);
+        return;
       }
     }
-    setLoading(false);
+
+    apiRequest('/auth/me')
+      .then((res) => {
+        if (res?.success && res?.data?.user) {
+          setUser(res.data.user);
+          localStorage.setItem('pegadaian_user', JSON.stringify(res.data.user));
+        }
+      })
+      .catch((err) => {
+        // 401 (token invalid/expired) sudah ditangani interceptor di lib/api.js
+        // (hapus token + redirect /login). Cukup bersihkan state lokal di sini.
+        if (err?.status !== 401) {
+          console.error('Gagal memuat profil pengguna:', err);
+        }
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   const login = async (username, password) => {

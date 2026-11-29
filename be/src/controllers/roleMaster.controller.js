@@ -1,6 +1,9 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
-const { ALL_PERMISSIONS } = require('../scripts/setupRoles');
+const { ALL_PERMISSIONS, VALID_ROLE_CODES } = require('../scripts/setupRoles');
+
+// Batas jumlah master role dinamis agar enum Role Postgres tidak membengkak tak terkendali.
+const MAX_DYNAMIC_ROLES = 50;
 
 /**
  * Get all available permissions list grouped by modules
@@ -52,6 +55,21 @@ const createRole = async (req, res, next) => {
 
     const cleanCode = code.toUpperCase().trim().replace(/[^A-Z0-9_]/g, '_');
 
+    // Validasi kode role terhadap whitelist (mencegah enum Role Postgres berubah tak terkendali)
+    if (!VALID_ROLE_CODES.includes(cleanCode)) {
+      return sendError(
+        res,
+        `Kode peran '${cleanCode}' tidak dikenal. Gunakan salah satu peran bawaan: ${VALID_ROLE_CODES.join(', ')}.`,
+        400
+      );
+    }
+
+    // Cek batas jumlah role (mencegah enum membengkak)
+    const allRoles = await prisma.$queryRawUnsafe('SELECT code FROM role_masters');
+    if (allRoles.length >= MAX_DYNAMIC_ROLES) {
+      return sendError(res, `Batas maksimal ${MAX_DYNAMIC_ROLES} master role tercapai. Hapus role tak terpakai dahulu.`, 400);
+    }
+
     // Check duplicate code
     const existing = await prisma.$queryRawUnsafe(
       'SELECT id FROM role_masters WHERE code = $1 LIMIT 1',
@@ -65,11 +83,11 @@ const createRole = async (req, res, next) => {
     const finalPermissions = Array.isArray(permissions) ? permissions : [];
     const id = 'role-' + cleanCode.toLowerCase().replace(/_/g, '-');
 
-    // Ensure PostgreSQL Role enum accepts this new custom role
+    // Sinkronkan enum Role Postgres (cleanCode tervalidasi whitelist, aman dari injeksi)
     try {
       await prisma.$executeRawUnsafe(`ALTER TYPE "Role" ADD VALUE IF NOT EXISTS '${cleanCode}'`);
     } catch (enumErr) {
-      // Ignore if already exists or fails
+      // Ignore jika sudah ada
     }
 
     await prisma.$executeRawUnsafe(

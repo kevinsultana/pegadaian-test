@@ -402,8 +402,22 @@ if (require.main === module) {
     });
 }
 
+// Daftar peran sah — harus sinkron dengan enum Role di prisma/schema.prisma.
+// Dipakai untuk memvalidasi penugasan role pada master user & pembuatan role dinamis.
+const VALID_ROLE_CODES = [
+  'SUPER_ADMIN',
+  'HO_SUPERVISOR',
+  'HO_STAFF',
+  'HO_LOGISTICS',
+  'OUTLET_SUPERVISOR',
+  'OUTLET_STAFF',
+  'OUTLET_PETUGAS',
+  'SPI_AUDITOR',
+];
+
 module.exports = {
   ALL_PERMISSIONS,
   INITIAL_ROLES,
+  VALID_ROLE_CODES,
   setupRolesTable,
 };

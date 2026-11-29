@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
+const { VALID_ROLE_CODES } = require('../scripts/setupRoles');
 
 /**
  * List all users with filtering by location and role
@@ -68,6 +69,12 @@ const createUser = async (req, res, next) => {
         'Field username, password, fullName, role, dan locationId wajib diisi',
         400
       );
+    }
+
+    // Validasi role terhadap whitelist (mencegah privilege escalation ke role tak sah)
+    const requestedRole = String(role).toUpperCase();
+    if (!VALID_ROLE_CODES.includes(requestedRole)) {
+      return sendError(res, `Peran '${role}' tidak dikenal. Gunakan salah satu: ${VALID_ROLE_CODES.join(', ')}.`, 400);
     }
 
     const existingUser = await prisma.user.findUnique({
@@ -167,6 +174,12 @@ const updateUser = async (req, res, next) => {
     const targetRole = role !== undefined ? role : targetUser.role;
 
     if (locationId !== undefined || role !== undefined) {
+      // Validasi whitelist role (mencegah privilege escalation)
+      const targetRoleUpper = String(targetRole).toUpperCase();
+      if (!VALID_ROLE_CODES.includes(targetRoleUpper)) {
+        return sendError(res, `Peran '${targetRole}' tidak dikenal. Gunakan salah satu: ${VALID_ROLE_CODES.join(', ')}.`, 400);
+      }
+
       const loc = await prisma.location.findUnique({ where: { id: targetLocId } });
       if (loc) {
         const isOutletLoc = loc.type === 'OUTLET_HUB';

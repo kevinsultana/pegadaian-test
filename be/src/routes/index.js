@@ -2,7 +2,6 @@ const express = require('express');
 const authRoutes = require('./auth.routes');
 const hoCabinetRoutes = require('./hoCabinet.routes');
 const hoInventoryRoutes = require('./hoInventory.routes');
-const hoCheckoutRoutes = require('./hoCheckout.routes');
 const hoOrderRoutes = require('./hoOrder.routes');
 const hoInboundRoutes = require('./hoInbound.routes');
 const outletOrderRoutes = require('./outletOrder.routes');
@@ -35,7 +34,6 @@ router.use('/master', masterRoutes);
 // Head Office (HO) Management
 router.use('/ho', hoCabinetRoutes);
 router.use('/ho', hoInventoryRoutes);
-router.use('/ho', hoCheckoutRoutes);
 router.use('/ho/orders', hoOrderRoutes);
 router.use('/ho/inbound', hoInboundRoutes);
 

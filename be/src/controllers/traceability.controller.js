@@ -138,6 +138,10 @@ const getTraceabilityItems = async (req, res, next) => {
             orderBy: { timestamp: 'desc' },
             take: 1,
           },
+          sales: {
+            orderBy: { soldAt: 'desc' },
+            take: 1,
+          },
           _count: {
             select: {
               histories: true,
@@ -162,7 +166,7 @@ const getTraceabilityItems = async (req, res, next) => {
       } else if (it.currentStatus === 'IN_OUTLET') {
         locationLabel = `${location?.name || 'Cabang'} • ${cabinet?.name || cabinet?.code || 'Brankas'} › ${it.drawer?.name || 'Laci'}`;
       } else if (it.currentStatus === 'SOLD') {
-        locationLabel = `Terjual ke Nasabah (${it.customerName || 'Customer'})`;
+        locationLabel = `Terjual ke Nasabah (${it.sales?.[0]?.customerName || 'Customer'})`;
       } else if (it.currentStatus === 'ALLOCATED_PO') {
         locationLabel = 'Dialokasikan untuk PO Distribusi';
       }
@@ -270,6 +274,10 @@ const getItemLifecycleDetail = async (req, res, next) => {
         },
         histories: {
           orderBy: { timestamp: 'asc' },
+        },
+        sales: {
+          orderBy: { soldAt: 'desc' },
+          take: 1,
         },
       },
     });
@@ -416,6 +424,7 @@ const getItemLifecycleDetail = async (req, res, next) => {
 
     // Milestone 6: PENJUALAN KE NASABAH (CUSTOMER SALE)
     const saleHistory = item.histories.find((h) => h.event === 'OUTLET_CUSTOMER_SALE');
+    const saleRecord = item.sales?.[0] || null;
     if (saleHistory || item.currentStatus === 'SOLD') {
       milestones.push({
         step: 6,
@@ -426,9 +435,9 @@ const getItemLifecycleDetail = async (req, res, next) => {
         timestamp: saleHistory?.timestamp || item.updatedAt,
         actor: saleHistory?.actor || 'Kasir Outlet',
         details: {
-          customerName: item.customerName || 'Nasabah Cabang',
-          customerNik: item.customerNik || '-',
-          customerPhone: item.customerPhone || '-',
+          customerName: saleRecord?.customerName || 'Nasabah Cabang',
+          customerNik: saleRecord?.customerNik || '-',
+          customerPhone: saleRecord?.customerPhone || '-',
           description: saleHistory?.details || 'Keping emas ditebus / dibeli nasabah',
         },
       });
@@ -451,9 +460,9 @@ const getItemLifecycleDetail = async (req, res, next) => {
         qrCode: item.qrCode,
         rfidTag: item.rfidTag,
         slotPosition: item.slotPosition || '-',
-        customerName: item.customerName,
-        customerNik: item.customerNik,
-        customerPhone: item.customerPhone,
+        customerName: saleRecord?.customerName || null,
+        customerNik: saleRecord?.customerNik || null,
+        customerPhone: saleRecord?.customerPhone || null,
         currentLocation: {
           locationId: location?.id || null,
           locationName: location?.name || (item.currentStatus === 'IN_HO' ? 'Head Office Vault' : '-'),

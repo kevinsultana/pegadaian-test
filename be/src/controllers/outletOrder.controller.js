@@ -1,5 +1,6 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
+const { withIdRetry } = require('../utils/withIdRetry');
 
 // Helper untuk membangun kondisi Prisma OR query untuk brand (fleksibel terhadap spasi, underscore, casing)
 const buildBrandWhereConditions = (goldBrand) => {
@@ -208,29 +209,31 @@ const createDraftOrder = async (req, res) => {
     });
     if (!hoLocation) return sendError(res, 'Lokasi HO tidak ditemukan', 500);
 
-    const poId = await generatePoId();
+    const po = await withIdRetry(
+      generatePoId,
+      (poId) =>
+        prisma.purchaseOrder.create({
+          data: {
+            id: poId,
+            sourceLocId: hoLocation.id,
+            destLocId: targetDestLocId,
+            status: 'DRAFT',
+            notes,
+            requestedBy: user.username,
+            requestLines: {
+              create: requestLines.map((line) => ({
+                goldBrand: line.goldBrand,
+                weightGrams: Number(line.weightGrams),
+                qtyRequested: Number(line.qtyRequested),
+                notes: line.notes || null,
+              })),
+            },
+          },
+          include: { requestLines: true, destLocation: true },
+        })
+    );
 
-    const po = await prisma.purchaseOrder.create({
-      data: {
-        id: poId,
-        sourceLocId: hoLocation.id,
-        destLocId: targetDestLocId,
-        status: 'DRAFT',
-        notes,
-        requestedBy: user.username,
-        requestLines: {
-          create: requestLines.map((line) => ({
-            goldBrand: line.goldBrand,
-            weightGrams: Number(line.weightGrams),
-            qtyRequested: Number(line.qtyRequested),
-            notes: line.notes || null,
-          })),
-        },
-      },
-      include: { requestLines: true, destLocation: true },
-    });
-
-    return sendSuccess(res, po, `Draft PO ${poId} berhasil dibuat untuk ${destLocation.name}`, 201);
+    return sendSuccess(res, po, `Draft PO ${po.id} berhasil dibuat untuk ${destLocation.name}`, 201);
   } catch (err) {
     console.error(err);
     return sendError(res, 'Gagal membuat PO', 500);
@@ -375,14 +378,37 @@ const receiveOrder = async (req, res) => {
       where: {
         slot: { cabinet: { locationId: po.destLocId } },
       },
+      include: {
+        items: { where: { currentStatus: 'IN_OUTLET' }, select: { id: true } },
+      },
     });
 
-    // Update semua item PO menjadi IN_OUTLET dan pastikan drawer dialihkan ke outlet tujuan jika masih memegang laci HO
+    // Update semua item PO menjadi IN_OUTLET; item yang masih menunjuk laci HO dipindah
+    // ke laci default outlet. Laci default tak boleh melebihi kapasitasnya (cegah luber).
+    const itemsNeedingMove = po.items.filter(
+      (poi) => poi.item?.drawer?.slot?.cabinet?.locationId !== po.destLocId
+    );
+    if (
+      defaultOutletDrawer &&
+      itemsNeedingMove.length > 0 &&
+      defaultOutletDrawer.items.length + itemsNeedingMove.length > defaultOutletDrawer.capacity
+    ) {
+      return sendError(
+        res,
+        `Laci penerima default "${defaultOutletDrawer.name}" hanya memiliki ${Math.max(
+          0,
+          defaultOutletDrawer.capacity - defaultOutletDrawer.items.length
+        )} slot kosong, namun ${itemsNeedingMove.length} keping perlu direlokasi. Tambah/atur laci outlet dahulu.`,
+        400
+      );
+    }
+
     const itemUpdates = po.items.map((poi) => {
       const isStillInHo = poi.item?.drawer?.slot?.cabinet?.locationId !== po.destLocId;
       const updateData = { currentStatus: 'IN_OUTLET' };
       if (isStillInHo && defaultOutletDrawer) {
         updateData.drawerId = defaultOutletDrawer.id;
+        updateData.slotPosition = null; // posisi lama tak lagi valid di laci baru
       }
       return prisma.item.update({
         where: { id: poi.itemId },
@@ -549,9 +575,10 @@ const pairItemRfid = async (req, res) => {
     }
     const cleanRfid = rfidTag.trim().toUpperCase();
 
-    // Check PO existence & status
-    const po = await prisma.purchaseOrder.findUnique({
-      where: { id },
+    // Cek PO & isolasi antar-outlet (mencegah IDOR: hanya PO milik outlet sendiri)
+    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
+    const po = await prisma.purchaseOrder.findFirst({
+      where: whereClause,
       include: {
         items: { include: { item: true } },
         destLocation: true,

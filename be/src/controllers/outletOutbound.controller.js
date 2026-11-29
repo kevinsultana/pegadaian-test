@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
 const { generateQrDataUrl } = require('../utils/qrcode');
+const { withIdRetry } = require('../utils/withIdRetry');
 
 /**
  * Get available items in current outlet (for selection in outbound modals)
@@ -136,6 +137,11 @@ const createCustomerSale = async (req, res, next) => {
     if (!customerNik || !customerNik.trim()) {
       return sendError(res, 'NIK nasabah wajib diisi', 400);
     }
+    // Validasi NIK 16 digit (poin #12)
+    const cleanNik = customerNik.trim();
+    if (!/^\d{16}$/.test(cleanNik)) {
+      return sendError(res, 'NIK nasabah harus terdiri dari 16 digit angka.', 400);
+    }
 
     let targetLocId = user.locationId;
     if (user.role === 'SUPER_ADMIN') {
@@ -189,44 +195,68 @@ const createCustomerSale = async (req, res, next) => {
       : `INV-OUT-${Date.now().toString().slice(-8)}`;
 
     const totalWeight = items.reduce((acc, it) => acc + (it.weight || 0), 0);
-    const parsedPrice = salePrice ? parseFloat(salePrice) : totalWeight * 1450000;
+    // Harga jual wajib disetel eksplisit oleh petugas; tidak ada lagi harga default ajaib.
+    const parsedPrice = salePrice !== undefined && salePrice !== null && String(salePrice).trim() !== ''
+      ? parseFloat(salePrice)
+      : null;
 
-    // Execute transaction: update items, record item history, record audit trail
+    if (parsedPrice === null || isNaN(parsedPrice) || parsedPrice <= 0) {
+      return sendError(
+        res,
+        'Harga jual (salePrice) wajib diisi dengan angka lebih besar dari 0.',
+        400
+      );
+    }
+
+    // Execute transaction: update items, record CustomerSale, item history, audit trail
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Update items
+      // 1. Update items (PII nasabah TIDAK lagi disimpan di tabel item)
       for (const it of items) {
         await tx.item.update({
           where: { id: it.id },
           data: {
             currentStatus: 'SOLD',
-            customerName: customerName.trim(),
-            customerNik: customerNik.trim(),
-            customerPhone: customerPhone ? customerPhone.trim() : null,
             drawerId: null,
             slotPosition: null,
-            notes: `[TERJUAL KE NASABAH] Inv: ${cleanInvoice} - Rp ${parsedPrice.toLocaleString('id-ID')} - ${notes || 'Pembelian emas langsung di cabang'}`,
+            notes: `[TERJUAL KE NASABAH] Inv: ${cleanInvoice} - Rp ${parsedPrice.toLocaleString('id-ID')}`,
           },
         });
 
-        // 2. Item History
+        // 2. Item History (tanpa PII)
         await tx.itemHistory.create({
           data: {
             itemId: it.id,
             event: 'OUTLET_CUSTOMER_SALE',
             actor: user.username,
             locationCode: location.code,
-            details: `Emas ${it.id} (${it.brand} ${it.weight}g) resmi terjual kepada ${customerName} (NIK: ${customerNik}). Invoice: ${cleanInvoice}. Nilai: Rp ${parsedPrice.toLocaleString('id-ID')}. Emas dikeluarkan dari ${it.drawer?.name || 'Vault'}.`,
+            details: `Emas ${it.id} (${it.brand} ${it.weight}g) terjual. Invoice: ${cleanInvoice}. Nilai: Rp ${parsedPrice.toLocaleString('id-ID')}. Emas dikeluarkan dari ${it.drawer?.name || 'Vault'}.`,
           },
         });
       }
 
-      // 3. Audit Trail
+      // 2b. Catat transaksi penjualan + PII nasabah di tabel terpisah (satu baris per invoice)
+      await tx.customerSale.create({
+        data: {
+          invoiceNumber: cleanInvoice,
+          itemId: items[0].id, // keping pertama sebagai referensi utama
+          outletLocationId: targetLocId,
+          customerName: customerName.trim(),
+          customerNik: cleanNik,
+          customerPhone: customerPhone ? customerPhone.trim() : null,
+          salePrice: parsedPrice,
+          totalWeight,
+          notes: notes ? notes.trim() : null,
+          soldBy: user.username,
+        },
+      });
+
+      // 3. Audit Trail (tanpa PII)
       await tx.auditTrail.create({
         data: {
           action: 'OUTLET_CUSTOMER_SALE',
           actor: user.username,
           locationCode: location.code,
-          details: `Penjualan ${items.length} keping emas (${totalWeight}g) ke nasabah ${customerName} (Inv: ${cleanInvoice}, Rp ${parsedPrice.toLocaleString('id-ID')})`,
+          details: `Penjualan ${items.length} keping emas (${totalWeight}g). Invoice: ${cleanInvoice}, Rp ${parsedPrice.toLocaleString('id-ID')}`,
           ipAddress: req.ip,
         },
       });
@@ -328,15 +358,15 @@ const createExternalMutationPO = async (req, res, next) => {
       );
     }
 
-    // Generate PO ID for Mutation
+    // Generate PO ID for Mutation (dengan retry bila ID bentrok karena request konkuren)
     const now = new Date();
     const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const countToday = await prisma.purchaseOrder.count({
-      where: {
-        id: { startsWith: `MUT-${yearMonth}` },
-      },
-    });
-    const poId = `MUT-${yearMonth}-${String(countToday + 1).padStart(4, '0')}`;
+    const generateMutationPoId = async () => {
+      const countToday = await prisma.purchaseOrder.count({
+        where: { id: { startsWith: `MUT-${yearMonth}` } },
+      });
+      return `MUT-${yearMonth}-${String(countToday + 1).padStart(4, '0')}`;
+    };
     const cleanTracking = trackingNumber && trackingNumber.trim()
       ? trackingNumber.trim()
       : `RESI-MUT-${Date.now().toString().slice(-8)}`;
@@ -357,7 +387,7 @@ const createExternalMutationPO = async (req, res, next) => {
       lineGroups[key].qtyRequested += 1;
     });
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withIdRetry(generateMutationPoId, (poId) => prisma.$transaction(async (tx) => {
       // 1. Create PurchaseOrder for inter-outlet transfer
       const po = await tx.purchaseOrder.create({
         data: {
@@ -586,49 +616,34 @@ const getOutboundOrders = async (req, res, next) => {
     });
     if (!location) return sendError(res, 'Lokasi outlet tidak ditemukan', 404);
 
-    // 1. Fetch Customer Sales (Items with SOLD status and customer info)
-    const customerSalesItems = await prisma.item.findMany({
-      where: {
-        currentStatus: 'SOLD',
-        histories: {
-          some: {
-            event: 'OUTLET_CUSTOMER_SALE',
-            locationCode: location.code,
-          },
-        },
-      },
-      include: {
-        histories: {
-          where: { event: 'OUTLET_CUSTOMER_SALE' },
-          orderBy: { timestamp: 'desc' },
-          take: 1,
-        },
-      },
-      orderBy: { updatedAt: 'desc' },
+    // 1. Fetch Customer Sales (PII nasabah kini dari tabel customer_sales)
+    const customerSales = await prisma.customerSale.findMany({
+      where: { outletLocationId: targetLocId },
+      include: { item: true },
+      orderBy: { soldAt: 'desc' },
     });
 
-    const formattedSales = customerSalesItems.map((it) => {
-      const h = it.histories?.[0];
-      return {
-        id: `SALE-${it.id}`,
-        type: 'CUSTOMER_SALE',
-        typeName: 'Penjualan ke Nasabah',
-        item: {
-          id: it.id,
-          brand: it.brand,
-          weight: it.weight,
-          purity: it.purity,
-          rfidTag: it.rfidTag,
-        },
-        customerName: it.customerName || 'Nasabah Cabang',
-        customerNik: it.customerNik || '-',
-        customerPhone: it.customerPhone || '-',
-        timestamp: h?.timestamp || it.updatedAt,
-        actor: h?.actor || 'Petugas Cabang',
-        notes: it.notes || h?.details || '-',
-        status: 'COMPLETED',
-      };
-    });
+    const formattedSales = customerSales.map((sale) => ({
+      id: `SALE-${sale.itemId}`,
+      type: 'CUSTOMER_SALE',
+      typeName: 'Penjualan ke Nasabah',
+      item: {
+        id: sale.item?.id,
+        brand: sale.item?.brand,
+        weight: sale.item?.weight,
+        purity: sale.item?.purity,
+        rfidTag: sale.item?.rfidTag,
+      },
+      customerName: sale.customerName,
+      customerNik: sale.customerNik,
+      customerPhone: sale.customerPhone || '-',
+      invoiceNumber: sale.invoiceNumber,
+      salePrice: sale.salePrice,
+      timestamp: sale.soldAt,
+      actor: sale.soldBy,
+      notes: sale.notes || '-',
+      status: 'COMPLETED',
+    }));
 
     // 2. Fetch External Mutations (PurchaseOrders where sourceLocId = targetLocId)
     const externalMutationPOs = await prisma.purchaseOrder.findMany({

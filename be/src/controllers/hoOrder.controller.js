@@ -68,6 +68,8 @@ const buildBrandWhereConditions = (goldBrand) => {
 };
 
 // Helper: Analisis ketersediaan stok fisik di HO untuk requestLines
+// ponytail: query dijalankan ulang tiap panggilan (dipakai 2x per halaman order: detail + check-stock).
+// Tanpa cache eksplisit — bila latensi terasa saat stok besar, tambahkan memo/Redis di sini.
 async function analyzeStockForLines(requestLines) {
   const linesWithStock = await Promise.all(
     (requestLines || []).map(async (line) => {
@@ -856,6 +858,11 @@ const removePickedItem = async (req, res) => {
       return brandMatch && Number(line.weightGrams) === Number(item.weight);
     });
 
+    // Cegah qtyFulfilled menjadi negatif bila baris tak cocok / sudah 0
+    if (matchedLine && matchedLine.qtyFulfilled <= 0) {
+      return sendError(res, `Tidak ada keping terpicking pada baris ${matchedLine.goldBrand} ${matchedLine.weightGrams}g untuk dihapus.`, 400);
+    }
+
     await prisma.$transaction([
       prisma.pOItem.deleteMany({ where: { poId: id, itemId } }),
       prisma.item.update({
@@ -938,6 +945,16 @@ const dispatchOrder = async (req, res) => {
           data: { currentStatus: 'IN_TRANSIT' },
         })
       ),
+      // Audit trail: dispatch emas keluar vault HO adalah operasi fisik krusial
+      prisma.auditTrail.create({
+        data: {
+          action: isPartial ? 'DISPATCH_PO_PARTIAL' : 'DISPATCH_PO',
+          actor: user.username,
+          locationCode: po.sourceLocation?.code || 'HO-CENTRAL',
+          details: `Dispatch PO ${id} ke kurir ${kurirName} (${vehicleNumber}). ${po.items.length} keping dikirim, tracking ${trackingNumber}.${isPartial ? ' Status: PARTIAL_HOLD (sebagian).' : ''}`,
+          ipAddress: req.ip,
+        },
+      }),
     ]);
 
     return sendSuccess(

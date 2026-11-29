@@ -30,7 +30,7 @@ router.get('/inventory/summary', getHoDashboardStats);
 
 /**
  * @openapi
- * /ho/items:
+ * /ho/inventory:
  *   get:
  *     summary: Ambil daftar seluruh keping emas di lemari HO
  *     tags: [Inventori Emas HO]
@@ -38,49 +38,18 @@ router.get('/inventory/summary', getHoDashboardStats);
  *       200:
  *         description: Daftar inventori keping emas
  */
-router.get('/items', getHoInventory);
 router.get('/inventory', getHoInventory);
 
-/**
- * @openapi
- * /ho/items/scan:
- *   get:
- *     summary: Cari keping emas berdasarkan scan QR Code
- *     tags: [Inventori Emas HO]
- *     parameters:
- *       - in: query
- *         name: qr
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: Data keping emas ditemukan
- */
-router.get('/items/scan', getItemByQrCode);
+// Scan / cari keping emas via QR Code (?qr=...)
+router.get('/inventory/scan', getItemByQrCode);
 
-/**
- * @openapi
- * /ho/items/{itemId}/label:
- *   get:
- *     summary: Ambil data gambar QR Code untuk dicetak stiker keping emas
- *     tags: [Inventori Emas HO]
- *     parameters:
- *       - in: path
- *         name: itemId
- *         required: true
- *         schema: { type: string }
- *     responses:
- *       200:
- *         description: Base64 data URL QR Code
- */
-router.get('/items/:itemId/label', getItemPrintableLabel);
-router.get('/items/:itemId', getItemPrintableLabel);
-router.get('/inventory/:itemId', getItemPrintableLabel);
+// Detail & label cetak stiker QR keping emas
 router.get('/inventory/:itemId/label', getItemPrintableLabel);
+router.get('/inventory/:itemId', getItemPrintableLabel);
 
 /**
  * @openapi
- * /ho/items/inbound:
+ * /ho/inventory/inbound:
  *   post:
  *     summary: Inbound pendaftaran keping emas baru masuk ke laci lemari HO
  *     tags: [Inventori Emas HO]
@@ -95,26 +64,11 @@ router.get('/inventory/:itemId/label', getItemPrintableLabel);
  *         description: Keping emas berhasil didaftarkan
  */
 router.post(
-  '/items/inbound',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
-  registerInboundItem
-);
-router.post(
   '/inventory/inbound',
   requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
   registerInboundItem
 );
 
-router.put(
-  '/items/:id',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
-  updateItem
-);
-router.delete(
-  '/items/:id',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
-  deleteItem
-);
 router.put(
   '/inventory/:id',
   requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),

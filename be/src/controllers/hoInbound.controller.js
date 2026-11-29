@@ -1,6 +1,7 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
 const { generateQrDataUrl, buildItemQrPayload } = require('../utils/qrcode');
+const { withIdRetry } = require('../utils/withIdRetry');
 
 /**
  * Generate sequential Inbound Order ID: INB-YYYYMM-XXXX
@@ -207,52 +208,55 @@ const createInboundOrder = async (req, res, next) => {
       }
     }
 
-    const orderId = await generateInboundOrderId();
     const status = submitImmediately ? 'PENDING_APPROVAL' : 'DRAFT';
     const requestedBy = req.user?.username || 'admin';
 
-    const newOrder = await prisma.$transaction(async (tx) => {
-      const order = await tx.inboundOrder.create({
-        data: {
-          id: orderId,
-          supplierName: supplierName.trim(),
-          notes: notes ? notes.trim() : null,
-          status,
-          requestedBy,
-          expectedDate: expectedDate ? new Date(expectedDate) : null,
-          lines: {
-            create: lines.map((l) => ({
-              goldBrand: l.goldBrand.trim().toUpperCase(),
-              weightGrams: parseFloat(l.weightGrams),
-              purity: l.purity ? l.purity.trim() : '999.9',
-              qtyRequested: parseInt(l.qtyRequested, 10),
-              notes: l.notes ? l.notes.trim() : null,
-            })),
-          },
-        },
-        include: { lines: true },
-      });
+    const newOrder = await withIdRetry(
+      generateInboundOrderId,
+      (orderId) =>
+        prisma.$transaction(async (tx) => {
+          const order = await tx.inboundOrder.create({
+            data: {
+              id: orderId,
+              supplierName: supplierName.trim(),
+              notes: notes ? notes.trim() : null,
+              status,
+              requestedBy,
+              expectedDate: expectedDate ? new Date(expectedDate) : null,
+              lines: {
+                create: lines.map((l) => ({
+                  goldBrand: l.goldBrand.trim().toUpperCase(),
+                  weightGrams: parseFloat(l.weightGrams),
+                  purity: l.purity ? l.purity.trim() : '999.9',
+                  qtyRequested: parseInt(l.qtyRequested, 10),
+                  notes: l.notes ? l.notes.trim() : null,
+                })),
+              },
+            },
+            include: { lines: true },
+          });
 
-      // Audit Trail
-      await tx.auditTrail.create({
-        data: {
-          action: 'CREATE_INBOUND_ORDER',
-          actor: requestedBy,
-          locationCode: req.user?.location?.code || 'HO-CENTRAL',
-          details: `Membuat PO Inbound ${orderId} dari ${supplierName} (${lines.length} tipe emas, status: ${status})`,
-          ipAddress: req.ip,
-        },
-      });
+          // Audit Trail
+          await tx.auditTrail.create({
+            data: {
+              action: 'CREATE_INBOUND_ORDER',
+              actor: requestedBy,
+              locationCode: req.user?.location?.code || 'HO-CENTRAL',
+              details: `Membuat PO Inbound ${orderId} dari ${supplierName} (${lines.length} tipe emas, status: ${status})`,
+              ipAddress: req.ip,
+            },
+          });
 
-      return order;
-    });
+          return order;
+        })
+    );
 
     return sendSuccess(
       res,
       newOrder,
       submitImmediately
-        ? `PO Inbound ${orderId} berhasil dibuat dan diajukan untuk persetujuan Supervisor HO`
-        : `Draft PO Inbound ${orderId} berhasil disimpan`,
+        ? `PO Inbound ${newOrder.id} berhasil dibuat dan diajukan untuk persetujuan Supervisor HO`
+        : `Draft PO Inbound ${newOrder.id} berhasil disimpan`,
       201
     );
   } catch (err) {
@@ -402,23 +406,27 @@ const receiveInboundGoods = async (req, res, next) => {
       return sendError(res, `Hanya PO Inbound yang sudah disetujui (APPROVED) yang dapat diterima fisiknya`, 400);
     }
 
-    const updated = await prisma.inboundOrder.update({
-      where: { id },
-      data: {
-        status: 'RECEIVING',
-        receivedBy: order.receivedBy || actor,
-      },
-      include: { lines: true },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const order = await tx.inboundOrder.update({
+        where: { id },
+        data: {
+          status: 'RECEIVING',
+          receivedBy: order.receivedBy || actor,
+        },
+        include: { lines: true },
+      });
 
-    await prisma.auditTrail.create({
-      data: {
-        action: 'RECEIVE_INBOUND_GOODS',
-        actor,
-        locationCode: req.user?.location?.code || 'HO-CENTRAL',
-        details: `Penerimaan fisik barang untuk PO Inbound ${id} dari ${order.supplierName}. Siap put-away ke vault.`,
-        ipAddress: req.ip,
-      },
+      await tx.auditTrail.create({
+        data: {
+          action: 'RECEIVE_INBOUND_GOODS',
+          actor,
+          locationCode: req.user?.location?.code || 'HO-CENTRAL',
+          details: `Penerimaan fisik barang untuk PO Inbound ${id} dari ${order.supplierName}. Siap put-away ke vault.`,
+          ipAddress: req.ip,
+        },
+      });
+
+      return order;
     });
 
     return sendSuccess(res, updated, `Barang fisik PO Inbound ${id} berhasil dikonfirmasi tiba di HO. Silakan lakukan proses put-away per keping ke lemari vault.`, 200);
@@ -613,14 +621,6 @@ const putAwayItem = async (req, res, next) => {
       return sendError(res, `Laci ${drawerCode} tidak ditemukan di sistem`, 404);
     }
 
-    // Expand capacity if filled
-    if (drawer.items.length >= drawer.capacity) {
-      await prisma.drawer.update({
-        where: { id: drawer.id },
-        data: { capacity: drawer.items.length + 10 },
-      });
-    }
-
     // Format slotPosition
     let formattedSlotPos = slotPosition;
     if (typeof slotPosition === 'number' || (!isNaN(slotPosition) && !String(slotPosition).startsWith('SLOT-'))) {
@@ -634,8 +634,19 @@ const putAwayItem = async (req, res, next) => {
     const qrDataUrl = await generateQrDataUrl(qrPayload);
     const actor = req.user?.username || 'staff_ho';
 
+    // Catat kapasitas efektif laci agar bisa diperluas DI DALAM transaksi (konsisten bila gagal).
+    const drawerIsFull = drawer.items.length >= drawer.capacity;
+
     // Transaction for saving Item and updating Inbound Order
     const result = await prisma.$transaction(async (tx) => {
+      // 0. Perluas kapasitas laci bila penuh — di dalam transaksi agar ikut ter-rollback.
+      if (drawerIsFull) {
+        await tx.drawer.update({
+          where: { id: drawer.id },
+          data: { capacity: drawer.items.length + 10 },
+        });
+      }
+
       // 1. Create Item
       const newItem = await tx.item.create({
         data: {
