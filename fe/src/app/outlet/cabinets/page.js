@@ -12,6 +12,7 @@ export default function HubCabinetsPage() {
   const [zones, setZones] = useState([]);
   const [products, setProducts] = useState([]);
   const [activeProduct, setActiveProduct] = useState('ALL');
+  const [activeZoneCode, setActiveZoneCode] = useState('ALL');
   const [cabZoneTarget, setCabZoneTarget] = useState(null);
   const [cabForm, setCabForm] = useState({ cabinetNumber: '04', name: '' });
 
@@ -93,10 +94,20 @@ export default function HubCabinetsPage() {
               Produk {p.code} ({p.brandName || p.name})
             </button>
           ))}
+          <select
+            value={activeZoneCode}
+            onChange={(e) => setActiveZoneCode(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+          >
+            <option value="ALL">Semua Kode Zona ({zones.length})</option>
+            {zones.map((z) => (
+              <option key={z.id} value={z.code}>{z.code} — {z.name}</option>
+            ))}
+          </select>
         </div>
 
         <div className="space-y-5">
-          {zones.map((z) => (
+          {zones.filter((z) => activeZoneCode === 'ALL' || z.code === activeZoneCode).map((z) => (
             <div key={z.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                 <div className="flex items-center gap-2">

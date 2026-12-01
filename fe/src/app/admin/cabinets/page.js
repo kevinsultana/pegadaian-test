@@ -304,7 +304,7 @@ export default function MasterCabinetsPage() {
 
             <div className="grid grid-cols-2 md:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Level Rak (Z)</label>
+                <label className="block font-medium text-slate-600 mb-1">Tingkat / Level (Z)</label>
                 <input
                   type="number"
                   min={1}
@@ -316,22 +316,40 @@ export default function MasterCabinetsPage() {
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Sumbu X (Kolom Bin)</label>
+                <label className="block font-medium text-slate-600 mb-1">Kolom Bin (Sumbu X)</label>
                 <input
                   disabled={Boolean(editingCab)}
-                  placeholder="A,B,C"
+                  placeholder="A,B,C atau 3"
                   value={form.binColsText}
-                  onChange={(e) => setForm({ ...form, binColsText: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    const val = e.target.value.toUpperCase();
+                    if (/^\d+$/.test(val.trim())) {
+                      const cnt = Math.min(10, Math.max(1, Number(val)));
+                      const letters = Array.from({ length: cnt }, (_, i) => String.fromCharCode(65 + i)).join(',');
+                      setForm({ ...form, binColsText: letters });
+                    } else {
+                      setForm({ ...form, binColsText: val });
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono disabled:bg-slate-100"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Sumbu Y (Baris Bin)</label>
+                <label className="block font-medium text-slate-600 mb-1">Baris Bin (Sumbu Y)</label>
                 <input
                   disabled={Boolean(editingCab)}
-                  placeholder="1,2,3"
+                  placeholder="1,2,3 atau 3"
                   value={form.binRowsText}
-                  onChange={(e) => setForm({ ...form, binRowsText: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (/^\d+$/.test(val.trim()) && !val.includes(',')) {
+                      const cnt = Math.min(10, Math.max(1, Number(val)));
+                      const nums = Array.from({ length: cnt }, (_, i) => i + 1).join(',');
+                      setForm({ ...form, binRowsText: nums });
+                    } else {
+                      setForm({ ...form, binRowsText: val });
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono disabled:bg-slate-100"
                 />
               </div>
@@ -357,7 +375,7 @@ export default function MasterCabinetsPage() {
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Maks Level (kg)</label>
+                <label className="block font-medium text-slate-600 mb-1">Maks Tingkat (kg)</label>
                 <input
                   type="number"
                   step="0.1"
@@ -372,7 +390,7 @@ export default function MasterCabinetsPage() {
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="font-bold text-emerald-900">
-                    Live Preview Kode: <span className="font-mono">{previewInfo.cabCode}</span> | Total: {previewInfo.lvls} Level × {previewInfo.binsPerLevel} Bin ({previewInfo.firstBin}..{previewInfo.lastBin}) = {previewInfo.totalBins} Bin
+                    Preview Unotek: <span className="font-mono">{previewInfo.cabCode}</span> dengan {previewInfo.lvls} Tingkat × {parsedCols.length} Kolom ({parsedCols[0]}-{parsedCols[parsedCols.length - 1]}) × {parsedRows.length} Baris ({parsedRows[0]}-{parsedRows[parsedRows.length - 1]}) = {previewInfo.totalBins} Bin
                   </div>
                   <div className="text-[11px] text-emerald-700 font-mono mt-0.5">
                     Contoh Bin: {previewInfo.sampleDisplay} (Unotek 10-karakter: {previewInfo.sampleUnotek})

@@ -150,7 +150,7 @@ export default function MasterZonesPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Layers className="w-6 h-6 text-emerald-700" />
-              Master Data Zonasi (MD-001)
+              Master Kode Zonasi (MD-001)
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Pengelolaan zona 3 karakter per Lokasi Unit (Vault 10 / Hub 20+) dengan segregasi Produk (A/B/C) dan Kepemilikan.
@@ -282,6 +282,64 @@ export default function MasterZonesPage() {
                     ))}
                   </select>
                 </div>
+
+                {!editingZone && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="font-bold text-slate-700 text-[11px]">Builder Kode Zona 3 Karakter (Area + Blok + Produk)</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Digit 1: Area</label>
+                        <select
+                          value={form.code.charAt(0) || 'V'}
+                          onChange={(e) => {
+                            const d1 = e.target.value;
+                            const d2 = form.code.charAt(1) || '1';
+                            const d3 = form.productCode || 'A';
+                            setForm({ ...form, code: `${d1}${d2}${d3}` });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+                        >
+                          {[
+                            { c: 'V', l: 'V - Vault Storage' },
+                            { c: 'R', l: 'R - Receiving' },
+                            { c: 'T', l: 'T - Tagging/QC' },
+                            { c: 'S', l: 'S - Staging' },
+                            { c: 'Q', l: 'Q - Quarantine' },
+                            { c: 'H', l: 'H - Hub Storage' },
+                            { c: 'D', l: 'D - Display' },
+                            { c: 'G', l: 'G - Gadai (Pawn)' },
+                            { c: 'N', l: 'N - Titipan' },
+                          ].map((opt) => (
+                            <option key={opt.c} value={opt.c}>{opt.l}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Digit 2: Blok (1..9)</label>
+                        <select
+                          value={form.code.charAt(1) || '1'}
+                          onChange={(e) => {
+                            const d1 = form.code.charAt(0) || 'V';
+                            const d2 = e.target.value;
+                            const d3 = form.productCode || 'A';
+                            setForm({ ...form, code: `${d1}${d2}${d3}` });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+                        >
+                          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => (
+                            <option key={n} value={n}>Blok {n}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Digit 3: Produk</label>
+                        <div className="px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-100 font-mono font-bold text-emerald-700">
+                          {form.productCode}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>

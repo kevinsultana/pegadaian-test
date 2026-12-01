@@ -366,6 +366,7 @@ const deleteMasterCabinet = async (req, res) => {
     const cabinet = await prisma.cabinet.findUnique({
       where: { id },
       include: {
+        location: { select: { code: true } },
         slots: {
           include: {
             drawers: {
@@ -411,6 +412,7 @@ const deleteMasterCabinet = async (req, res) => {
         data: {
           action: 'CABINET_DELETED',
           actor: req.user?.username || 'SYSTEM',
+          locationCode: cabinet.location?.code || cabinet.warehouseCode || 'SYSTEM',
           details: `Lemari ${cabinet.code} dihapus dari Master Lemari`,
           ipAddress: req.ip,
         },
