@@ -79,6 +79,15 @@ export default function WorkOrderCenterPage() {
   });
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      if (urlTab && urlTab.toUpperCase() === 'EMERGENCY') {
+        setTab('EMERGENCY');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     if (userWhCode) {
       setForm((prev) => ({ ...prev, warehouseCode: userWhCode }));
       setWodForm((prev) => ({ ...prev, warehouseCode: userWhCode }));

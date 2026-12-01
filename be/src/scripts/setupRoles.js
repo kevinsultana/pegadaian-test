@@ -23,7 +23,7 @@ const ALL_PERMISSIONS = [
     category: 'WO',
     name: 'Mode Darurat (WOD & Back-Entry)',
     description: 'Registrasi seri Form WO Darurat dan back-entry transaksi saat sistem pulih',
-    path: '/work-orders/emergency',
+    path: '/work-orders?tab=emergency',
     badge: 'WOD Darurat',
   },
 
@@ -225,6 +225,15 @@ const ALL_PERMISSIONS = [
     description: 'Overview konfigurasi sistem, lokasi, parameter, dan pengguna',
     path: '/admin/dashboard',
     badge: 'Admin',
+  },
+  {
+    key: 'MENU_ADMIN_PRODUCTS',
+    module: 'Administrasi Sistem',
+    category: 'ADMIN',
+    name: 'Master Produk (A/B/C) & SKU',
+    description: 'Kelola Master Produk A/B/C, SKU, kadar 999.9, dan toleransi berat QC',
+    path: '/admin/products',
+    badge: 'Master Produk',
   },
   {
     key: 'MENU_ADMIN_USERS',
@@ -485,6 +494,7 @@ const INITIAL_ROLES = [
     permissions: [
       'MENU_HO_DASHBOARD',
       'MENU_HO_INBOUND',
+      'MENU_ADMIN_PRODUCTS',
       'MENU_FINANCE_VALUATION',
       'MENU_REPORTS',
       'DASHBOARD_HO',

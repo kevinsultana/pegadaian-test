@@ -11,6 +11,7 @@ const {
  */
 const getAllCabinets = async (req, res, next) => {
   try {
+    const { productCode } = req.query;
     const hoLocation = await prisma.location.findFirst({
       where: { type: 'HEAD_OFFICE' },
     });
@@ -19,8 +20,13 @@ const getAllCabinets = async (req, res, next) => {
       return sendError(res, 'Lokasi Head Office tidak ditemukan', 404);
     }
 
+    const cabWhere = { locationId: hoLocation.id };
+    if (productCode && ['A', 'B', 'C'].includes(String(productCode).toUpperCase())) {
+      cabWhere.lockedProduct = String(productCode).toUpperCase();
+    }
+
     const cabinets = await prisma.cabinet.findMany({
-      where: { locationId: hoLocation.id },
+      where: cabWhere,
       orderBy: { code: 'asc' },
       include: {
         slots: {
@@ -32,7 +38,7 @@ const getAllCabinets = async (req, res, next) => {
                     items: {
                       where: {
                         currentStatus: {
-                          in: ['IN_HO', 'ALLOCATED_PO'],
+                          in: ['IN_VAULT', 'IN_HO', 'RESERVED', 'ALLOCATED_PO', 'PASSED_STAGING', 'QUARANTINE'],
                         },
                       },
                     },
@@ -45,7 +51,12 @@ const getAllCabinets = async (req, res, next) => {
       },
     });
 
-    // Format metrics per cabinet with QR Data URL
+    const summaryByProduct = {
+      A: { productCode: 'A', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+      B: { productCode: 'B', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+      C: { productCode: 'C', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+    };
+
     const formatted = await Promise.all(
       cabinets.map(async (cab) => {
         let totalCapacity = 0;
@@ -59,13 +70,18 @@ const getAllCabinets = async (req, res, next) => {
             totalDrawers++;
             totalCapacity += drw.capacity;
             totalOccupied += drw._count.items;
-            if (slot.modularType === 'BIG_DRAWER') {
-              bigDrawersCount++;
-            } else {
-              smallDrawersCount++;
-            }
+            if (slot.modularType === 'BIG_DRAWER') bigDrawersCount++;
+            else smallDrawersCount++;
           });
         });
+
+        const prodKey = cab.lockedProduct;
+        if (prodKey && summaryByProduct[prodKey]) {
+          summaryByProduct[prodKey].cabinetCount++;
+          summaryByProduct[prodKey].totalPieces += totalOccupied;
+          summaryByProduct[prodKey].totalWeightKg += cab.currentWeightKg || 0;
+          summaryByProduct[prodKey].maxWeightKg += cab.maxCabinetWeightKg || 400;
+        }
 
         const qrDataUrl = await generateQrDataUrl(cab.qrCode);
 
@@ -107,7 +123,12 @@ const getAllCabinets = async (req, res, next) => {
       })
     );
 
-    return sendSuccess(res, formatted, 'Daftar 32 Lemari Vault HO');
+    Object.values(summaryByProduct).forEach((s) => {
+      s.totalWeightKg = Number(s.totalWeightKg.toFixed(3));
+      s.utilizationPct = s.maxWeightKg > 0 ? Number(((s.totalWeightKg / s.maxWeightKg) * 100).toFixed(2)) : 0;
+    });
+
+    return sendSuccess(res, { cabinets: formatted, summaryByProduct }, 'Daftar Lemari Vault V2.1 berhasil diambil');
   } catch (err) {
     next(err);
   }
@@ -419,112 +440,132 @@ const updateDrawerCapacity = async (req, res, next) => {
  */
 const createCabinet = async (req, res, next) => {
   try {
-    const { code, name, description, slotModularTypes } = req.body;
+    const {
+      warehouseCode = '10',
+      zoneCode,
+      cabinetNumber,
+      lockedProduct,
+      zoneType = 'VAULT_STORAGE',
+      allowedOwnership = 'COMPANY',
+      name,
+      description,
+      posX = 0,
+      posY = 0,
+      posZ = 0,
+    } = req.body;
 
-    const hoLocation = await prisma.location.findFirst({
-      where: { type: 'HEAD_OFFICE' },
-    });
+    const prodCode = String(lockedProduct || '').trim().toUpperCase();
+    const zCode = String(zoneCode || `V1${prodCode}`).trim().toUpperCase();
+    const cabNum = String(cabinetNumber || '').trim().padStart(2, '0');
 
-    if (!hoLocation) {
-      return sendError(res, 'Lokasi Head Office tidak ditemukan', 404);
+    if (!['A', 'B', 'C'].includes(prodCode)) {
+      return sendError(res, 'lockedProduct wajib dipilih: A, B, atau C (MD-001)', 400);
+    }
+    if (!/^[A-Z]\d[A-C]$/.test(zCode)) {
+      return sendError(res, `Format zoneCode tidak valid (${zCode}). Contoh valid: V1A, V1B, V1C, Q1A`, 400);
+    }
+    if (zCode.charAt(2) !== prodCode) {
+      return sendError(
+        res,
+        `Konflik Produk Zona (MD-002): Zona ${zCode} untuk Produk ${zCode.charAt(2)}, tidak cocok dengan lockedProduct ${prodCode}`,
+        400
+      );
+    }
+    if (!/^\d{2}$/.test(cabNum)) {
+      return sendError(res, 'cabinetNumber wajib 2 digit angka (contoh: 01 s.d. 32)', 400);
     }
 
-    let cabCode = code ? code.trim().toUpperCase() : '';
-    if (!cabCode) {
-      const allCabs = await prisma.cabinet.findMany({
-        where: { locationId: hoLocation.id },
-        select: { code: true },
-      });
-      let maxNum = 0;
-      allCabs.forEach((c) => {
-        const match = c.code.match(/HO-CAB-(\d+)/);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (num > maxNum) maxNum = num;
-        }
-      });
-      const nextNum = String(maxNum + 1).padStart(2, '0');
-      cabCode = `HO-CAB-${nextNum}`;
-    }
+    const hoLocation = await prisma.location.findFirst({ where: { type: 'HEAD_OFFICE' } });
+    if (!hoLocation) return sendError(res, 'Lokasi Vault Pusat (10) tidak ditemukan', 404);
 
-    // Check uniqueness
-    const existing = await prisma.cabinet.findUnique({
-      where: { code: cabCode },
-    });
+    const cabCode = `${warehouseCode}-${zCode}-${cabNum}`;
+    const existing = await prisma.cabinet.findUnique({ where: { code: cabCode } });
     if (existing) {
-      return sendError(res, `Lemari dengan kode ${cabCode} sudah ada`, 400);
+      return sendError(res, `Duplikasi Lokasi (MD-002): Lemari ${cabCode} sudah terdaftar`, 409);
     }
 
-    const cabName = name && name.trim() ? name.trim() : `Lemari Besi Vault ${cabCode.replace('HO-CAB-', '')}`;
+    const cabName = name && name.trim() ? name.trim() : `Vault Lemari ${cabNum} (Produk ${prodCode})`;
     const qrCode = buildCabinetQrPayload(cabCode);
+    const binCols = ['A', 'B', 'C'];
+    const binRows = [1, 2, 3];
 
-    // Create Cabinet with 8 slots in a transaction
     const newCabinet = await prisma.$transaction(async (tx) => {
       const cab = await tx.cabinet.create({
         data: {
           code: cabCode,
           name: cabName,
-          description: description || 'Lemari Besi Vault Modular HO',
+          description: description || `${cabName} - ${zoneType}`,
           locationId: hoLocation.id,
+          warehouseCode: String(warehouseCode),
+          zoneCode: zCode,
+          cabinetNumber: cabNum,
+          zoneType,
+          lockedProduct: prodCode,
+          allowedOwnership,
+          maxCabinetWeightKg: 400.0,
+          maxLevelWeightKg: 80.0,
+          currentWeightKg: 0.0,
+          posX: Number(posX),
+          posY: Number(posY),
+          posZ: Number(posZ),
+          status: 'ACTIVE',
           qrCode,
-          totalSlots: 8,
+          totalSlots: 5,
         },
       });
 
-      // Exactly 8 modular slots
-      for (let s = 1; s <= 8; s++) {
-        const modularType =
-          Array.isArray(slotModularTypes) && slotModularTypes[s - 1]
-            ? slotModularTypes[s - 1]
-            : s <= 4
-            ? 'BIG_DRAWER'
-            : 'SMALL_CLUSTER';
-
+      for (let lvl = 1; lvl <= 5; lvl++) {
         const slot = await tx.cabinetSlot.create({
           data: {
             cabinetId: cab.id,
-            slotNumber: s,
-            modularType,
+            slotNumber: lvl,
+            modularType: lvl <= 2 ? 'BIG_DRAWER' : 'SMALL_CLUSTER',
+            qrCode: `QR-${cabCode}-L${lvl}`,
           },
         });
 
-        if (modularType === 'BIG_DRAWER') {
-          await tx.drawer.create({
-            data: {
-              code: `${cabCode}-SL0${s}-DRW-BIG`,
-              name: `Laci Besar S0${s} (${cabCode})`,
+        const drawerData = [];
+        for (let xi = 0; xi < binCols.length; xi++) {
+          const binX = binCols[xi];
+          for (const binY of binRows) {
+            const binCode = `${binX}${binY}`;
+            const displayCode = `${warehouseCode}-${zCode}-${cabNum}-${lvl}-${binCode}`;
+            const unotekCode = `${warehouseCode}${zCode}${cabNum}${lvl}${binCode}`;
+            drawerData.push({
+              code: displayCode,
+              unotekCode,
+              displayCode,
+              name: `Bin ${binCode} Level ${lvl} (${cabCode})`,
               slotId: slot.id,
-              qrCode: `QR-${cabCode}-SL0${s}-BIG`,
-              category: 'Emas Batangan Besar (>= 25g)',
-              capacity: 24,
-              rows: 4,
-              cols: 6,
-            },
-          });
-        } else {
-          for (let k = 1; k <= 8; k++) {
-            await tx.drawer.create({
-              data: {
-                code: `${cabCode}-SL0${s}-DRW-S0${k}`,
-                name: `Laci Kecil S0${s} Cluster ${k} (${cabCode})`,
-                slotId: slot.id,
-                qrCode: `QR-${cabCode}-SL0${s}-S0${k}`,
-                category: 'Emas Pecahan Retail (0.5g - 10g)',
-                capacity: 12,
-                rows: 3,
-                cols: 4,
-              },
+              level: lvl,
+              binX,
+              binY,
+              lockedProduct: prodCode,
+              allowedOwnership,
+              maxCabinetWeightKg: 400.0,
+              maxLevelWeightKg: 80.0,
+              currentWeightKg: 0.0,
+              posX: Number(posX) + xi * 0.4,
+              posY: Number(posY) + (binY - 1) * 0.3,
+              posZ: lvl * 0.35,
+              status: 'ACTIVE',
+              qrCode: `QR-${displayCode}`,
+              category: `Produk ${prodCode} - ${zoneType}`,
+              capacity: 25,
+              rows: 3,
+              cols: 3,
             });
           }
         }
+        await tx.drawer.createMany({ data: drawerData });
       }
 
       await tx.auditTrail.create({
         data: {
-          action: 'CABINET_CREATE',
+          action: 'CABINET_CREATE_UNOTEK',
           actor: req.user?.username || 'SYSTEM',
-          locationCode: 'HO-CENTRAL',
-          details: `User membuat lemari besi baru ${cabCode} (${cabName}) dengan 8 slot modular`,
+          locationCode: 'VAULT-10',
+          details: `Membuat lemari Unotek ${cabCode} (Produk ${prodCode}, 5 level x 9 bin, maks 400kg/80kg)`,
           ipAddress: req.ip,
         },
       });
@@ -533,13 +574,7 @@ const createCabinet = async (req, res, next) => {
     });
 
     const qrDataUrl = await generateQrDataUrl(newCabinet.qrCode);
-
-    return sendSuccess(
-      res,
-      { ...newCabinet, qrDataUrl },
-      `Lemari ${cabCode} berhasil dibuat dengan 8 slot modular`,
-      201
-    );
+    return sendSuccess(res, { ...newCabinet, qrDataUrl }, `Lemari ${cabCode} berhasil dibuat`, 201);
   } catch (err) {
     next(err);
   }

@@ -16,12 +16,26 @@ const {
   updateRole,
   deleteRole,
 } = require('../controllers/roleMaster.controller');
+const {
+  getAllProducts,
+  createProduct,
+  updateProduct,
+  createSku,
+  updateSku,
+} = require('../controllers/masterProduct.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
-const { requireRoles } = require('../middlewares/rbac.middleware');
+const { blockAuditorMutations, requireRoles } = require('../middlewares/rbac.middleware');
 
 const router = express.Router();
 
-router.use(authenticate);
+router.use(authenticate, blockAuditorMutations);
+
+// Master Produk & SKU (MD-004 & MD-005)
+router.get('/products', getAllProducts);
+router.post('/products', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), createProduct);
+router.put('/products/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), updateProduct);
+router.post('/skus', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), createSku);
+router.put('/skus/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), updateSku);
 
 /**
  * @openapi

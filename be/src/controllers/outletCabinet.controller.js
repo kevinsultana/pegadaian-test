@@ -4,8 +4,14 @@ const { sendSuccess, sendError } = require('../utils/response');
 const getOutletCabinets = async (req, res) => {
   try {
     const locationId = req.user.locationId;
+    const { productCode } = req.query;
+    const where = { locationId };
+    if (productCode && ['A', 'B', 'C'].includes(String(productCode).toUpperCase())) {
+      where.lockedProduct = String(productCode).toUpperCase();
+    }
+
     const cabinets = await prisma.cabinet.findMany({
-      where: { locationId },
+      where,
       include: {
         slots: {
           include: {
@@ -13,7 +19,7 @@ const getOutletCabinets = async (req, res) => {
               include: {
                 _count: {
                   select: {
-                    items: { where: { currentStatus: { in: ['IN_HUB', 'IN_OUTLET', 'RESERVED', 'QUARANTINE'] } } },
+                    items: { where: { currentStatus: { in: ['IN_HUB', 'IN_OUTLET', 'RESERVED', 'QUARANTINE', 'PASSED_STAGING'] } } },
                   },
                 },
               },
@@ -25,12 +31,34 @@ const getOutletCabinets = async (req, res) => {
       orderBy: { code: 'asc' },
     });
 
-    const formatted = cabinets.map((c) => ({
-      ...c,
-      weightUtilizationPct: c.maxCabinetWeightKg > 0 ? Number(((c.currentWeightKg / c.maxCabinetWeightKg) * 100).toFixed(2)) : 0,
-    }));
+    const summaryByProduct = {
+      A: { productCode: 'A', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+      B: { productCode: 'B', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+      C: { productCode: 'C', cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 },
+    };
 
-    return sendSuccess(res, formatted, 'Daftar lemari Hub berhasil diambil');
+    const formatted = cabinets.map((c) => {
+      let totalPieces = 0;
+      c.slots.forEach((s) => s.drawers.forEach((d) => { totalPieces += d._count.items; }));
+      if (c.lockedProduct && summaryByProduct[c.lockedProduct]) {
+        summaryByProduct[c.lockedProduct].cabinetCount++;
+        summaryByProduct[c.lockedProduct].totalPieces += totalPieces;
+        summaryByProduct[c.lockedProduct].totalWeightKg += c.currentWeightKg || 0;
+        summaryByProduct[c.lockedProduct].maxWeightKg += c.maxCabinetWeightKg || 400;
+      }
+      return {
+        ...c,
+        totalOccupied: totalPieces,
+        weightUtilizationPct: c.maxCabinetWeightKg > 0 ? Number(((c.currentWeightKg / c.maxCabinetWeightKg) * 100).toFixed(2)) : 0,
+      };
+    });
+
+    Object.values(summaryByProduct).forEach((s) => {
+      s.totalWeightKg = Number(s.totalWeightKg.toFixed(3));
+      s.utilizationPct = s.maxWeightKg > 0 ? Number(((s.totalWeightKg / s.maxWeightKg) * 100).toFixed(2)) : 0;
+    });
+
+    return sendSuccess(res, { cabinets: formatted, summaryByProduct }, 'Daftar lemari Hub berhasil diambil');
   } catch (err) {
     console.error(err);
     return sendError(res, 'Gagal mengambil daftar lemari Hub', 500);
