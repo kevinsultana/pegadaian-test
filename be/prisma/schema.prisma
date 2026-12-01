@@ -241,21 +241,42 @@ model RoleMaster {
 }
 
 model Product {
-  code              String      @id // "A", "B", "C"
-  name              String      // "Produk A", "Produk B", "Produk C"
-  vendorName        String      // "PT Produsen A", etc.
+  code              String        @id // "A", "B", "C"
+  name              String        // "Produk A - Logam Mulia ANTAM"
+  brandName         String        @default("") // "ANTAM", "UBS", "GALERI 24"
+  vendorName        String        // "PT Produsen A", etc.
   vendorCode        String?
-  authorizedPickers Json?       // Daftar petugas produsen yang berwenang mengambil barang defect
-  isActive          Boolean     @default(true)
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  authorizedPickers Json?         // Daftar petugas produsen yang berwenang mengambil barang defect
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   skus              SkuMaster[]
   items             Item[]
   cabinets          Cabinet[]
+  zones             StorageZone[]
   workOrders        WorkOrder[]
 
   @@map("products")
+}
+
+model StorageZone {
+  id               String        @id @default(uuid())
+  code             String        // e.g. "V1A", "V1B", "V1C", "S1A", "Q1A", "H1A", "D1A", "G1A", "N1A"
+  warehouseCode    String        // "10", "20", "21"
+  name             String
+  zoneType         String        // VAULT_STORAGE, STAGING, QUARANTINE, RECEIVING, TAGGING_QC, HUB_STORAGE, DISPLAY, PAWN_COLLATERAL, CUSTODY
+  productCode      String
+  product          Product       @relation(fields: [productCode], references: [code], onDelete: Restrict)
+  allowedOwnership OwnershipType @default(COMPANY)
+  isActive         Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  cabinets         Cabinet[]
+
+  @@unique([warehouseCode, code])
+  @@map("storage_zones")
 }
 
 model SkuMaster {
@@ -320,6 +341,8 @@ model Cabinet {
   location           Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
   warehouseCode      String?        // e.g. "10", "20"
   zoneCode           String?        // e.g. "V1A", "R1A", "H1A", "G1A", "N1A", "Q1A", "S1A", "T1A", "D1A"
+  storageZoneId      String?
+  storageZone        StorageZone?   @relation(fields: [storageZoneId], references: [id], onDelete: SetNull)
   cabinetNumber      String?        // e.g. "01".."32"
   zoneType           String?        // RECEIVING, TAGGING_QC, STAGING, QUARANTINE, VAULT_STORAGE, HUB_STORAGE, DISPLAY, PAWN_COLLATERAL, CUSTODY
   lockedProduct      String?        // "A", "B", "C"

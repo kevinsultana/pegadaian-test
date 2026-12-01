@@ -34,7 +34,7 @@ const getAllProducts = async (req, res) => {
  */
 const createProduct = async (req, res) => {
   try {
-    const { code, name, vendorName, vendorCode, authorizedPickers } = req.body;
+    const { code, name, brandName = '', vendorName, vendorCode, authorizedPickers } = req.body;
     if (!code || !name || !vendorName) {
       return sendError(res, 'code, name, dan vendorName wajib diisi', 400);
     }
@@ -49,6 +49,7 @@ const createProduct = async (req, res) => {
       data: {
         code: prodCode,
         name: name.trim(),
+        brandName: String(brandName || '').trim().toUpperCase(),
         vendorName: vendorName.trim(),
         vendorCode: vendorCode || null,
         authorizedPickers: authorizedPickers || null,
@@ -67,7 +68,7 @@ const createProduct = async (req, res) => {
 const updateProduct = async (req, res) => {
   try {
     const { code } = req.params;
-    const { name, vendorName, vendorCode, authorizedPickers, isActive } = req.body;
+    const { name, brandName, vendorName, vendorCode, authorizedPickers, isActive } = req.body;
     const prodCode = String(code).trim().toUpperCase();
 
     const existing = await prisma.product.findUnique({ where: { code: prodCode } });
@@ -77,6 +78,7 @@ const updateProduct = async (req, res) => {
       where: { code: prodCode },
       data: {
         ...(name !== undefined ? { name: name.trim() } : {}),
+        ...(brandName !== undefined ? { brandName: String(brandName).trim().toUpperCase() } : {}),
         ...(vendorName !== undefined ? { vendorName: vendorName.trim() } : {}),
         ...(vendorCode !== undefined ? { vendorCode } : {}),
         ...(authorizedPickers !== undefined ? { authorizedPickers } : {}),
@@ -87,6 +89,27 @@ const updateProduct = async (req, res) => {
     return sendSuccess(res, updated, `Master Produk ${prodCode} diperbarui`);
   } catch (err) {
     return sendError(res, 'Gagal memperbarui Master Produk', 500);
+  }
+};
+
+/**
+ * DELETE /api/master/products/:code
+ */
+const deleteProduct = async (req, res) => {
+  try {
+    const prodCode = String(req.params.code).trim().toUpperCase();
+    const existing = await prisma.product.findUnique({
+      where: { code: prodCode },
+      include: { _count: { select: { skus: true, items: true, cabinets: true } } },
+    });
+    if (!existing) return sendError(res, `Produk ${prodCode} tidak ditemukan`, 404);
+    if (existing._count.skus > 0 || existing._count.items > 0 || existing._count.cabinets > 0) {
+      return sendError(res, `Produk ${prodCode} masih terhubung ke SKU/Lemari/Stok dan tidak dapat dihapus`, 400);
+    }
+    await prisma.product.delete({ where: { code: prodCode } });
+    return sendSuccess(res, null, `Produk ${prodCode} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus Produk', 500);
   }
 };
 
@@ -189,10 +212,30 @@ const updateSku = async (req, res) => {
   }
 };
 
+const deleteSku = async (req, res) => {
+  try {
+    const skuCode = String(req.params.code).trim().toUpperCase();
+    const existing = await prisma.skuMaster.findUnique({
+      where: { code: skuCode },
+      include: { _count: { select: { items: true } } },
+    });
+    if (!existing) return sendError(res, `SKU ${skuCode} tidak ditemukan`, 404);
+    if (existing._count.items > 0) {
+      return sendError(res, `SKU ${skuCode} sudah memiliki stok terdaftar dan tidak dapat dihapus`, 400);
+    }
+    await prisma.skuMaster.delete({ where: { code: skuCode } });
+    return sendSuccess(res, null, `SKU ${skuCode} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus SKU', 500);
+  }
+};
+
 module.exports = {
   getAllProducts,
   createProduct,
   updateProduct,
+  deleteProduct,
   createSku,
   updateSku,
+  deleteSku,
 };

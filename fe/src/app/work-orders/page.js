@@ -26,6 +26,8 @@ export default function WorkOrderCenterPage() {
   const [tab, setTab] = useState('LIST');
   const [workOrders, setWorkOrders] = useState([]);
   const [wodList, setWodList] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [woRecommendation, setWoRecommendation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -35,6 +37,8 @@ export default function WorkOrderCenterPage() {
   const [form, setForm] = useState({
     woType: 'WO_INT',
     productCode: 'A',
+    skuCode: '',
+    estimatedWeightGrams: 100,
     ownershipType: 'COMPANY',
     warehouseCode: '10',
     sourceZoneCode: 'V1A',
@@ -125,6 +129,39 @@ export default function WorkOrderCenterPage() {
   }, [filterType, filterStatus]);
 
   useEffect(() => {
+    apiClient
+      .get('/master/products')
+      .then((res) => {
+        const list = res.data?.products || [];
+        setProducts(list);
+        if (list.length > 0) {
+          const firstProd = list[0];
+          const firstSku = firstProd.skus?.[0];
+          setForm((prev) => ({
+            ...prev,
+            productCode: firstProd.code,
+            skuCode: firstSku?.code || '',
+            estimatedWeightGrams: firstSku?.nominalWeight || 100,
+          }));
+        }
+      })
+      .catch(() => setProducts([]));
+  }, []);
+
+  useEffect(() => {
+    if (!showCreate || !['WO_RCV', 'WO_PTW'].includes(form.woType) || !form.productCode) {
+      setWoRecommendation(null);
+      return;
+    }
+    apiClient
+      .get(
+        `/ho/inbound/recommendations?productCode=${encodeURIComponent(form.productCode)}&weight=${Number(form.estimatedWeightGrams || 100)}`
+      )
+      .then((res) => setWoRecommendation(res.data || null))
+      .catch(() => setWoRecommendation(null));
+  }, [showCreate, form.woType, form.productCode, form.estimatedWeightGrams]);
+
+  useEffect(() => {
     if (tab === 'EMERGENCY') loadWod();
   }, [tab]);
 
@@ -140,7 +177,10 @@ export default function WorkOrderCenterPage() {
     }
     try {
       const res = await apiClient.post('/work-orders', form);
-      showToast.success(res.message || 'Work Order berhasil dibuat');
+      const recDrawer = res.data?.recommendedDrawer?.code;
+      const recCab = res.data?.recommendedCabinet?.code;
+      const recMsg = recDrawer ? ` | Rekomendasi Lemari: ${recCab} / Bin: ${recDrawer}` : '';
+      showToast.success((res.message || 'Work Order berhasil dibuat') + recMsg);
       setShowCreate(false);
       loadData();
     } catch (err) {
@@ -502,11 +542,71 @@ export default function WorkOrderCenterPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Produk</label>
-                  <select value={form.productCode} onChange={(e) => setForm({ ...form, productCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    {PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)}
+                  <label className="block font-medium text-slate-600 mb-1">Produk / Merek</label>
+                  <select
+                    value={form.productCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const prod = products.find((p) => p.code === code);
+                      const firstSku = prod?.skus?.[0];
+                      setForm({
+                        ...form,
+                        productCode: code,
+                        skuCode: firstSku?.code || '',
+                        estimatedWeightGrams: firstSku?.nominalWeight || form.estimatedWeightGrams,
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                  >
+                    {products.length > 0 ? (
+                      products.map((p) => (
+                        <option key={p.code} value={p.code}>
+                          Produk {p.code} — {p.brandName || p.name}
+                        </option>
+                      ))
+                    ) : (
+                      PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)
+                    )}
                   </select>
                 </div>
+                {['WO_RCV', 'WO_PTW'].includes(form.woType) && (
+                  <>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">SKU Item</label>
+                      <select
+                        value={form.skuCode}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          const prod = products.find((p) => p.code === form.productCode);
+                          const sku = prod?.skus?.find((s) => s.code === code);
+                          setForm({
+                            ...form,
+                            skuCode: code,
+                            estimatedWeightGrams: sku?.nominalWeight || form.estimatedWeightGrams,
+                          });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                      >
+                        <option value="">-- Pilih SKU --</option>
+                        {(products.find((p) => p.code === form.productCode)?.skus || []).map((s) => (
+                          <option key={s.code} value={s.code}>
+                            {s.code} ({s.nominalWeight}g)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Estimasi Berat (gram)</label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={form.estimatedWeightGrams}
+                        onChange={(e) => setForm({ ...form, estimatedWeightGrams: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                      />
+                    </div>
+                  </>
+                )}
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Kepemilikan</label>
                   <select value={form.ownershipType} onChange={(e) => setForm({ ...form, ownershipType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
@@ -521,6 +621,26 @@ export default function WorkOrderCenterPage() {
                   <label className="block font-medium text-slate-600 mb-1">Dokumen Referensi (PO/ASN/SBG/SO)</label>
                   <input value={form.referenceDoc} onChange={(e) => setForm({ ...form, referenceDoc: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
                 </div>
+
+                {['WO_RCV', 'WO_PTW'].includes(form.woType) && woRecommendation && (
+                  <div className="col-span-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                    <div className="font-bold text-emerald-900">Rekomendasi Lemari &amp; Bin Otomatis (Vault 10)</div>
+                    {woRecommendation.recommendedCabinet && woRecommendation.recommendedDrawer ? (
+                      <>
+                        <div className="text-emerald-800">
+                          Lemari: <b>{woRecommendation.recommendedCabinet.code}</b> ({woRecommendation.recommendedCabinet.zoneCode || 'VAULT'}) • Utilisasi {woRecommendation.recommendedCabinet.utilizationPct}% ({woRecommendation.recommendedCabinet.currentWeightKg}/{woRecommendation.recommendedCabinet.maxWeightKg} kg)
+                        </div>
+                        <div className="font-mono font-semibold text-emerald-900">
+                          Bin Otomatis: {woRecommendation.recommendedDrawer.code} (Level {woRecommendation.recommendedDrawer.level}, sisa {woRecommendation.recommendedDrawer.levelRemainingKg} kg)
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-rose-700 font-semibold">
+                        {woRecommendation.capacityExhausted ? 'Semua lemari produk ini penuh / melewati ambang kapasitas!' : 'Belum ada rekomendasi lemari tersedia.'}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {form.woType === 'WO_DFR' && (
                   <>

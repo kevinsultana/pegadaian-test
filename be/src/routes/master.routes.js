@@ -20,9 +20,18 @@ const {
   getAllProducts,
   createProduct,
   updateProduct,
+  deleteProduct,
   createSku,
   updateSku,
+  deleteSku,
 } = require('../controllers/masterProduct.controller');
+const {
+  getAllZones,
+  createZone,
+  updateZone,
+  deleteZone,
+  createCabinetInZone,
+} = require('../controllers/masterZone.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { blockAuditorMutations, requireRoles } = require('../middlewares/rbac.middleware');
 
@@ -34,8 +43,17 @@ router.use(authenticate, blockAuditorMutations);
 router.get('/products', getAllProducts);
 router.post('/products', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), createProduct);
 router.put('/products/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), updateProduct);
+router.delete('/products/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), deleteProduct);
 router.post('/skus', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), createSku);
 router.put('/skus/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), updateSku);
+router.delete('/skus/:code', requireRoles(['SUPER_ADMIN', 'TREASURY_PENGADAAN']), deleteSku);
+
+// Master Zonasi & CRUD Lemari dalam Zonasi (MD-001..003)
+router.get('/zones', getAllZones);
+router.post('/zones', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), createZone);
+router.put('/zones/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), updateZone);
+router.delete('/zones/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'KEPALA_HUB']), deleteZone);
+router.post('/zones/:zoneCode/cabinets', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), createCabinetInZone);
 
 /**
  * @openapi

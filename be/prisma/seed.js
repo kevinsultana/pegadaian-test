@@ -33,6 +33,19 @@ async function createUnotekCabinet({
   posY = 0,
   posZ = 0,
 }) {
+  const zone = await prisma.storageZone.upsert({
+    where: { warehouseCode_code: { warehouseCode, code: zoneCode } },
+    update: {},
+    create: {
+      code: zoneCode,
+      warehouseCode,
+      name: `${warehouseCode === '10' ? 'Vault' : 'Hub H01'} Zona ${zoneCode} (${zoneType})`,
+      zoneType,
+      productCode: lockedProduct || 'A',
+      allowedOwnership: allowedOwnership || 'COMPANY',
+    },
+  });
+
   const cabCode = `${warehouseCode}-${zoneCode}-${cabinetNumber}`;
   const cabinet = await prisma.cabinet.create({
     data: {
@@ -41,6 +54,7 @@ async function createUnotekCabinet({
       locationId,
       warehouseCode,
       zoneCode,
+      storageZoneId: zone.id,
       cabinetNumber,
       zoneType,
       lockedProduct,
@@ -137,6 +151,7 @@ async function main() {
   await prisma.drawer.deleteMany();
   await prisma.cabinetSlot.deleteMany();
   await prisma.cabinet.deleteMany();
+  await prisma.storageZone.deleteMany();
   await prisma.skuMaster.deleteMany();
   await prisma.product.deleteMany();
   await prisma.systemParameter.deleteMany();
@@ -203,12 +218,13 @@ async function main() {
   });
 
   // 3. Master Produk A, B, C & SKU (Master Data Uji C)
-  console.log('3. Mendaftarkan Master Produk A/B/C dan SKU...');
+  console.log('3. Mendaftarkan Master Produk A/B/C (ANTAM/UBS/GALERI 24) dan SKU...');
   await prisma.product.create({
     data: {
       code: 'A',
-      name: 'Produk A',
-      vendorName: 'PT Produsen A',
+      name: 'Produk A - Logam Mulia ANTAM',
+      brandName: 'ANTAM',
+      vendorName: 'PT ANTAM Tbk (Produsen A)',
       vendorCode: 'PROD-A',
       authorizedPickers: [
         { name: 'Budi Santoso', idNo: 'KTP 3175xxxxxxxx', org: 'PT Produsen A' },
@@ -219,8 +235,9 @@ async function main() {
   await prisma.product.create({
     data: {
       code: 'B',
-      name: 'Produk B',
-      vendorName: 'PT Produsen B',
+      name: 'Produk B - Logam Mulia UBS',
+      brandName: 'UBS',
+      vendorName: 'PT UBS (Produsen B)',
       vendorCode: 'PROD-B',
       authorizedPickers: [
         { name: 'Agus Wijaya', idNo: 'KTP 3174xxxxxxxx', org: 'PT Produsen B' },
@@ -231,8 +248,9 @@ async function main() {
   await prisma.product.create({
     data: {
       code: 'C',
-      name: 'Produk C',
-      vendorName: 'PT Produsen C',
+      name: 'Produk C - Logam Mulia Galeri 24',
+      brandName: 'GALERI 24',
+      vendorName: 'PT Pegadaian Galeri 24 (Produsen C)',
       vendorCode: 'PROD-C',
       authorizedPickers: [
         { name: 'Rudi Hartono', idNo: 'KTP 3173xxxxxxxx', org: 'PT Produsen C' },

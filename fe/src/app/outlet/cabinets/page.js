@@ -5,135 +5,140 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { Layers, Snowflake, Plus } from 'lucide-react';
+import { Layers, Snowflake, Plus, MapPin, Trash2 } from 'lucide-react';
 
 export default function HubCabinetsPage() {
-  const { user, isReadOnly } = useAuth();
-  const [cabinets, setCabinets] = useState([]);
-  const [summary, setSummary] = useState({});
+  const { user, isReadOnly, warehouseCode } = useAuth();
+  const [zones, setZones] = useState([]);
+  const [products, setProducts] = useState([]);
   const [activeProduct, setActiveProduct] = useState('ALL');
-  const [showAdd, setShowAdd] = useState(false);
+  const [cabZoneTarget, setCabZoneTarget] = useState(null);
+  const [cabForm, setCabForm] = useState({ cabinetNumber: '04', name: '' });
 
-  const [addForm, setAddForm] = useState({
-    lockedProduct: 'A',
-    zoneCode: 'H1A',
-    cabinetNumber: '04',
-    zoneType: 'HUB_STORAGE',
-    allowedOwnership: 'COMPANY',
-    name: '',
-  });
+  const canManage = !isReadOnly && ['SUPER_ADMIN', 'SUPERVISOR_HUB', 'KEPALA_HUB'].includes(user?.role);
+  const whCode = warehouseCode || '20';
 
-  const canCreate = !isReadOnly && ['SUPER_ADMIN', 'SUPERVISOR_HUB', 'KEPALA_HUB'].includes(user?.role);
-
-  const loadCabinets = async (prod = activeProduct) => {
+  const loadData = async (prod = activeProduct) => {
     try {
-      const q = prod !== 'ALL' ? `?productCode=${prod}` : '';
-      const res = await apiClient.get(`/outlet/cabinets${q}`);
-      setCabinets(res.data?.cabinets || (Array.isArray(res.data) ? res.data : []));
-      setSummary(res.data?.summaryByProduct || {});
+      const q = prod !== 'ALL' ? `&productCode=${prod}` : '';
+      const [zRes, pRes] = await Promise.all([
+        apiClient.get(`/master/zones?warehouseCode=${whCode}${q}`),
+        apiClient.get('/master/products'),
+      ]);
+      setZones(zRes.data?.zones || []);
+      setProducts(pRes.data?.products || []);
     } catch {
-      showToast.error('Gagal memuat lemari Hub');
+      showToast.error('Gagal memuat zonasi & lemari Hub');
     }
   };
 
   useEffect(() => {
-    loadCabinets(activeProduct);
-  }, [activeProduct]);
+    loadData(activeProduct);
+  }, [activeProduct, whCode]);
 
-  const handleCreate = async (e) => {
+  const handleCreateCabInZone = async (e) => {
     e.preventDefault();
+    if (!cabZoneTarget) return;
     try {
-      const code = `20-${addForm.zoneCode}-${addForm.cabinetNumber}`;
-      const res = await apiClient.post('/outlet/cabinets', {
-        ...addForm,
-        code,
-        name: addForm.name || `Hub ${addForm.zoneType} Produk ${addForm.lockedProduct}`,
+      const res = await apiClient.post(`/master/zones/${cabZoneTarget.code}/cabinets`, {
+        warehouseCode: whCode,
+        cabinetNumber: cabForm.cabinetNumber,
+        name: cabForm.name,
+        levels: 3,
       });
       showToast.success(res.message);
-      setShowAdd(false);
-      loadCabinets(activeProduct);
+      setCabZoneTarget(null);
+      loadData(activeProduct);
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal menambah lemari Hub');
     }
   };
 
-  const grouped = ['A', 'B', 'C'].reduce((acc, p) => {
-    const list = cabinets.filter((c) => c.lockedProduct === p);
-    if (list.length > 0) acc[p] = list;
-    return acc;
-  }, {});
+  const handleDeleteZone = async (id) => {
+    try {
+      const res = await apiClient.delete(`/master/zones/${id}`);
+      showToast.success(res.message);
+      loadData(activeProduct);
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus zonasi');
+    }
+  };
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-6 h-6 text-emerald-700" />
-              Lemari & Zona Hub per Produk (A / B / C)
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Zona H (Brankas), D (Display), G (Gadai), N (Titipan), Q (Karantina) dengan segregasi produk & kepemilikan
-            </p>
-          </div>
-          {canCreate && (
-            <button onClick={() => setShowAdd(true)} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5">
-              <Plus className="w-4 h-4" /> Tambah Lemari Hub
-            </button>
-          )}
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Layers className="w-6 h-6 text-emerald-700" />
+            Zonasi & Lemari Hub per Produk (Gudang {whCode})
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Zona H (Brankas), D (Display), G (Gadai), N (Titipan), Q (Karantina) dengan pewarisan Produk & Kepemilikan
+          </p>
         </div>
 
-        {/* Ringkasan per Produk */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          {['A', 'B', 'C'].map((p) => {
-            const s = summary[p] || { cabinetCount: 0, totalPieces: 0, totalWeightKg: 0, maxWeightKg: 0, utilizationPct: 0 };
-            return (
-              <div key={p} className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-slate-900">Produk {p} ({s.cabinetCount} Lemari)</div>
-                  <div className="text-slate-500 mt-0.5">{s.totalPieces} keping • {s.totalWeightKg} kg</div>
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold">{s.utilizationPct}%</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Tab Kategori Produk */}
         <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'ALL', label: 'Semua Produk' },
-            { id: 'A', label: 'Produk A' },
-            { id: 'B', label: 'Produk B' },
-            { id: 'C', label: 'Produk C' },
-          ].map((t) => (
+          <button
+            onClick={() => setActiveProduct('ALL')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${activeProduct === 'ALL' ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
+          >
+            Semua Produk
+          </button>
+          {products.map((p) => (
             <button
-              key={t.id}
-              onClick={() => setActiveProduct(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${activeProduct === t.id ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
+              key={p.code}
+              onClick={() => setActiveProduct(p.code)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${activeProduct === p.code ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
             >
-              {t.label}
+              Produk {p.code} ({p.brandName || p.name})
             </button>
           ))}
         </div>
 
-        <div className="space-y-6">
-          {Object.entries(grouped).map(([prod, list]) => (
-            <div key={prod} className="space-y-3">
-              <h2 className="text-sm font-bold text-slate-800 border-b pb-1.5">Kategori Produk {prod} ({list.length} unit)</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {list.map((cab) => (
-                  <div key={cab.id} className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono font-bold text-slate-900">{cab.code}</span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold">Produk {cab.lockedProduct}</span>
+        <div className="space-y-5">
+          {zones.map((z) => (
+            <div key={z.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-emerald-700" />
+                  <span className="font-mono font-bold text-sm">Zona {z.warehouseCode}-{z.code}</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold">
+                    Produk {z.productCode} ({z.product?.brandName || ''})
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                    {z.zoneType} • {z.allowedOwnership}
+                  </span>
+                </div>
+                {canManage && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setCabZoneTarget(z);
+                        setCabForm({ cabinetNumber: String((z.cabinets?.length || 0) + 1).padStart(2, '0'), name: '' });
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> + Tambah Lemari di Zonasi Ini
+                    </button>
+                    {z.cabinets?.length === 0 && (
+                      <button onClick={() => handleDeleteZone(z.id)} className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                {(z.cabinets || []).map((cab) => (
+                  <div key={cab.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-1.5">
+                    <div className="flex justify-between font-bold">
+                      <span className="font-mono">{cab.code}</span>
+                      <span className="text-emerald-700">{cab.weightUtilizationPct || 0}%</span>
                     </div>
-                    <div className="font-semibold text-slate-700 truncate">{cab.name}</div>
+                    <div className="text-slate-700 truncate font-medium">{cab.name}</div>
                     <div className="text-[11px] text-slate-500">
-                      Zona: <b>{cab.zoneType}</b> • Izin: <b>{cab.allowedOwnership || 'COMPANY'}</b>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Beban: <b>{(cab.currentWeightKg || 0).toFixed(2)}</b> / {cab.maxCabinetWeightKg || 400} kg
+                      Beban: {(cab.currentWeightKg || 0).toFixed(2)} / {cab.maxCabinetWeightKg || 400} kg
                     </div>
                     {cab.isFrozen && (
                       <div className="text-[10px] text-sky-700 font-bold flex items-center gap-1">
@@ -147,40 +152,20 @@ export default function HubCabinetsPage() {
           ))}
         </div>
 
-        {showAdd && (
+        {cabZoneTarget && (
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleCreate} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
-              <h3 className="text-base font-bold text-slate-900">Tambah Lemari Hub (MD-003)</h3>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Master Produk</label>
-                  <select value={addForm.lockedProduct} onChange={(e) => setAddForm({ ...addForm, lockedProduct: e.target.value, zoneCode: `${addForm.zoneCode.slice(0, 2)}${e.target.value}` })} className="w-full px-3 py-2 rounded-xl border">
-                    <option value="A">Produk A</option>
-                    <option value="B">Produk B</option>
-                    <option value="C">Produk C</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kode Zona</label>
-                  <input required value={addForm.zoneCode} onChange={(e) => setAddForm({ ...addForm, zoneCode: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">No. Lemari</label>
-                  <input required value={addForm.cabinetNumber} onChange={(e) => setAddForm({ ...addForm, cabinetNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kepemilikan Diizinkan</label>
-                  <select value={addForm.allowedOwnership} onChange={(e) => setAddForm({ ...addForm, allowedOwnership: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    <option value="COMPANY">COMPANY</option>
-                    <option value="PAWN">PAWN (Zona G)</option>
-                    <option value="CUSTODY">CUSTODY (Zona N)</option>
-                    <option value="VENDOR_DEFECT">VENDOR_DEFECT (Zona Q)</option>
-                  </select>
-                </div>
+            <form onSubmit={handleCreateCabInZone} className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+              <h3 className="text-base font-bold text-slate-900">Tambah Lemari di Zona {cabZoneTarget.code}</h3>
+              <p className="text-xs text-slate-500">
+                Mewarisi <b>Produk {cabZoneTarget.productCode}</b> & <b>{cabZoneTarget.allowedOwnership}</b>.
+              </p>
+              <div className="space-y-3 text-xs">
+                <input required placeholder="No. Lemari (04)" value={cabForm.cabinetNumber} onChange={(e) => setCabForm({ ...cabForm, cabinetNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
+                <input placeholder="Nama Lemari (opsional)" value={cabForm.name} onChange={(e) => setCabForm({ ...cabForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Simpan Lemari</button>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setCabZoneTarget(null)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Buat Lemari</button>
               </div>
             </form>
           </div>

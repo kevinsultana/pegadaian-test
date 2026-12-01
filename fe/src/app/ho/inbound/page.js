@@ -12,7 +12,9 @@ export default function VaultInboundPage() {
   const [tab, setTab] = useState('ORDERS'); // ORDERS | RECEIVING | QC | PUTAWAY | DEFECT_DFR
   const [orders, setOrders] = useState([]);
   const [defects, setDefects] = useState([]);
+  const [products, setProducts] = useState([]);
   const [recommendations, setRecommendations] = useState(null);
+  const [loadingRec, setLoadingRec] = useState(false);
 
   // Create ASN / Inbound Order
   const [newOrder, setNewOrder] = useState({
@@ -86,9 +88,40 @@ export default function VaultInboundPage() {
     }
   };
 
+  const loadProducts = async () => {
+    try {
+      const res = await apiClient.get('/master/products');
+      const list = res.data?.products || [];
+      setProducts(list);
+      if (list.length > 0) {
+        const firstProd = list[0];
+        const firstSku = firstProd.skus?.[0];
+        setNewOrder((p) => ({
+          ...p,
+          goldBrand: firstProd.code,
+          supplierName: firstProd.vendorName || p.supplierName,
+          weightGrams: firstSku?.nominalWeight || p.weightGrams,
+        }));
+        setRcvForm((p) => ({
+          ...p,
+          productCode: firstProd.code,
+          skuCode: firstSku?.code || p.skuCode,
+        }));
+        setPutawayForm((p) => ({
+          ...p,
+          productCode: firstProd.code,
+          weight: firstSku?.nominalWeight || p.weight,
+        }));
+      }
+    } catch {
+      setProducts([]);
+    }
+  };
+
   useEffect(() => {
     loadOrders();
     loadDefects();
+    loadProducts();
   }, []);
 
   const handleCreateOrder = async (e) => {
@@ -175,10 +208,12 @@ export default function VaultInboundPage() {
     }
   };
 
-  const fetchRecommendations = async () => {
+  const fetchRecommendations = async (prodCode = putawayForm.productCode, wt = putawayForm.weight) => {
+    if (!prodCode) return;
+    setLoadingRec(true);
     try {
       const res = await apiClient.get(
-        `/ho/inbound/recommendations?productCode=${putawayForm.productCode}&weight=${putawayForm.weight}`
+        `/ho/inbound/recommendations?productCode=${encodeURIComponent(prodCode)}&weight=${Number(wt || 0)}`
       );
       setRecommendations(res.data);
       if (res.data?.bestMatch) {
@@ -188,11 +223,24 @@ export default function VaultInboundPage() {
           recommendedDrawerCode: res.data.bestMatch.drawerCode,
           isOverride: false,
         }));
+      } else {
+        setPutawayForm((p) => ({
+          ...p,
+          recommendedDrawerCode: '',
+        }));
       }
-    } catch (err) {
-      showToast.error('Gagal mengambil rekomendasi putaway');
+    } catch {
+      setRecommendations(null);
+    } finally {
+      setLoadingRec(false);
     }
   };
+
+  useEffect(() => {
+    if (tab === 'PUTAWAY' && putawayForm.productCode) {
+      fetchRecommendations(putawayForm.productCode, putawayForm.weight);
+    }
+  }, [tab, putawayForm.productCode, putawayForm.weight]);
 
   const handlePutAway = async (e) => {
     e.preventDefault();
@@ -274,10 +322,33 @@ export default function VaultInboundPage() {
                 </h2>
                 <input required value={newOrder.supplierName} onChange={(e) => setNewOrder({ ...newOrder, supplierName: e.target.value })} placeholder="Produsen" className="w-full px-3 py-2 rounded-xl border" />
                 <div className="grid grid-cols-3 gap-2">
-                  <select value={newOrder.goldBrand} onChange={(e) => setNewOrder({ ...newOrder, goldBrand: e.target.value })} className="px-3 py-2 rounded-xl border">
-                    <option value="A">Produk A</option>
-                    <option value="B">Produk B</option>
-                    <option value="C">Produk C</option>
+                  <select
+                    value={newOrder.goldBrand}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const prod = products.find((p) => p.code === code);
+                      setNewOrder({
+                        ...newOrder,
+                        goldBrand: code,
+                        supplierName: prod?.vendorName || newOrder.supplierName,
+                        weightGrams: prod?.skus?.[0]?.nominalWeight || newOrder.weightGrams,
+                      });
+                    }}
+                    className="px-3 py-2 rounded-xl border"
+                  >
+                    {products.length > 0 ? (
+                      products.map((p) => (
+                        <option key={p.code} value={p.code}>
+                          Produk {p.code} — {p.brandName || p.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="A">Produk A</option>
+                        <option value="B">Produk B</option>
+                        <option value="C">Produk C</option>
+                      </>
+                    )}
                   </select>
                   <input type="number" value={newOrder.weightGrams} onChange={(e) => setNewOrder({ ...newOrder, weightGrams: e.target.value })} placeholder="Gram" className="px-3 py-2 rounded-xl border" />
                   <input type="number" value={newOrder.qtyRequested} onChange={(e) => setNewOrder({ ...newOrder, qtyRequested: e.target.value })} placeholder="Qty" className="px-3 py-2 rounded-xl border" />
@@ -324,12 +395,48 @@ export default function VaultInboundPage() {
             <div className="grid grid-cols-2 gap-3">
               <input required placeholder="ID Inbound (INB-...)" value={rcvForm.orderId} onChange={(e) => setRcvForm({ ...rcvForm, orderId: e.target.value })} className="px-3 py-2 rounded-xl border font-mono" />
               <input placeholder="No. WO-RCV (opsional)" value={rcvForm.woNumber} onChange={(e) => setRcvForm({ ...rcvForm, woNumber: e.target.value })} className="px-3 py-2 rounded-xl border font-mono" />
-              <select value={rcvForm.productCode} onChange={(e) => setRcvForm({ ...rcvForm, productCode: e.target.value })} className="px-3 py-2 rounded-xl border">
-                <option value="A">Produk A (10-R1A)</option>
-                <option value="B">Produk B (10-R1B)</option>
-                <option value="C">Produk C (10-R1C)</option>
+              <select
+                value={rcvForm.productCode}
+                onChange={(e) => {
+                  const code = e.target.value;
+                  const prod = products.find((p) => p.code === code);
+                  const firstSku = prod?.skus?.[0]?.code || rcvForm.skuCode;
+                  setRcvForm({ ...rcvForm, productCode: code, skuCode: firstSku });
+                }}
+                className="px-3 py-2 rounded-xl border"
+              >
+                {products.length > 0 ? (
+                  products.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      Produk {p.code} — {p.brandName || p.name} (10-R1{p.code})
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="A">Produk A (10-R1A)</option>
+                    <option value="B">Produk B (10-R1B)</option>
+                    <option value="C">Produk C (10-R1C)</option>
+                  </>
+                )}
               </select>
-              <input required placeholder="SKU (PA-100G)" value={rcvForm.skuCode} onChange={(e) => setRcvForm({ ...rcvForm, skuCode: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-xl border font-mono" />
+              {(() => {
+                const prodSkus = products.find((p) => p.code === rcvForm.productCode)?.skus || [];
+                return prodSkus.length > 0 ? (
+                  <select
+                    value={rcvForm.skuCode}
+                    onChange={(e) => setRcvForm({ ...rcvForm, skuCode: e.target.value })}
+                    className="px-3 py-2 rounded-xl border font-mono"
+                  >
+                    {prodSkus.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.code} ({s.nominalWeight}g)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input required placeholder="SKU (PA-100G)" value={rcvForm.skuCode} onChange={(e) => setRcvForm({ ...rcvForm, skuCode: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-xl border font-mono" />
+                );
+              })()}
               <input required placeholder="Serial Number (PA100-26-0001)" value={rcvForm.serialNumber} onChange={(e) => setRcvForm({ ...rcvForm, serialNumber: e.target.value.toUpperCase() })} className="col-span-2 px-3 py-2 rounded-xl border font-mono" />
               <input placeholder="ID Pelaksana 1" value={rcvForm.executor1Id} onChange={(e) => setRcvForm({ ...rcvForm, executor1Id: e.target.value })} className="px-3 py-2 rounded-xl border" />
               <input placeholder="ID Pelaksana 2 (Berbeda)" value={rcvForm.executor2Id} onChange={(e) => setRcvForm({ ...rcvForm, executor2Id: e.target.value })} className="px-3 py-2 rounded-xl border" />
@@ -371,13 +478,37 @@ export default function VaultInboundPage() {
               </h2>
               <div className="grid grid-cols-2 gap-2">
                 <input required placeholder="Serial Number" value={putawayForm.itemId} onChange={(e) => setPutawayForm({ ...putawayForm, itemId: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-xl border font-mono" />
-                <select value={putawayForm.productCode} onChange={(e) => setPutawayForm({ ...putawayForm, productCode: e.target.value })} className="px-3 py-2 rounded-xl border">
-                  <option value="A">Produk A</option>
-                  <option value="B">Produk B</option>
-                  <option value="C">Produk C</option>
+                <select
+                  value={putawayForm.productCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    const prod = products.find((p) => p.code === code);
+                    setPutawayForm({
+                      ...putawayForm,
+                      productCode: code,
+                      weight: prod?.skus?.[0]?.nominalWeight || putawayForm.weight,
+                    });
+                  }}
+                  className="px-3 py-2 rounded-xl border"
+                >
+                  {products.length > 0 ? (
+                    products.map((p) => (
+                      <option key={p.code} value={p.code}>
+                        Produk {p.code} — {p.brandName || p.name}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="A">Produk A</option>
+                      <option value="B">Produk B</option>
+                      <option value="C">Produk C</option>
+                    </>
+                  )}
                 </select>
                 <input type="number" placeholder="Berat (g)" value={putawayForm.weight} onChange={(e) => setPutawayForm({ ...putawayForm, weight: e.target.value })} className="px-3 py-2 rounded-xl border" />
-                <button type="button" onClick={fetchRecommendations} className="px-3 py-2 rounded-xl bg-sky-600 text-white font-semibold">Hitung Rekomendasi</button>
+                <button type="button" onClick={() => fetchRecommendations()} className="px-3 py-2 rounded-xl bg-sky-600 text-white font-semibold">
+                  {loadingRec ? 'Menghitung...' : 'Refresh Rekomendasi'}
+                </button>
               </div>
               <input required placeholder="Kode Bin Tujuan (10-V1A-02-3-B2)" value={putawayForm.drawerCode} onChange={(e) => setPutawayForm({ ...putawayForm, drawerCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
               {putawayForm.recommendedDrawerCode && putawayForm.drawerCode !== putawayForm.recommendedDrawerCode && (
@@ -391,7 +522,26 @@ export default function VaultInboundPage() {
             </form>
 
             <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3 text-xs">
-              <h3 className="text-sm font-bold text-slate-900">Rekomendasi Lemari & Distribusi Beban (PAV-001)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Rekomendasi Lemari & Bin Otomatis (PAV-001)</h3>
+              {recommendations?.recommendedCabinet && recommendations?.recommendedDrawer && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-emerald-900">
+                      Lemari Terpilih: {recommendations.recommendedCabinet.code} ({recommendations.recommendedCabinet.zoneCode || 'VAULT'})
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[10px] font-bold">
+                      {recommendations.recommendedCabinet.utilizationPct}% Terpakai
+                    </span>
+                  </div>
+                  <div className="text-emerald-800">
+                    Merek: <b>{recommendations.recommendedCabinet.brandName || `Produk ${putawayForm.productCode}`}</b> • Beban: {recommendations.recommendedCabinet.currentWeightKg}/{recommendations.recommendedCabinet.maxWeightKg} kg
+                  </div>
+                  <div className="text-emerald-900 font-mono font-semibold">
+                    Bin Otomatis: {recommendations.recommendedDrawer.code} (Level {recommendations.recommendedDrawer.level}, sisa {recommendations.recommendedDrawer.levelRemainingKg} kg)
+                  </div>
+                  <div className="text-[11px] text-emerald-700">{recommendations.recommendedDrawer.reason}</div>
+                </div>
+              )}
               {recommendations?.capacityExhausted && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
                   Alert Kapasitas (PAV-008): Semua lemari Produk {putawayForm.productCode} penuh/melebihi ambang 80%. Barang tetap di Staging!

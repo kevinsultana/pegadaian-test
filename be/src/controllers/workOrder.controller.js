@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const QRCode = require('qrcode');
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
+const { computePutawayRecommendation } = require('../utils/putawayRecommendation');
 
 const WO_TYPE_MAP = {
   WO_RCV: 'WO_RCV',
@@ -355,6 +356,10 @@ const createWorkOrder = async (req, res) => {
     }
 
     const productCode = String(rawProduct || '').trim().toUpperCase();
+    const productMaster = await prisma.product.findUnique({ where: { code: productCode } });
+    if (!productMaster) {
+      return sendError(res, `Master Produk ${productCode} tidak terdaftar di tabel Product`, 400);
+    }
     const locationId = bodyLocId || req.user.locationId;
     const location = await prisma.location.findUnique({ where: { id: locationId } });
     if (!location) {
@@ -462,7 +467,26 @@ const createWorkOrder = async (req, res) => {
       return wo;
     });
 
-    return sendSuccess(res, created, `Work Order ${created.woNumber} berhasil dibuat`, 201);
+    let recommendation = null;
+    if (['WO_RCV', 'WO_PTW'].includes(woType)) {
+      recommendation = await computePutawayRecommendation({
+        productCode,
+        weightGrams: totalWeightGrams || Number(req.body.estimatedWeightGrams || 0),
+        warehouseCode,
+        zoneType: warehouseCode === '10' ? 'VAULT_STORAGE' : 'HUB_STORAGE',
+      });
+    }
+
+    return sendSuccess(
+      res,
+      {
+        ...created,
+        recommendedCabinet: recommendation?.recommendedCabinet || null,
+        recommendedDrawer: recommendation?.recommendedDrawer || null,
+      },
+      `Work Order ${created.woNumber} berhasil dibuat`,
+      201
+    );
   } catch (err) {
     console.error('createWorkOrder error:', err);
     return sendError(res, err.message || 'Gagal membuat Work Order', 500);
