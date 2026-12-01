@@ -379,7 +379,7 @@ export default function WorkOrderCenterPage() {
                                 disabled={sodBlockedVerify}
                                 title={sodBlockedVerify ? 'SoD: Pembuat tidak boleh memverifikasi WO sendiri (WO-004)' : 'Verifikasi E-Sign'}
                                 onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'verify' })}
-                                className="px-2.5 py-1 rounded-lg bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-semibold"
+                                className="px-2.5 py-1 rounded-lg bg-sky-600 disabled:text-slate-400 text-[11px] font-semibold"
                               >
                                 {sodBlockedVerify ? 'SoD Terkunci' : 'Verifikasi'}
                               </button>
@@ -390,7 +390,7 @@ export default function WorkOrderCenterPage() {
                                   disabled={sodBlockedApprove}
                                   title={sodBlockedApprove ? 'SoD: Pembuat/Verifikator tidak boleh menyetujui WO yang sama' : 'Setujui E-Sign'}
                                   onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'approve' })}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-semibold"
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-700 disabled:text-slate-400 text-[11px] font-semibold"
                                 >
                                   {sodBlockedApprove ? 'SoD Terkunci' : 'Setujui'}
                                 </button>
