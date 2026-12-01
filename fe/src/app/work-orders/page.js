@@ -16,6 +16,7 @@ import {
   XCircle,
   RotateCcw,
   Users,
+  Trash2,
 } from 'lucide-react';
 
 const PRODUCTS = ['A', 'B', 'C'];
@@ -28,7 +29,7 @@ export default function WorkOrderCenterPage() {
   const [workOrders, setWorkOrders] = useState([]);
   const [wodList, setWodList] = useState([]);
   const [products, setProducts] = useState([]);
-  const [woRecommendation, setWoRecommendation] = useState(null);
+  const [recCache, setRecCache] = useState({});
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -55,6 +56,7 @@ export default function WorkOrderCenterPage() {
     externalOrg: '',
     notes: '',
     submitImmediately: true,
+    lines: [{ productCode: 'A', skuCode: '', nominalWeight: 100, qty: 1, destDrawerCode: '' }],
   });
 
   // E-Sign MFA Modal
@@ -81,6 +83,7 @@ export default function WorkOrderCenterPage() {
     actualExecutedAt: '',
     scanAttachmentUrl: '',
     lateReason: '',
+    lines: [{ productCode: 'A', skuCode: '', nominalWeight: 100, qty: 1, destDrawerCode: '' }],
   });
 
   useEffect(() => {
@@ -129,38 +132,55 @@ export default function WorkOrderCenterPage() {
     loadData();
   }, [filterType, filterStatus]);
 
+  const fetchLineRec = async (productCode, weight) => {
+    if (!productCode) return '';
+    const key = `${productCode}-${Number(weight || 100)}`;
+    if (recCache[key]) return recCache[key];
+    try {
+      const res = await apiClient.get(
+        `/ho/inbound/recommendations?productCode=${encodeURIComponent(productCode)}&weight=${Number(weight || 100)}`
+      );
+      const code = res.data?.bestMatch?.drawerCode || '';
+      setRecCache((prev) => ({ ...prev, [key]: code }));
+      return code;
+    } catch {
+      return '';
+    }
+  };
+
   useEffect(() => {
     apiClient
       .get('/master/products')
-      .then((res) => {
+      .then(async (res) => {
         const list = res.data?.products || [];
         setProducts(list);
         if (list.length > 0) {
           const firstProd = list[0];
           const firstSku = firstProd.skus?.[0];
+          const recDrawer = await fetchLineRec(firstProd.code, firstSku?.nominalWeight || 100);
+          const defaultLine = {
+            productCode: firstProd.code,
+            skuCode: firstSku?.code || '',
+            nominalWeight: firstSku?.nominalWeight || 100,
+            qty: 1,
+            destDrawerCode: recDrawer,
+          };
           setForm((prev) => ({
             ...prev,
             productCode: firstProd.code,
             skuCode: firstSku?.code || '',
             estimatedWeightGrams: firstSku?.nominalWeight || 100,
+            lines: [defaultLine],
+          }));
+          setWodForm((prev) => ({
+            ...prev,
+            productCode: firstProd.code,
+            lines: [defaultLine],
           }));
         }
       })
       .catch(() => setProducts([]));
   }, []);
-
-  useEffect(() => {
-    if (!showCreate || !['WO_RCV', 'WO_PTW'].includes(form.woType) || !form.productCode) {
-      setWoRecommendation(null);
-      return;
-    }
-    apiClient
-      .get(
-        `/ho/inbound/recommendations?productCode=${encodeURIComponent(form.productCode)}&weight=${Number(form.estimatedWeightGrams || 100)}`
-      )
-      .then((res) => setWoRecommendation(res.data || null))
-      .catch(() => setWoRecommendation(null));
-  }, [showCreate, form.woType, form.productCode, form.estimatedWeightGrams]);
 
   useEffect(() => {
     if (tab === 'EMERGENCY') loadWod();
@@ -177,11 +197,18 @@ export default function WorkOrderCenterPage() {
       return;
     }
     try {
-      const res = await apiClient.post('/work-orders', form);
-      const recDrawer = res.data?.recommendedDrawer?.code;
-      const recCab = res.data?.recommendedCabinet?.code;
-      const recMsg = recDrawer ? ` | Rekomendasi Lemari: ${recCab} / Bin: ${recDrawer}` : '';
-      showToast.success((res.message || 'Work Order berhasil dibuat') + recMsg);
+      const payload = {
+        ...form,
+        lines: (form.lines || []).map((l) => ({
+          productCode: l.productCode,
+          skuCode: l.skuCode || undefined,
+          nominalWeight: Number(l.nominalWeight || 0),
+          qty: Number(l.qty || 1),
+          destDrawerCode: l.destDrawerCode || undefined,
+        })),
+      };
+      const res = await apiClient.post('/work-orders', payload);
+      showToast.success(res.message || 'Work Order berhasil dibuat');
       setShowCreate(false);
       loadData();
     } catch (err) {
@@ -269,6 +296,176 @@ export default function WorkOrderCenterPage() {
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Back-entry WOD gagal');
     }
+  };
+
+  const formatWoLinesSummary = (wo) => {
+    const lines = wo.lines || [];
+    if (lines.length === 0) {
+      return `Produk ${wo.productCode || '-'}`;
+    }
+    return lines
+      .map((l) => {
+        const prod = products.find((p) => p.code === l.productCode);
+        const brand = prod?.brandName || `Produk ${l.productCode}`;
+        return `${brand} ${l.skuCode || ''} × ${l.qty} keping`.trim();
+      })
+      .join(', ');
+  };
+
+  const renderLinesEditor = (linesList, onChangeLines) => {
+    const updateRow = async (idx, patch) => {
+      const next = linesList.map((row, i) => (i === idx ? { ...row, ...patch } : row));
+      onChangeLines(next);
+      const updated = next[idx];
+      if (patch.productCode !== undefined || patch.nominalWeight !== undefined) {
+        const drawer = await fetchLineRec(updated.productCode, updated.nominalWeight);
+        onChangeLines(next.map((row, i) => (i === idx ? { ...row, destDrawerCode: drawer } : row)));
+      }
+    };
+
+    const addRow = async () => {
+      const firstProd = products[0] || { code: 'A', skus: [] };
+      const firstSku = firstProd.skus?.[0];
+      const drawer = await fetchLineRec(firstProd.code, firstSku?.nominalWeight || 100);
+      onChangeLines([
+        ...linesList,
+        {
+          productCode: firstProd.code,
+          skuCode: firstSku?.code || '',
+          nominalWeight: firstSku?.nominalWeight || 100,
+          qty: 1,
+          destDrawerCode: drawer,
+        },
+      ]);
+    };
+
+    const removeRow = (idx) => {
+      if (linesList.length <= 1) return;
+      onChangeLines(linesList.filter((_, i) => i !== idx));
+    };
+
+    const totalKinds = new Set(linesList.map((l) => l.productCode)).size;
+    const totalQty = linesList.reduce((s, l) => s + Number(l.qty || 0), 0);
+    const totalWeight = linesList.reduce((s, l) => s + Number(l.nominalWeight || 0) * Number(l.qty || 0), 0);
+
+    return (
+      <div className="col-span-2 space-y-2.5 pt-2 border-t border-slate-100">
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-slate-700 text-xs">Daftar Item / Produk Kebutuhan WO (Multi-Baris)</span>
+          <button
+            type="button"
+            onClick={addRow}
+            className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-emerald-100"
+          >
+            <Plus className="w-3 h-3" /> Tambah Baris Produk
+          </button>
+        </div>
+
+        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+          {linesList.map((row, idx) => {
+            const rowProd = products.find((p) => p.code === row.productCode);
+            const rowSkus = rowProd?.skus || [];
+            const rowSubtotal = Number(row.nominalWeight || 0) * Number(row.qty || 0);
+            return (
+              <div key={idx} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="grid grid-cols-12 gap-2 items-center">
+                  <div className="col-span-4">
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Produk / Merek</label>
+                    <select
+                      value={row.productCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        const prod = products.find((p) => p.code === code);
+                        const firstSku = prod?.skus?.[0];
+                        updateRow(idx, {
+                          productCode: code,
+                          skuCode: firstSku?.code || '',
+                          nominalWeight: firstSku?.nominalWeight || row.nominalWeight,
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
+                    >
+                      {products.length > 0 ? (
+                        products.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            Produk {p.code} — {p.brandName || p.name}
+                          </option>
+                        ))
+                      ) : (
+                        PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="col-span-4">
+                    <label className="block text-[10px] text-slate-500 mb-0.5">SKU / Pecahan</label>
+                    <select
+                      value={row.skuCode}
+                      onChange={(e) => {
+                        const sCode = e.target.value;
+                        const sku = rowSkus.find((s) => s.code === sCode);
+                        updateRow(idx, {
+                          skuCode: sCode,
+                          nominalWeight: sku?.nominalWeight || row.nominalWeight,
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px]"
+                    >
+                      <option value="">-- Pilih SKU --</option>
+                      {rowSkus.map((s) => (
+                        <option key={s.code} value={s.code}>
+                          {s.code} ({s.nominalWeight}g)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-3">
+                    <label className="block text-[10px] text-slate-500 mb-0.5">Qty (Keping)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={row.qty}
+                      onChange={(e) => updateRow(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
+                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
+                    />
+                  </div>
+
+                  <div className="col-span-1 flex justify-end pt-4">
+                    {linesList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeRow(idx)}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                        title="Hapus Baris"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 px-1">
+                  <span>Subtotal: <b>{rowSubtotal.toLocaleString('id-ID')} gram</b> ({row.qty} × {row.nominalWeight}g)</span>
+                  {row.destDrawerCode && (
+                    <span className="font-mono text-emerald-700 font-semibold">
+                      Rekomendasi Bin: {row.destDrawerCode}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between text-[11px] font-semibold text-emerald-900">
+          <span>Total Jenis Produk: <b>{totalKinds}</b></span>
+          <span>Total Qty: <b>{totalQty} keping</b></span>
+          <span>Total Berat: <b>{totalWeight.toLocaleString('id-ID')} gram</b></span>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -366,7 +563,12 @@ export default function WorkOrderCenterPage() {
                           </td>
                           <td className="px-4 py-3 max-w-[240px]">{getWoTypeLabel(wo.woType)}</td>
                           <td className="px-4 py-3">{wo.warehouseCode}</td>
-                          <td className="px-4 py-3 font-bold">Produk {wo.productCode}</td>
+                          <td className="px-4 py-3 font-semibold text-slate-800 max-w-[260px]">
+                            <div>{formatWoLinesSummary(wo)}</div>
+                            <div className="text-[10px] text-slate-500 font-normal">
+                              Total: {wo.totalPieces || 0} keping / {Number(wo.totalWeightGrams || 0).toLocaleString('id-ID')} g
+                            </div>
+                          </td>
                           <td className="px-4 py-3">{wo.ownershipType}</td>
                           <td className="px-4 py-3">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -476,12 +678,7 @@ export default function WorkOrderCenterPage() {
                       <label className="block text-slate-600 font-medium mb-1">Gudang</label>
                       <input value={wodForm.warehouseCode} onChange={(e) => setWodForm({ ...wodForm, warehouseCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
                     </div>
-                    <div>
-                      <label className="block text-slate-600 font-medium mb-1">Produk (1 WO = 1 Produk)</label>
-                      <select value={wodForm.productCode} onChange={(e) => setWodForm({ ...wodForm, productCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                        {PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)}
-                      </select>
-                    </div>
+                    {renderLinesEditor(wodForm.lines, (newLines) => setWodForm((prev) => ({ ...prev, lines: newLines })))}
                     <div className="col-span-2">
                       <label className="block text-slate-600 font-medium mb-1">Waktu Eksekusi Aktual</label>
                       <input required type="datetime-local" value={wodForm.actualExecutedAt} onChange={(e) => setWodForm({ ...wodForm, actualExecutedAt: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
@@ -533,8 +730,8 @@ export default function WorkOrderCenterPage() {
         {/* Modal Create WO */}
         {showCreate && (
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleCreateWo} className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-              <h3 className="text-base font-bold text-slate-900">Buat Work Order Baru (1 WO = 1 Produk)</h3>
+            <form onSubmit={handleCreateWo} className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+              <h3 className="text-base font-bold text-slate-900">Buat Work Order Baru (Multi-Produk &amp; Qty)</h3>
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Jenis WO</label>
@@ -542,72 +739,6 @@ export default function WorkOrderCenterPage() {
                     {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Produk / Merek</label>
-                  <select
-                    value={form.productCode}
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      const prod = products.find((p) => p.code === code);
-                      const firstSku = prod?.skus?.[0];
-                      setForm({
-                        ...form,
-                        productCode: code,
-                        skuCode: firstSku?.code || '',
-                        estimatedWeightGrams: firstSku?.nominalWeight || form.estimatedWeightGrams,
-                      });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                  >
-                    {products.length > 0 ? (
-                      products.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          Produk {p.code} — {p.brandName || p.name}
-                        </option>
-                      ))
-                    ) : (
-                      PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)
-                    )}
-                  </select>
-                </div>
-                {['WO_RCV', 'WO_PTW'].includes(form.woType) && (
-                  <>
-                    <div>
-                      <label className="block font-medium text-slate-600 mb-1">SKU Item</label>
-                      <select
-                        value={form.skuCode}
-                        onChange={(e) => {
-                          const code = e.target.value;
-                          const prod = products.find((p) => p.code === form.productCode);
-                          const sku = prod?.skus?.find((s) => s.code === code);
-                          setForm({
-                            ...form,
-                            skuCode: code,
-                            estimatedWeightGrams: sku?.nominalWeight || form.estimatedWeightGrams,
-                          });
-                        }}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
-                      >
-                        <option value="">-- Pilih SKU --</option>
-                        {(products.find((p) => p.code === form.productCode)?.skus || []).map((s) => (
-                          <option key={s.code} value={s.code}>
-                            {s.code} ({s.nominalWeight}g)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-600 mb-1">Estimasi Berat (gram)</label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={form.estimatedWeightGrams}
-                        onChange={(e) => setForm({ ...form, estimatedWeightGrams: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                      />
-                    </div>
-                  </>
-                )}
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Kepemilikan</label>
                   <select value={form.ownershipType} onChange={(e) => setForm({ ...form, ownershipType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
@@ -618,30 +749,12 @@ export default function WorkOrderCenterPage() {
                   <label className="block font-medium text-slate-600 mb-1">Kode Gudang</label>
                   <input value={form.warehouseCode} onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
                 </div>
-                <div className="col-span-2">
+                <div>
                   <label className="block font-medium text-slate-600 mb-1">Dokumen Referensi (PO/ASN/SBG/SO)</label>
                   <input value={form.referenceDoc} onChange={(e) => setForm({ ...form, referenceDoc: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
                 </div>
 
-                {['WO_RCV', 'WO_PTW'].includes(form.woType) && woRecommendation && (
-                  <div className="col-span-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
-                    <div className="font-bold text-emerald-900">Rekomendasi Lemari &amp; Bin Otomatis (Vault 10)</div>
-                    {woRecommendation.recommendedCabinet && woRecommendation.recommendedDrawer ? (
-                      <>
-                        <div className="text-emerald-800">
-                          Lemari: <b>{woRecommendation.recommendedCabinet.code}</b> ({woRecommendation.recommendedCabinet.zoneCode || 'VAULT'}) • Utilisasi {woRecommendation.recommendedCabinet.utilizationPct}% ({woRecommendation.recommendedCabinet.currentWeightKg}/{woRecommendation.recommendedCabinet.maxWeightKg} kg)
-                        </div>
-                        <div className="font-mono font-semibold text-emerald-900">
-                          Bin Otomatis: {woRecommendation.recommendedDrawer.code} (Level {woRecommendation.recommendedDrawer.level}, sisa {woRecommendation.recommendedDrawer.levelRemainingKg} kg)
-                        </div>
-                      </>
-                    ) : (
-                      <div className="text-rose-700 font-semibold">
-                        {woRecommendation.capacityExhausted ? 'Semua lemari produk ini penuh / melewati ambang kapasitas!' : 'Belum ada rekomendasi lemari tersedia.'}
-                      </div>
-                    )}
-                  </div>
-                )}
+                {renderLinesEditor(form.lines, (newLines) => setForm((prev) => ({ ...prev, lines: newLines })))}
 
                 {form.woType === 'WO_DFR' && (
                   <>
@@ -753,11 +866,42 @@ export default function WorkOrderCenterPage() {
               <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border">
                 <div><b>Jenis WO:</b> {getWoTypeLabel(printPreview.workOrder?.woType)}</div>
                 <div><b>Gudang:</b> {printPreview.workOrder?.warehouseCode}</div>
-                <div><b>Produk:</b> Produk {printPreview.workOrder?.productCode}</div>
+                <div><b>Produk:</b> {printPreview.workOrder?.productCode ? `Produk ${printPreview.workOrder.productCode}` : 'MULTI-PRODUK'}</div>
                 <div><b>Kepemilikan:</b> {printPreview.workOrder?.ownershipType}</div>
                 <div><b>Status:</b> {printPreview.workOrder?.status} (Rev {printPreview.workOrder?.revisionNo})</div>
                 <div><b>Total:</b> {printPreview.workOrder?.totalPieces} keping / {printPreview.workOrder?.totalWeightGrams} g</div>
               </div>
+
+              {(printPreview.workOrder?.lines || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-700">Rincian Kebutuhan Produk / SKU:</div>
+                  <table className="w-full text-left text-[11px] border rounded-lg overflow-hidden">
+                    <thead className="bg-slate-100 text-slate-600">
+                      <tr>
+                        <th className="px-2.5 py-1.5">Produk / Merek</th>
+                        <th className="px-2.5 py-1.5">SKU</th>
+                        <th className="px-2.5 py-1.5">Qty</th>
+                        <th className="px-2.5 py-1.5">Total Berat</th>
+                        <th className="px-2.5 py-1.5">Bin Tujuan</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {printPreview.workOrder.lines.map((l) => {
+                        const prod = products.find((p) => p.code === l.productCode);
+                        return (
+                          <tr key={l.id}>
+                            <td className="px-2.5 py-1.5 font-semibold">Produk {l.productCode} ({prod?.brandName || '-'})</td>
+                            <td className="px-2.5 py-1.5 font-mono">{l.skuCode || '-'}</td>
+                            <td className="px-2.5 py-1.5 font-bold">{l.qty} keping</td>
+                            <td className="px-2.5 py-1.5">{l.totalWeightGrams} g</td>
+                            <td className="px-2.5 py-1.5 font-mono text-emerald-700">{l.destDrawerCode || '-'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <div className="text-xs font-bold text-slate-700">Blok Tanda Tangan (E-Sign / Basah):</div>

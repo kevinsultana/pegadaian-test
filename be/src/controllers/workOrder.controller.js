@@ -173,7 +173,7 @@ function validateZoneProductLetter(zoneCode, productCode) {
 }
 
 /**
- * Validasi 1 WO = 1 Produk dan Segregasi Kepemilikan
+ * Validasi Segregasi Kepemilikan & Item (mendukung multi-produk dalam 1 WO)
  */
 async function validateItemsAndSegregation({
   woType,
@@ -183,15 +183,16 @@ async function validateItemsAndSegregation({
   sourceZoneCode,
   destZoneCode,
 }) {
-  if (!VALID_PRODUCTS.has(productCode)) {
-    return 'Produk wajib salah satu dari A, B, atau C (1 WO = 1 produk)';
-  }
-
-  if (!validateZoneProductLetter(sourceZoneCode, productCode)) {
-    return `Konflik produk pada lokasi asal (${sourceZoneCode}): tidak sesuai dengan Produk ${productCode}`;
-  }
-  if (!validateZoneProductLetter(destZoneCode, productCode)) {
-    return `Konflik produk pada lokasi tujuan (${destZoneCode}): tidak sesuai dengan Produk ${productCode}`;
+  if (productCode) {
+    if (!VALID_PRODUCTS.has(productCode)) {
+      return 'Produk wajib salah satu dari A, B, atau C';
+    }
+    if (!validateZoneProductLetter(sourceZoneCode, productCode)) {
+      return `Konflik produk pada lokasi asal (${sourceZoneCode}): tidak sesuai dengan Produk ${productCode}`;
+    }
+    if (!validateZoneProductLetter(destZoneCode, productCode)) {
+      return `Konflik produk pada lokasi tujuan (${destZoneCode}): tidak sesuai dengan Produk ${productCode}`;
+    }
   }
 
   if (['WO_TRF', 'WO_RTV'].includes(woType) && ownershipType !== 'COMPANY') {
@@ -205,18 +206,6 @@ async function validateItemsAndSegregation({
   if (items.length === 0) return null;
 
   const itemIds = items.map((i) => i.itemId || i.id).filter(Boolean);
-  const skuCodes = items.map((i) => i.skuCode).filter(Boolean);
-
-  if (skuCodes.length > 0) {
-    const skus = await prisma.skuMaster.findMany({
-      where: { code: { in: skuCodes } },
-      select: { code: true, productCode: true },
-    });
-    const mismatchedSku = skus.find((s) => s.productCode !== productCode);
-    if (mismatchedSku) {
-      return `Pelanggaran segregasi (1 WO = 1 produk): SKU ${mismatchedSku.code} milik Produk ${mismatchedSku.productCode}, bukan Produk ${productCode}`;
-    }
-  }
 
   if (itemIds.length > 0) {
     const dbItems = await prisma.item.findMany({
@@ -225,9 +214,6 @@ async function validateItemsAndSegregation({
     });
 
     for (const dbItem of dbItems) {
-      if (dbItem.productCode && dbItem.productCode !== productCode) {
-        return `Pelanggaran segregasi (1 WO = 1 produk): Serial ${dbItem.id} adalah Produk ${dbItem.productCode}, tidak dapat dicampur ke WO Produk ${productCode}`;
-      }
       if (['WO_TRF', 'WO_RTV'].includes(woType) && dbItem.ownershipType !== 'COMPANY') {
         return `Segregasi kepemilikan: Serial ${dbItem.id} berstatus ${dbItem.ownershipType}, tidak dapat dikirim melalui ${WO_SHORT_CODE[woType]}`;
       }
@@ -241,6 +227,72 @@ async function validateItemsAndSegregation({
   }
 
   return null;
+}
+
+/**
+ * Validasi & bangun baris kebutuhan produk/SKU (multi-produk) pada Work Order
+ */
+async function validateAndBuildWorkOrderLines({ lines = [], warehouseCode = '10' }) {
+  if (!Array.isArray(lines) || lines.length === 0) {
+    return { builtLines: [], headerProductCode: null, totalPieces: 0, totalWeightGrams: 0 };
+  }
+
+  const [products, skus] = await Promise.all([
+    prisma.product.findMany({ select: { code: true, name: true, brandName: true } }),
+    prisma.skuMaster.findMany({ select: { code: true, productCode: true, nominalWeight: true } }),
+  ]);
+  const productMap = Object.fromEntries(products.map((p) => [p.code, p]));
+  const skuMap = Object.fromEntries(skus.map((s) => [s.code, s]));
+
+  const builtLines = [];
+  for (let idx = 0; idx < lines.length; idx++) {
+    const raw = lines[idx];
+    const pCode = String(raw.productCode || '').trim().toUpperCase();
+    if (!pCode || !productMap[pCode]) {
+      return { error: `Baris ke-${idx + 1}: Master Produk "${pCode}" tidak terdaftar` };
+    }
+
+    const qty = Number(raw.qty ?? 1);
+    if (!Number.isInteger(qty) || qty < 1) {
+      return { error: `Baris ke-${idx + 1}: Qty minimal 1 keping` };
+    }
+
+    const sCode = raw.skuCode ? String(raw.skuCode).trim().toUpperCase() : null;
+    if (sCode) {
+      const sku = skuMap[sCode];
+      if (!sku) return { error: `Baris ke-${idx + 1}: SKU "${sCode}" tidak ditemukan di SkuMaster` };
+      if (sku.productCode !== pCode) {
+        return { error: `Baris ke-${idx + 1}: SKU ${sCode} milik Produk ${sku.productCode}, bukan Produk ${pCode}` };
+      }
+    }
+
+    const nominalWeight = Number(raw.nominalWeight || (sCode ? skuMap[sCode]?.nominalWeight : 0) || 0);
+    const totalWeightGrams = Number((nominalWeight * qty).toFixed(3));
+
+    const rec = await computePutawayRecommendation({
+      productCode: pCode,
+      weightGrams: nominalWeight || 100,
+      warehouseCode,
+      zoneType: warehouseCode === '10' ? 'VAULT_STORAGE' : 'HUB_STORAGE',
+    });
+
+    builtLines.push({
+      productCode: pCode,
+      skuCode: sCode,
+      nominalWeight,
+      qty,
+      totalWeightGrams,
+      destDrawerCode: raw.destDrawerCode || rec?.bestMatch?.drawerCode || null,
+      notes: raw.notes || null,
+    });
+  }
+
+  const uniqueProducts = [...new Set(builtLines.map((l) => l.productCode))];
+  const headerProductCode = uniqueProducts.length === 1 ? uniqueProducts[0] : null;
+  const totalPieces = builtLines.reduce((s, l) => s + l.qty, 0);
+  const totalWeightGrams = Number(builtLines.reduce((s, l) => s + l.totalWeightGrams, 0).toFixed(3));
+
+  return { builtLines, headerProductCode, totalPieces, totalWeightGrams };
 }
 
 // =====================================================================
@@ -273,6 +325,7 @@ const listWorkOrders = async (req, res) => {
       include: {
         location: { select: { id: true, code: true, warehouseCode: true, name: true } },
         destLocation: { select: { id: true, code: true, warehouseCode: true, name: true } },
+        lines: true,
         items: true,
         signatures: { orderBy: { signedAt: 'asc' } },
       },
@@ -297,6 +350,7 @@ const getWorkOrderById = async (req, res) => {
         location: true,
         destLocation: true,
         product: true,
+        lines: true,
         items: { include: { item: true } },
         signatures: { orderBy: { signedAt: 'asc' } },
         emergencyRegister: true,
@@ -337,6 +391,7 @@ const createWorkOrder = async (req, res) => {
       destZoneCode,
       plannedStart,
       plannedEnd,
+      lines = [],
       items = [],
       submitImmediately = false,
       externalPartyName,
@@ -355,11 +410,6 @@ const createWorkOrder = async (req, res) => {
       return sendError(res, 'Jenis WO tidak valid. Gunakan: WO_RCV, WO_PTW, WO_INT, WO_TRF, WO_RTV, WO_DFR, WO_RCH, atau WO_ISH', 400);
     }
 
-    const productCode = String(rawProduct || '').trim().toUpperCase();
-    const productMaster = await prisma.product.findUnique({ where: { code: productCode } });
-    if (!productMaster) {
-      return sendError(res, `Master Produk ${productCode} tidak terdaftar di tabel Product`, 400);
-    }
     const locationId = bodyLocId || req.user.locationId;
     const location = await prisma.location.findUnique({ where: { id: locationId } });
     if (!location) {
@@ -367,6 +417,33 @@ const createWorkOrder = async (req, res) => {
     }
 
     const warehouseCode = bodyWhCode || location.warehouseCode || '10';
+
+    let headerProductCode = null;
+    let builtLines = [];
+    let totalPieces = 0;
+    let totalWeightGrams = 0;
+
+    if (Array.isArray(lines) && lines.length > 0) {
+      const lineResult = await validateAndBuildWorkOrderLines({ lines, warehouseCode });
+      if (lineResult.error) {
+        return sendError(res, lineResult.error, 400);
+      }
+      builtLines = lineResult.builtLines;
+      headerProductCode = lineResult.headerProductCode;
+      totalPieces = lineResult.totalPieces;
+      totalWeightGrams = lineResult.totalWeightGrams;
+    } else {
+      const pCode = String(rawProduct || '').trim().toUpperCase();
+      if (pCode && pCode !== 'MULTI') {
+        const productMaster = await prisma.product.findUnique({ where: { code: pCode } });
+        if (!productMaster) {
+          return sendError(res, `Master Produk ${pCode} tidak terdaftar di tabel Product`, 400);
+        }
+        headerProductCode = pCode;
+      }
+      totalPieces = items.length;
+      totalWeightGrams = items.reduce((sum, i) => sum + Number(i.nominalWeight || i.weight || 0), 0);
+    }
 
     if (woType === 'WO_DFR') {
       if (!letterNumber || !letterSentAt || !letterReceivedAt || !externalPartyName || !externalPartyIdNo) {
@@ -380,7 +457,7 @@ const createWorkOrder = async (req, res) => {
 
     const segError = await validateItemsAndSegregation({
       woType,
-      productCode,
+      productCode: headerProductCode,
       ownershipType,
       items,
       sourceZoneCode,
@@ -389,9 +466,6 @@ const createWorkOrder = async (req, res) => {
     if (segError) {
       return sendError(res, segError, 400);
     }
-
-    const totalPieces = items.length;
-    const totalWeightGrams = items.reduce((sum, i) => sum + Number(i.nominalWeight || i.weight || 0), 0);
 
     const created = await prisma.$transaction(async (tx) => {
       const woNumber = await generateWoNumber(tx, woType, warehouseCode);
@@ -405,7 +479,7 @@ const createWorkOrder = async (req, res) => {
           warehouseCode,
           locationId: location.id,
           destLocationId: destLocationId || null,
-          productCode,
+          productCode: headerProductCode,
           ownershipType,
           referenceDoc: referenceDoc || null,
           sourceZoneCode: sourceZoneCode || null,
@@ -424,6 +498,7 @@ const createWorkOrder = async (req, res) => {
           securityBagNo: securityBagNo || null,
           sealNo: sealNo || null,
           notes: notes || null,
+          lines: builtLines.length > 0 ? { create: builtLines } : undefined,
           items: {
             create: items
               .filter((i) => i.itemId || i.id)
@@ -451,6 +526,7 @@ const createWorkOrder = async (req, res) => {
           },
         },
         include: {
+          lines: true,
           items: true,
           signatures: true,
         },
@@ -460,7 +536,7 @@ const createWorkOrder = async (req, res) => {
         action: `WO_CREATE_${initialStatus}`,
         actor: req.user.username,
         locationCode: location.code,
-        details: `Work Order ${wo.woNumber} (${WO_SHORT_CODE[woType]}, Produk ${productCode}, ${totalPieces} keping / ${totalWeightGrams}g) dibuat oleh ${req.user.username}`,
+        details: `Work Order ${wo.woNumber} (${WO_SHORT_CODE[woType]}, Produk ${headerProductCode || 'MULTI'}, ${totalPieces} keping / ${totalWeightGrams}g) dibuat oleh ${req.user.username}`,
         ipAddress: req.ip,
       });
 
@@ -468,9 +544,9 @@ const createWorkOrder = async (req, res) => {
     });
 
     let recommendation = null;
-    if (['WO_RCV', 'WO_PTW'].includes(woType)) {
+    if (['WO_RCV', 'WO_PTW'].includes(woType) && headerProductCode) {
       recommendation = await computePutawayRecommendation({
-        productCode,
+        productCode: headerProductCode,
         weightGrams: totalWeightGrams || Number(req.body.estimatedWeightGrams || 0),
         warehouseCode,
         zoneType: warehouseCode === '10' ? 'VAULT_STORAGE' : 'HUB_STORAGE',
@@ -998,6 +1074,7 @@ const printWorkOrder = async (req, res) => {
         location: true,
         destLocation: true,
         product: true,
+        lines: true,
         items: { include: { item: true } },
         signatures: { orderBy: { signedAt: 'asc' } },
       },
@@ -1157,6 +1234,7 @@ const backEntryEmergencyWo = async (req, res) => {
       destZoneCode,
       actualExecutedAt,
       scanAttachmentUrl,
+      lines = [],
       items = [],
       executor1Id,
       executor2Id,
@@ -1188,10 +1266,30 @@ const backEntryEmergencyWo = async (req, res) => {
       return sendError(res, `Nomor WOD ${wodNumber} sudah berstatus ${wodReg.status} dan tidak dapat dipakai ulang`, 409);
     }
 
-    const productCode = String(rawProduct || '').trim().toUpperCase();
+    const locationId = bodyLocId || req.user.locationId;
+    const location = await prisma.location.findUnique({ where: { id: locationId } });
+    if (!location) return sendError(res, 'Lokasi gudang tidak ditemukan', 404);
+    const warehouseCode = bodyWhCode || wodReg.warehouseCode || location.warehouseCode || '10';
+
+    let headerProductCode = null;
+    let builtLines = [];
+    let totalPieces = items.length;
+    let totalWeightGrams = items.reduce((sum, i) => sum + Number(i.nominalWeight || i.weight || 0), 0);
+
+    if (Array.isArray(lines) && lines.length > 0) {
+      const lineResult = await validateAndBuildWorkOrderLines({ lines, warehouseCode });
+      if (lineResult.error) return sendError(res, lineResult.error, 400);
+      builtLines = lineResult.builtLines;
+      headerProductCode = lineResult.headerProductCode;
+      totalPieces = lineResult.totalPieces;
+      totalWeightGrams = lineResult.totalWeightGrams;
+    } else if (rawProduct) {
+      headerProductCode = String(rawProduct).trim().toUpperCase();
+    }
+
     const segError = await validateItemsAndSegregation({
       woType,
-      productCode,
+      productCode: headerProductCode,
       ownershipType,
       items,
       sourceZoneCode,
@@ -1216,14 +1314,6 @@ const backEntryEmergencyWo = async (req, res) => {
       );
     }
 
-    const locationId = bodyLocId || req.user.locationId;
-    const location = await prisma.location.findUnique({ where: { id: locationId } });
-    if (!location) return sendError(res, 'Lokasi gudang tidak ditemukan', 404);
-    const warehouseCode = bodyWhCode || wodReg.warehouseCode || location.warehouseCode || '10';
-
-    const totalPieces = items.length;
-    const totalWeightGrams = items.reduce((sum, i) => sum + Number(i.nominalWeight || i.weight || 0), 0);
-
     const result = await prisma.$transaction(async (tx) => {
       const woNumber = await generateWoNumber(tx, woType, warehouseCode);
 
@@ -1234,7 +1324,7 @@ const backEntryEmergencyWo = async (req, res) => {
           status: 'COMPLETED',
           warehouseCode,
           locationId: location.id,
-          productCode,
+          productCode: headerProductCode,
           ownershipType,
           referenceDoc: referenceDoc || wodReg.wodNumber,
           sourceZoneCode: sourceZoneCode || null,
@@ -1251,6 +1341,7 @@ const backEntryEmergencyWo = async (req, res) => {
           isEmergency: true,
           wodNumber: wodReg.wodNumber,
           notes: notes || (isLateBackEntry ? `Terlambat back-entry: ${lateReason}` : null),
+          lines: builtLines.length > 0 ? { create: builtLines } : undefined,
           items: {
             create: items
               .filter((i) => i.itemId || i.id)

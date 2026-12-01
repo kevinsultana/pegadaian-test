@@ -489,8 +489,8 @@ model WorkOrder {
   location          Location            @relation("WoLocation", fields: [locationId], references: [id], onDelete: Restrict)
   destLocationId    String?
   destLocation      Location?           @relation("WoDestLocation", fields: [destLocationId], references: [id], onDelete: Restrict)
-  productCode       String              // 1 WO = 1 Produk ("A", "B", "C")
-  product           Product             @relation(fields: [productCode], references: [code], onDelete: Restrict)
+  productCode       String?             // Kode produk tunggal ("A"/"B"/"C") atau null jika multi-produk
+  product           Product?            @relation(fields: [productCode], references: [code], onDelete: Restrict)
   ownershipType     OwnershipType       @default(COMPANY)
   referenceDoc      String?             // PO / ASN / GRN / SBG / SO / Surat Produsen
   sourceZoneCode    String?
@@ -524,11 +524,28 @@ model WorkOrder {
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
+  lines             WorkOrderLine[]
   items             WorkOrderItem[]
   signatures        WorkOrderSignature[]
   emergencyRegister EmergencyWoRegister?
 
   @@map("work_orders")
+}
+
+model WorkOrderLine {
+  id               String    @id @default(uuid())
+  workOrderId      String
+  workOrder        WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  productCode      String    // "A", "B", "C"
+  skuCode          String?   // e.g. "PA-010G", "PB-050G"
+  nominalWeight    Float     @default(0.0)
+  qty              Int       @default(1)
+  totalWeightGrams Float     @default(0.0)
+  destDrawerCode   String?   // Rekomendasi bin tujuan per baris produk
+  notes            String?
+  createdAt        DateTime  @default(now())
+
+  @@map("work_order_lines")
 }
 
 model WorkOrderItem {
