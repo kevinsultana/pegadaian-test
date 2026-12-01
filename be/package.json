@@ -11,7 +11,8 @@
     "prisma:push": "prisma db push",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "node prisma/seed.js",
-    "seed": "node prisma/seed.js"
+    "seed": "node prisma/seed.js",
+    "db:reset-clean": "node scripts/reset_clean_db.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"

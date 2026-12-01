@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const { setupRolesTable } = require('../src/scripts/setupRoles');
 
 const prisma = new PrismaClient();
 
@@ -13,8 +14,15 @@ function buildQrHash(serial, skuCode, productCode, weight, purity) {
     .toUpperCase();
 }
 
+function buildSigHash(woNumber, role, userId) {
+  return crypto
+    .createHash('sha256')
+    .update(`${woNumber}|${role}|${userId}|SEED`)
+    .digest('hex');
+}
+
 /**
- * Helper membuat lemari beserta level (1..levels) dan bin (A1..C3)
+ * Helper membuat StorageZone + Cabinet + Level (CabinetSlot) + Bin (Drawer)
  * dengan format Unotek 10-karakter: GG-ZZZ-LL-V-BB (disimpan 10 char: GGZZZLLVBB)
  */
 async function createUnotekCabinet({
@@ -126,10 +134,14 @@ async function createUnotekCabinet({
 }
 
 async function main() {
-  console.log('--- Memulai Seeding Database WMS Gold Vault & Hub V2.1 ---');
+  console.log('--- Memulai Master Seeding Terintegrasi WMS Gold Vault & Hub V2.1 ---');
 
-  // 1. Bersihkan data lama sesuai urutan relasi
-  console.log('1. Membersihkan data lama...');
+  // 0. Sinkronisasi Role Master (16 Role V2.1 + SUPER_ADMIN)
+  console.log('0. Menjalankan setupRolesTable()...');
+  await setupRolesTable();
+
+  // 1. Bersihkan data lama sesuai urutan relasi foreign key
+  console.log('1. Membersihkan data lama sesuai urutan relasi...');
   await prisma.stockOpnameAdjustment.deleteMany();
   await prisma.stockOpnameCount.deleteMany();
   await prisma.stockOpnameSnapshot.deleteMany();
@@ -158,7 +170,7 @@ async function main() {
   await prisma.user.deleteMany();
   await prisma.location.deleteMany();
 
-  // 2. Lokasi Gudang V2.1 (Master Data Uji B)
+  // 2. Lokasi Gudang V2.1
   console.log('2. Mendaftarkan Gudang Vault (10), Hub H01 (20), Hub H02 (21) & Transit Virtual...');
   const vault10 = await prisma.location.create({
     data: {
@@ -217,17 +229,17 @@ async function main() {
     ],
   });
 
-  // 3. Master Produk A, B, C & SKU (Master Data Uji C)
-  console.log('3. Mendaftarkan Master Produk A/B/C (ANTAM/UBS/GALERI 24) dan SKU...');
+  // 3. Master Produk A, B, C & 17 SKU
+  console.log('3. Mendaftarkan Master Produk A/B/C (ANTAM/UBS/GALERI 24) & 17 SKU...');
   await prisma.product.create({
     data: {
       code: 'A',
       name: 'Produk A - Logam Mulia ANTAM',
       brandName: 'ANTAM',
-      vendorName: 'PT ANTAM Tbk (Produsen A)',
+      vendorName: 'PT ANTAM Tbk',
       vendorCode: 'PROD-A',
       authorizedPickers: [
-        { name: 'Budi Santoso', idNo: 'KTP 3175xxxxxxxx', org: 'PT Produsen A' },
+        { name: 'Budi Santoso', idNo: 'KTP 3175010101850001', org: 'PT ANTAM Tbk' },
       ],
     },
   });
@@ -237,10 +249,10 @@ async function main() {
       code: 'B',
       name: 'Produk B - Logam Mulia UBS',
       brandName: 'UBS',
-      vendorName: 'PT UBS (Produsen B)',
+      vendorName: 'PT Untung Bersama Sejahtera',
       vendorCode: 'PROD-B',
       authorizedPickers: [
-        { name: 'Agus Wijaya', idNo: 'KTP 3174xxxxxxxx', org: 'PT Produsen B' },
+        { name: 'Agus Wijaya', idNo: 'KTP 3174020202860002', org: 'PT UBS' },
       ],
     },
   });
@@ -250,35 +262,35 @@ async function main() {
       code: 'C',
       name: 'Produk C - Logam Mulia Galeri 24',
       brandName: 'GALERI 24',
-      vendorName: 'PT Pegadaian Galeri 24 (Produsen C)',
+      vendorName: 'PT Pegadaian Galeri Dua Empat',
       vendorCode: 'PROD-C',
       authorizedPickers: [
-        { name: 'Rudi Hartono', idNo: 'KTP 3173xxxxxxxx', org: 'PT Produsen C' },
+        { name: 'Rudi Hartono', idNo: 'KTP 3173030303870003', org: 'PT Galeri 24' },
       ],
     },
   });
 
   const skus = [
-    // Produk A
-    { code: 'PA-005G', name: 'Emas Produk A 5 g', productCode: 'A', nominalWeight: 5, weightTolerance: 0.01, abcClass: 'C' },
-    { code: 'PA-010G', name: 'Emas Produk A 10 g', productCode: 'A', nominalWeight: 10, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PA-025G', name: 'Emas Produk A 25 g', productCode: 'A', nominalWeight: 25, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PA-050G', name: 'Emas Produk A 50 g', productCode: 'A', nominalWeight: 50, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PA-100G', name: 'Emas Produk A 100 g', productCode: 'A', nominalWeight: 100, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PA-500G', name: 'Emas Produk A 500 g', productCode: 'A', nominalWeight: 500, weightTolerance: 0.05, abcClass: 'A' },
-    { code: 'PA-1000G', name: 'Emas Produk A 1000 g', productCode: 'A', nominalWeight: 1000, weightTolerance: 0.05, abcClass: 'A' },
-    // Produk B
-    { code: 'PB-005G', name: 'Emas Produk B 5 g', productCode: 'B', nominalWeight: 5, weightTolerance: 0.01, abcClass: 'C' },
-    { code: 'PB-010G', name: 'Emas Produk B 10 g', productCode: 'B', nominalWeight: 10, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PB-025G', name: 'Emas Produk B 25 g', productCode: 'B', nominalWeight: 25, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PB-050G', name: 'Emas Produk B 50 g', productCode: 'B', nominalWeight: 50, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PB-100G', name: 'Emas Produk B 100 g', productCode: 'B', nominalWeight: 100, weightTolerance: 0.01, abcClass: 'B' },
-    // Produk C
-    { code: 'PC-010G', name: 'Emas Produk C 10 g', productCode: 'C', nominalWeight: 10, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PC-025G', name: 'Emas Produk C 25 g', productCode: 'C', nominalWeight: 25, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PC-050G', name: 'Emas Produk C 50 g', productCode: 'C', nominalWeight: 50, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PC-100G', name: 'Emas Produk C 100 g', productCode: 'C', nominalWeight: 100, weightTolerance: 0.01, abcClass: 'B' },
-    { code: 'PC-500G', name: 'Emas Produk C 500 g', productCode: 'C', nominalWeight: 500, weightTolerance: 0.05, abcClass: 'A' },
+    // Produk A (ANTAM)
+    { code: 'PA-005G', name: 'Emas ANTAM 5 g', productCode: 'A', nominalWeight: 5, purity: '999.9', weightTolerance: 0.01, abcClass: 'C' },
+    { code: 'PA-010G', name: 'Emas ANTAM 10 g', productCode: 'A', nominalWeight: 10, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PA-025G', name: 'Emas ANTAM 25 g', productCode: 'A', nominalWeight: 25, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PA-050G', name: 'Emas ANTAM 50 g', productCode: 'A', nominalWeight: 50, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PA-100G', name: 'Emas ANTAM 100 g', productCode: 'A', nominalWeight: 100, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PA-500G', name: 'Emas ANTAM 500 g', productCode: 'A', nominalWeight: 500, purity: '999.9', weightTolerance: 0.05, abcClass: 'A' },
+    { code: 'PA-1000G', name: 'Emas ANTAM 1000 g', productCode: 'A', nominalWeight: 1000, purity: '999.9', weightTolerance: 0.05, abcClass: 'A' },
+    // Produk B (UBS)
+    { code: 'PB-005G', name: 'Emas UBS 5 g', productCode: 'B', nominalWeight: 5, purity: '999.9', weightTolerance: 0.01, abcClass: 'C' },
+    { code: 'PB-010G', name: 'Emas UBS 10 g', productCode: 'B', nominalWeight: 10, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PB-025G', name: 'Emas UBS 25 g', productCode: 'B', nominalWeight: 25, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PB-050G', name: 'Emas UBS 50 g', productCode: 'B', nominalWeight: 50, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PB-100G', name: 'Emas UBS 100 g', productCode: 'B', nominalWeight: 100, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    // Produk C (GALERI 24)
+    { code: 'PC-010G', name: 'Emas Galeri 24 10 g', productCode: 'C', nominalWeight: 10, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PC-025G', name: 'Emas Galeri 24 25 g', productCode: 'C', nominalWeight: 25, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PC-050G', name: 'Emas Galeri 24 50 g', productCode: 'C', nominalWeight: 50, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PC-100G', name: 'Emas Galeri 24 100 g', productCode: 'C', nominalWeight: 100, purity: '999.9', weightTolerance: 0.01, abcClass: 'B' },
+    { code: 'PC-500G', name: 'Emas Galeri 24 500 g', productCode: 'C', nominalWeight: 500, purity: '999.9', weightTolerance: 0.05, abcClass: 'A' },
   ];
   await prisma.skuMaster.createMany({ data: skus });
 
@@ -302,7 +314,7 @@ async function main() {
     ],
   });
 
-  // 5. 16 Role & User Uji V2.1 (Master Data Uji D)
+  // 5. 16 Role & 20 User Uji V2.1 (PV01..AD01)
   console.log('5. Mendaftarkan User Uji V2.1 (PV01..AD01)...');
   const salt = await bcrypt.genSalt(10);
   const defaultPasswordHash = await bcrypt.hash('Password123!', salt);
@@ -331,21 +343,20 @@ async function main() {
     { userCode: 'AD01', username: 'admin', fullName: 'System Administrator (AD01)', role: 'SUPER_ADMIN', locationId: vault10.id, mfaEnabled: true },
   ];
 
+  const userByCode = {};
   for (const u of testUsers) {
-    await prisma.user.create({
+    const createdUser = await prisma.user.create({
       data: {
         ...u,
         passwordHash: defaultPasswordHash,
         eSignPinHash: defaultPinHash,
       },
     });
+    userByCode[u.userCode] = createdUser;
   }
 
-  // 6. Struktur Lokasi Unotek 10-karakter (Master Data Uji B)
-  console.log('6. Membangun Struktur Lokasi Unotek Vault (10) & Hub H01 (20)...');
-
-  // --- GUDANG 10 (VAULT) ---
-  // Receiving, Tagging & QC, Staging, Quarantine
+  // 6. Struktur Zonasi & Lemari Unotek 10-karakter (Vault 10 & Hub 20)
+  console.log('6. Membangun Master Zonasi & Lemari Unotek Vault (10) & Hub H01 (20)...');
   for (const prod of ['A', 'B', 'C']) {
     const numMap = { A: '01', B: '02', C: '03' };
     await createUnotekCabinet({
@@ -410,7 +421,6 @@ async function main() {
     });
   }
 
-  // Vault Storage: 10-V1A-01..03, 10-V1B-04..05, 10-V1C-06..08 (Level 1-5, Bin A1-C3)
   const vaultStorageDefs = [
     { zone: 'V1A', cab: '01', prod: 'A', posX: 10, posY: 0 },
     { zone: 'V1A', cab: '02', prod: 'A', posX: 12, posY: 0 },
@@ -440,7 +450,6 @@ async function main() {
     });
   }
 
-  // --- GUDANG 20 (HUB H01) ---
   const hubZoneConfigs = [
     { prefix: 'R1', zoneType: 'RECEIVING', ownership: 'COMPANY', levels: 1, cols: ['A'], rows: [1] },
     { prefix: 'T1', zoneType: 'TAGGING_QC', ownership: 'COMPANY', levels: 1, cols: ['A'], rows: [1] },
@@ -473,22 +482,39 @@ async function main() {
     }
   }
 
-  // 7. Stok Awal Sampel Emas V2.1 (di 10-V1A-02-3-B2, 10-V1A-01-1-A1, dll)
-  console.log('7. Mengisi Sampel Stok Emas V2.1...');
-  const binV1A02 = await prisma.drawer.findUnique({ where: { code: '10-V1A-02-3-B2' } });
-  const binV1A01 = await prisma.drawer.findUnique({ where: { code: '10-V1A-01-1-A1' } });
-  const binV1B04 = await prisma.drawer.findUnique({ where: { code: '10-V1B-04-1-A1' } });
-  const binV1C06 = await prisma.drawer.findUnique({ where: { code: '10-V1C-06-1-A1' } });
+  // Ambil referensi drawer yang dibutuhkan
+  const drawerCodes = [
+    '10-V1A-01-1-A1',
+    '10-V1A-02-3-B2',
+    '10-V1B-04-1-A1',
+    '10-V1C-06-1-A1',
+    '10-R1A-01-1-A1',
+    '10-S1A-01-1-A1',
+    '10-Q1A-01-1-A1',
+    '20-H1A-01-1-A1',
+    '20-G1C-03-1-A1',
+    '20-N1A-01-1-A1',
+  ];
+  const drawerRows = await prisma.drawer.findMany({
+    where: { code: { in: drawerCodes } },
+    include: { slot: { include: { cabinet: true } } },
+  });
+  const drawerMap = Object.fromEntries(drawerRows.map((d) => [d.code, d]));
 
-  const sampleItems = [
-    { id: 'PA100-26-0001', productCode: 'A', skuCode: 'PA-100G', brand: 'Produk A 100g', weight: 100, actualWeight: 100.004, drawer: binV1A02 },
-    { id: 'PA100-26-0002', productCode: 'A', skuCode: 'PA-100G', brand: 'Produk A 100g', weight: 100, actualWeight: 100.002, drawer: binV1A01 },
-    { id: 'PA010-26-0001', productCode: 'A', skuCode: 'PA-010G', brand: 'Produk A 10g', weight: 10, actualWeight: 10.001, drawer: binV1A01 },
-    { id: 'PB010-26-0001', productCode: 'B', skuCode: 'PB-010G', brand: 'Produk B 10g', weight: 10, actualWeight: 10.002, drawer: binV1B04 },
-    { id: 'PC025-26-0001', productCode: 'C', skuCode: 'PC-025G', brand: 'Produk C 25g', weight: 25, actualWeight: 25.003, drawer: binV1C06 },
+  // 7. Transaksi Uji End-to-End Saling Terhubung
+  console.log('7. Mengisi Data Transaksi Uji End-to-End UAT V2.1...');
+
+  // 7a. Stok Tersimpan di Vault (IN_VAULT)
+  const vaultItems = [
+    { id: 'PA100-26-0001', productCode: 'A', skuCode: 'PA-100G', brand: 'ANTAM', weight: 100, actualWeight: 100.004, drawerCode: '10-V1A-01-1-A1' },
+    { id: 'PA100-26-0002', productCode: 'A', skuCode: 'PA-100G', brand: 'ANTAM', weight: 100, actualWeight: 100.002, drawerCode: '10-V1A-02-3-B2' },
+    { id: 'PA010-26-0001', productCode: 'A', skuCode: 'PA-010G', brand: 'ANTAM', weight: 10, actualWeight: 10.001, drawerCode: '10-V1A-01-1-A1' },
+    { id: 'PB010-26-0001', productCode: 'B', skuCode: 'PB-010G', brand: 'UBS', weight: 10, actualWeight: 10.002, drawerCode: '10-V1B-04-1-A1' },
+    { id: 'PC025-26-0001', productCode: 'C', skuCode: 'PC-025G', brand: 'GALERI 24', weight: 25, actualWeight: 25.003, drawerCode: '10-V1C-06-1-A1' },
   ];
 
-  for (const it of sampleItems) {
+  for (const it of vaultItems) {
+    const drw = drawerMap[it.drawerCode];
     const qrHash = buildQrHash(it.id, it.skuCode, it.productCode, it.weight, '999.9');
     await prisma.item.create({
       data: {
@@ -505,16 +531,279 @@ async function main() {
         ownershipType: 'COMPANY',
         qcStatus: 'PASSED',
         currentStatus: 'IN_VAULT',
-        drawerId: it.drawer?.id,
-        slotPosition: it.drawer?.code,
-        notes: 'Stok awal Master Data Uji V2.1',
+        drawerId: drw.id,
+        slotPosition: drw.code,
+        notes: 'Stok awal tersimpan di Vault (IN_VAULT)',
+      },
+    });
+    await prisma.itemHistory.create({
+      data: {
+        itemId: it.id,
+        event: 'PUTAWAY_VAULT',
+        actor: 'PV01',
+        locationCode: 'VAULT-10',
+        details: `Item ${it.id} (${it.skuCode} - ${it.brand}) tersimpan di bin ${drw.code}`,
       },
     });
   }
 
-  // 8. Pool Tag RFID Kosong untuk Hub H01 (MD-007: TAG-H01-2612-01)
-  console.log('8. Mendaftarkan Sampel Tag RFID Hub H01...');
-  const rfidBatch = Array.from({ length: 30 }, (_, i) => ({
+  // 7b. Alur Inbound 3 Tahap & Quarantine (INB-202612-0001 + WO-RCV-10-2612-0001)
+  const inboundOrder = await prisma.inboundOrder.create({
+    data: {
+      id: 'INB-202612-0001',
+      supplierName: 'PT ANTAM Tbk',
+      status: 'RECEIVING',
+      notes: 'ASN Uji Inbound 3 Tahap & Quarantine V2.1',
+      requestedBy: 'TR01',
+      approvedBy: 'KV01',
+      receivedBy: 'PV01',
+      expectedDate: new Date(),
+      lines: {
+        create: [
+          { goldBrand: 'A', weightGrams: 100, purity: '999.9', qtyRequested: 2, qtyReceived: 2 },
+          { goldBrand: 'A', weightGrams: 25, purity: '999.9', qtyRequested: 1, qtyReceived: 1 },
+        ],
+      },
+    },
+  });
+
+  const woRcv = await prisma.workOrder.create({
+    data: {
+      woNumber: 'WO-RCV-10-2612-0001',
+      woType: 'WO_RCV',
+      status: 'APPROVED',
+      warehouseCode: '10',
+      locationId: vault10.id,
+      productCode: 'A',
+      ownershipType: 'COMPANY',
+      referenceDoc: inboundOrder.id,
+      sourceZoneCode: 'R1A',
+      destZoneCode: 'S1A',
+      plannedStart: new Date(),
+      plannedEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      totalPieces: 3,
+      totalWeightGrams: 225,
+      makerId: userByCode.PV01.id,
+      verifierId: userByCode.SV01.id,
+      approverId: userByCode.KV01.id,
+      isLocked: true,
+      notes: 'WO Penerimaan Barang Produsen A (ANTAM) terkait INB-202612-0001',
+      signatures: {
+        create: [
+          {
+            userId: userByCode.PV01.id,
+            userName: userByCode.PV01.fullName,
+            userRole: userByCode.PV01.role,
+            signRole: 'MAKER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-RCV-10-2612-0001', 'MAKER', userByCode.PV01.id),
+          },
+          {
+            userId: userByCode.SV01.id,
+            userName: userByCode.SV01.fullName,
+            userRole: userByCode.SV01.role,
+            signRole: 'VERIFIER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-RCV-10-2612-0001', 'VERIFIER', userByCode.SV01.id),
+          },
+          {
+            userId: userByCode.KV01.id,
+            userName: userByCode.KV01.fullName,
+            userRole: userByCode.KV01.role,
+            signRole: 'APPROVER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-RCV-10-2612-0001', 'APPROVER', userByCode.KV01.id),
+          },
+        ],
+      },
+    },
+  });
+
+  const inboundItems = [
+    {
+      id: 'PA100-26-0010',
+      productCode: 'A',
+      skuCode: 'PA-100G',
+      brand: 'ANTAM',
+      weight: 100,
+      actualWeight: null,
+      actualPurity: null,
+      ownershipType: 'COMPANY',
+      qcStatus: 'PENDING',
+      currentStatus: 'RECEIVED_UNTAGGED',
+      drawerCode: '10-R1A-01-1-A1',
+      notes: 'Siap uji Tagging QR & QC (10-T1A)',
+      event: 'RECEIVED_AT_VAULT',
+    },
+    {
+      id: 'PA100-26-0011',
+      productCode: 'A',
+      skuCode: 'PA-100G',
+      brand: 'ANTAM',
+      weight: 100,
+      actualWeight: 100.002,
+      actualPurity: '999.9',
+      ownershipType: 'COMPANY',
+      qcStatus: 'PASSED',
+      currentStatus: 'PASSED_STAGING',
+      drawerCode: '10-S1A-01-1-A1',
+      notes: 'Lolos QC di Staging 10-S1A, siap uji Putaway WO-PTW',
+      event: 'QC_PASSED_STAGING',
+    },
+    {
+      id: 'PA025-26-0007',
+      productCode: 'A',
+      skuCode: 'PA-025G',
+      brand: 'ANTAM',
+      weight: 25,
+      actualWeight: 24.970,
+      actualPurity: '999.9',
+      ownershipType: 'VENDOR_DEFECT',
+      qcStatus: 'DEFECT',
+      currentStatus: 'QUARANTINE',
+      drawerCode: '10-Q1A-01-1-A1',
+      notes: 'Defect berat (-0.030g) di Quarantine 10-Q1A, siap uji WO-DFR (Surat PA/QA/112/2026)',
+      event: 'QC_DEFECT_QUARANTINE',
+    },
+  ];
+
+  for (const it of inboundItems) {
+    const drw = drawerMap[it.drawerCode];
+    const qrHash = buildQrHash(it.id, it.skuCode, it.productCode, it.weight, '999.9');
+    await prisma.item.create({
+      data: {
+        id: it.id,
+        qrCode: `QR|${it.id}|${it.skuCode}|${it.productCode}|${it.weight}|999.9|${qrHash}`,
+        qrHash,
+        productCode: it.productCode,
+        skuCode: it.skuCode,
+        brand: it.brand,
+        weight: it.weight,
+        actualWeight: it.actualWeight,
+        purity: '999.9',
+        actualPurity: it.actualPurity,
+        ownershipType: it.ownershipType,
+        qcStatus: it.qcStatus,
+        currentStatus: it.currentStatus,
+        drawerId: drw.id,
+        slotPosition: drw.code,
+        inboundOrderId: inboundOrder.id,
+        notes: it.notes,
+      },
+    });
+    await prisma.workOrderItem.create({
+      data: {
+        workOrderId: woRcv.id,
+        itemId: it.id,
+        skuCode: it.skuCode,
+        nominalWeight: it.weight,
+        actualWeight: it.actualWeight,
+        destDrawerCode: drw.code,
+      },
+    });
+    await prisma.itemHistory.create({
+      data: {
+        itemId: it.id,
+        event: it.event,
+        actor: 'PV01',
+        locationCode: 'VAULT-10',
+        woNumber: woRcv.woNumber,
+        details: it.notes,
+      },
+    });
+  }
+
+  // 7c. Alur Transfer Vault ke Hub (PO-202612-0001 + WO-TRF-20-2612-0001)
+  const poTransfer = await prisma.purchaseOrder.create({
+    data: {
+      id: 'PO-202612-0001',
+      sourceLocId: vault10.id,
+      destLocId: hub20.id,
+      status: 'SUBMITTED_TO_HO',
+      requestedBy: 'KH01',
+      outletApprovedBy: 'KH01',
+      notes: 'Permintaan transfer 2 x PA-010G (ANTAM) dari Vault 10 ke Hub H01 (20)',
+      requestLines: {
+        create: [
+          {
+            goldBrand: 'A',
+            weightGrams: 10,
+            qtyRequested: 2,
+            qtyFulfilled: 0,
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.workOrder.create({
+    data: {
+      woNumber: 'WO-TRF-20-2612-0001',
+      woType: 'WO_TRF',
+      status: 'APPROVED',
+      warehouseCode: '20',
+      locationId: vault10.id,
+      destLocationId: hub20.id,
+      productCode: 'A',
+      ownershipType: 'COMPANY',
+      referenceDoc: poTransfer.id,
+      sourceZoneCode: 'V1A',
+      destZoneCode: 'R1A',
+      plannedStart: new Date(),
+      plannedEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      totalPieces: 2,
+      totalWeightGrams: 20,
+      makerId: userByCode.PH01.id,
+      verifierId: userByCode.SH01.id,
+      approverId: userByCode.KH01.id,
+      isLocked: true,
+      notes: 'WO Transfer 2 x PA-010G (ANTAM) Vault 10 -> Hub H01 (20)',
+      signatures: {
+        create: [
+          {
+            userId: userByCode.PH01.id,
+            userName: userByCode.PH01.fullName,
+            userRole: userByCode.PH01.role,
+            signRole: 'MAKER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-TRF-20-2612-0001', 'MAKER', userByCode.PH01.id),
+          },
+          {
+            userId: userByCode.SH01.id,
+            userName: userByCode.SH01.fullName,
+            userRole: userByCode.SH01.role,
+            signRole: 'VERIFIER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-TRF-20-2612-0001', 'VERIFIER', userByCode.SH01.id),
+          },
+          {
+            userId: userByCode.KH01.id,
+            userName: userByCode.KH01.fullName,
+            userRole: userByCode.KH01.role,
+            signRole: 'APPROVER',
+            signMode: 'E_SIGN',
+            otpVerified: true,
+            pinVerified: true,
+            signatureHash: buildSigHash('WO-TRF-20-2612-0001', 'APPROVER', userByCode.KH01.id),
+          },
+        ],
+      },
+    },
+  });
+
+  // 7d. 50 Pool Tag RFID Hub H01 & 3 Item Aktif Ter-Pairing 1:1:1
+  console.log('8. Mendaftarkan 50 Tag RFID Hub H01 & 3 Item Aktif Ter-Pairing...');
+  const rfidBatch = Array.from({ length: 50 }, (_, i) => ({
     epc: `E28011606000020A1B${String(i + 1).padStart(6, '0')}`,
     batchCode: 'TAG-H01-2612-01',
     locationId: hub20.id,
@@ -522,8 +811,140 @@ async function main() {
   }));
   await prisma.rfidTagPool.createMany({ data: rfidBatch });
 
+  const hubItems = [
+    {
+      id: 'PA010-26-0050',
+      rfcEpc: 'E28011606000020A1B000001',
+      productCode: 'A',
+      skuCode: 'PA-010G',
+      brand: 'ANTAM',
+      weight: 10,
+      actualWeight: 10.001,
+      ownershipType: 'COMPANY',
+      sbgNumber: null,
+      custodyNumber: null,
+      cifNumber: null,
+      drawerCode: '20-H1A-01-1-A1',
+      notes: 'Stok COMPANY Hub H01 (siap uji Opening Display WO-INT, Penjualan WO-ISH, dan Retur WO-RTV)',
+    },
+    {
+      id: 'PC025-26-0088',
+      rfcEpc: 'E28011606000020A1B000002',
+      productCode: 'C',
+      skuCode: 'PC-025G',
+      brand: 'GALERI 24',
+      weight: 25,
+      actualWeight: 25.002,
+      ownershipType: 'PAWN',
+      sbgNumber: '20-2612-00088',
+      custodyNumber: null,
+      cifNumber: '0012345',
+      drawerCode: '20-G1C-03-1-A1',
+      notes: 'Agunan Gadai SBG 20-2612-00088 (siap uji blokir jual & tebus gadai)',
+    },
+    {
+      id: 'PA005-26-0015',
+      rfcEpc: 'E28011606000020A1B000003',
+      productCode: 'A',
+      skuCode: 'PA-005G',
+      brand: 'ANTAM',
+      weight: 5,
+      actualWeight: 5.001,
+      ownershipType: 'CUSTODY',
+      sbgNumber: null,
+      custodyNumber: 'TTP-20-2612-0015',
+      cifNumber: '0012345',
+      drawerCode: '20-N1A-01-1-A1',
+      notes: 'Titipan Nasabah TTP-20-2612-0015 (siap uji ambil titipan)',
+    },
+  ];
+
+  for (const it of hubItems) {
+    const drw = drawerMap[it.drawerCode];
+    const qrHash = buildQrHash(it.id, it.skuCode, it.productCode, it.weight, '999.9');
+    await prisma.item.create({
+      data: {
+        id: it.id,
+        qrCode: `QR|${it.id}|${it.skuCode}|${it.productCode}|${it.weight}|999.9|${qrHash}`,
+        qrHash,
+        rfidTag: it.rfcEpc,
+        productCode: it.productCode,
+        skuCode: it.skuCode,
+        brand: it.brand,
+        weight: it.weight,
+        actualWeight: it.actualWeight,
+        purity: '999.9',
+        actualPurity: '999.9',
+        ownershipType: it.ownershipType,
+        qcStatus: 'PASSED',
+        sbgNumber: it.sbgNumber,
+        custodyNumber: it.custodyNumber,
+        cifNumber: it.cifNumber,
+        currentStatus: 'IN_HUB',
+        drawerId: drw.id,
+        slotPosition: drw.code,
+        notes: it.notes,
+      },
+    });
+
+    await prisma.rfidTagPool.update({
+      where: { epc: it.rfcEpc },
+      data: {
+        status: 'ASSIGNED',
+        assignedItemId: it.id,
+        assignedAt: new Date(),
+      },
+    });
+
+    await prisma.itemHistory.create({
+      data: {
+        itemId: it.id,
+        event: 'HUB_PUTAWAY_RFID_PAIRED',
+        actor: 'PH01',
+        locationCode: 'HUB-20',
+        details: `Item ${it.id} (${it.ownershipType}) ter-pairing RFID ${it.rfcEpc} di bin ${drw.code}`,
+      },
+    });
+  }
+
+  // 8. Sinkronisasi currentWeightKg pada Drawer & Cabinet berdasarkan item aktif
+  console.log('9. Menyinkronkan currentWeightKg pada Drawer dan Cabinet...');
+  const activeItems = await prisma.item.findMany({
+    where: { drawerId: { not: null } },
+    select: { drawerId: true, weight: true, actualWeight: true },
+  });
+
+  const weightByDrawer = {};
+  for (const item of activeItems) {
+    const wtKg = Number(item.actualWeight || item.weight || 0) / 1000;
+    weightByDrawer[item.drawerId] = (weightByDrawer[item.drawerId] || 0) + wtKg;
+  }
+
+  for (const [drawerId, totalKg] of Object.entries(weightByDrawer)) {
+    await prisma.drawer.update({
+      where: { id: drawerId },
+      data: { currentWeightKg: Number(totalKg.toFixed(6)) },
+    });
+  }
+
+  const allCabinets = await prisma.cabinet.findMany({
+    include: { slots: { include: { drawers: { select: { currentWeightKg: true } } } } },
+  });
+  for (const cab of allCabinets) {
+    let cabWeight = 0;
+    cab.slots.forEach((s) => s.drawers.forEach((d) => {
+      cabWeight += Number(d.currentWeightKg || 0);
+    }));
+    if (cabWeight > 0) {
+      await prisma.cabinet.update({
+        where: { id: cab.id },
+        data: { currentWeightKg: Number(cabWeight.toFixed(6)) },
+      });
+    }
+  }
+
   // 9. Register Nomor Seri Form WO Darurat (MD-012: WOD-10-0001..0050 & WOD-20-0001..0050)
-  console.log('9. Mendaftarkan Buku Seri Form WO Darurat (WOD-10 & WOD-20)...');
+  console.log('10. Mendaftarkan 100 Buku Seri Form WO Darurat (WOD-10 & WOD-20)...');
   const wodVault = Array.from({ length: 50 }, (_, i) => ({
     wodNumber: `WOD-10-${String(i + 1).padStart(4, '0')}`,
     warehouseCode: '10',
@@ -544,11 +965,11 @@ async function main() {
       action: 'SYSTEM_INITIALIZATION_V2',
       actor: 'AD01',
       locationCode: 'VAULT-10',
-      details: 'Inisialisasi WMS Gold Vault & Hub V2.1: Gudang 10 Vault, Gudang 20 Hub H01, Produk A/B/C, 17 SKU, 13 Parameter Sistem, 20 User Uji, 30 Tag RFID, dan 100 Form WOD.',
+      details: 'Master Seeder Terintegrasi UAT V2.1: 17 Role, 20 User, 3 Produk (ANTAM/UBS/GALERI 24), 17 SKU, Zonasi & Lemari Unotek, Inbound INB-202612-0001 + WO-RCV, Transfer PO-202612-0001 + WO-TRF, 50 Tag RFID, 11 Item Uji, & 100 Form WOD.',
     },
   });
 
-  console.log('=== SEEDING WMS V2.1 SELESAI DENGAN SUKSES! ===');
+  console.log('=== MASTER SEEDING TERINTEGRASI WMS V2.1 SELESAI DENGAN SUKSES! ===');
 }
 
 main()
