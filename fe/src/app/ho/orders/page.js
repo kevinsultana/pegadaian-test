@@ -97,7 +97,7 @@ export default function VaultOrdersPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Daftar Permintaan Hub</h2>
-            <div className="space-y-2 max-h-[520px] overflow-y-auto">
+            <div className="space-y-2 max-h-130 overflow-y-auto">
               {orders.map((o) => (
                 <div
                   key={o.id}
