@@ -1,14 +1,18 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
-const { buildCabinetQrPayload } = require('../utils/qrcode');
+const { createCabinetWithRackAndBins } = require('./masterCabinet.controller');
 
 /**
  * GET /api/master/zones
  */
 const getAllZones = async (req, res) => {
   try {
-    const { warehouseCode, productCode } = req.query;
+    const { locationId, warehouseCode, productCode } = req.query;
     const where = {};
+    if (locationId) {
+      const loc = await prisma.location.findUnique({ where: { id: String(locationId) } });
+      if (loc) where.warehouseCode = loc.warehouseCode;
+    }
     if (warehouseCode) where.warehouseCode = String(warehouseCode);
     if (productCode && ['A', 'B', 'C'].includes(String(productCode).toUpperCase())) {
       where.productCode = String(productCode).toUpperCase();
@@ -78,6 +82,7 @@ const createZone = async (req, res) => {
   try {
     const {
       code,
+      locationId,
       warehouseCode = '10',
       name,
       zoneType = 'VAULT_STORAGE',
@@ -89,8 +94,15 @@ const createZone = async (req, res) => {
       return sendError(res, 'code, name, dan productCode wajib diisi', 400);
     }
 
+    let resolvedWhCode = String(warehouseCode).trim();
+    if (locationId) {
+      const loc = await prisma.location.findUnique({ where: { id: String(locationId) } });
+      if (!loc) return sendError(res, 'Lokasi Unit tidak ditemukan', 404);
+      resolvedWhCode = loc.warehouseCode;
+    }
+
     const zCode = String(code).trim().toUpperCase();
-    const whCode = String(warehouseCode).trim();
+    const whCode = resolvedWhCode;
     const prodCode = String(productCode).trim().toUpperCase();
 
     if (!/^[A-Z]\d[A-Z]$/.test(zCode)) {
@@ -186,119 +198,52 @@ const deleteZone = async (req, res) => {
 const createCabinetInZone = async (req, res) => {
   try {
     const { zoneCode } = req.params;
-    const { warehouseCode = '10', cabinetNumber, name, levels = 5 } = req.body;
+    const {
+      locationId,
+      warehouseCode = '10',
+      cabinetNumber,
+      name,
+      description,
+      levels = 5,
+      binCols,
+      binRows,
+      capacityPerBin,
+      maxCabinetWeightKg,
+      maxLevelWeightKg,
+    } = req.body;
 
     const zCode = String(zoneCode).trim().toUpperCase();
-    const whCode = String(warehouseCode).trim();
+    const location = locationId
+      ? await prisma.location.findUnique({ where: { id: String(locationId) } })
+      : await prisma.location.findFirst({ where: { warehouseCode: String(warehouseCode).trim() } });
+    if (!location) return sendError(res, `Lokasi gudang ${warehouseCode} tidak ditemukan`, 404);
 
     const zone = await prisma.storageZone.findUnique({
-      where: { warehouseCode_code: { warehouseCode: whCode, code: zCode } },
+      where: { warehouseCode_code: { warehouseCode: location.warehouseCode, code: zCode } },
       include: { product: true },
     });
     if (!zone) {
-      return sendError(res, `Zonasi ${zCode} pada gudang ${whCode} tidak ditemukan`, 404);
+      return sendError(res, `Zonasi ${zCode} pada gudang ${location.warehouseCode} tidak ditemukan`, 404);
     }
 
-    const location = await prisma.location.findFirst({ where: { warehouseCode: whCode } });
-    if (!location) return sendError(res, `Lokasi gudang ${whCode} tidak ditemukan`, 404);
-
-    const cabNum = String(cabinetNumber || '').trim().padStart(2, '0');
-    if (!/^\d{2}$/.test(cabNum)) {
-      return sendError(res, 'cabinetNumber wajib 2 digit angka (contoh: 09)', 400);
-    }
-
-    const cabCode = `${whCode}-${zCode}-${cabNum}`;
-    const existingCab = await prisma.cabinet.findUnique({ where: { code: cabCode } });
-    if (existingCab) {
-      return sendError(res, `Lemari ${cabCode} sudah terdaftar`, 409);
-    }
-
-    const cabName = name && name.trim() ? name.trim() : `${zone.name} - Lemari ${cabNum}`;
-    const binCols = ['A', 'B', 'C'];
-    const binRows = [1, 2, 3];
-    const lvlCount = Math.min(5, Math.max(1, Number(levels) || 5));
-
-    const created = await prisma.$transaction(async (tx) => {
-      const cab = await tx.cabinet.create({
-        data: {
-          code: cabCode,
-          name: cabName,
-          locationId: location.id,
-          warehouseCode: whCode,
-          zoneCode: zCode,
-          storageZoneId: zone.id,
-          cabinetNumber: cabNum,
-          zoneType: zone.zoneType,
-          lockedProduct: zone.productCode, // Warisi otomatis dari zonasi
-          allowedOwnership: zone.allowedOwnership, // Warisi otomatis dari zonasi
-          maxCabinetWeightKg: 400.0,
-          maxLevelWeightKg: 80.0,
-          currentWeightKg: 0.0,
-          status: 'ACTIVE',
-          qrCode: buildCabinetQrPayload(cabCode),
-          totalSlots: lvlCount,
-          description: `${cabName} (${zone.product?.brandName || zone.productCode})`,
-        },
-      });
-
-      for (let lvl = 1; lvl <= lvlCount; lvl++) {
-        const slot = await tx.cabinetSlot.create({
-          data: {
-            cabinetId: cab.id,
-            slotNumber: lvl,
-            modularType: lvl <= 2 ? 'BIG_DRAWER' : 'SMALL_CLUSTER',
-            qrCode: `QR-${cabCode}-L${lvl}`,
-          },
-        });
-
-        const drawerData = [];
-        for (let xi = 0; xi < binCols.length; xi++) {
-          const binX = binCols[xi];
-          for (const binY of binRows) {
-            const binCode = `${binX}${binY}`;
-            const displayCode = `${whCode}-${zCode}-${cabNum}-${lvl}-${binCode}`;
-            const unotekCode = `${whCode}${zCode}${cabNum}${lvl}${binCode}`;
-            drawerData.push({
-              code: displayCode,
-              unotekCode,
-              displayCode,
-              name: `Bin ${binCode} Level ${lvl} (${cabCode})`,
-              slotId: slot.id,
-              level: lvl,
-              binX,
-              binY,
-              lockedProduct: zone.productCode,
-              allowedOwnership: zone.allowedOwnership,
-              maxCabinetWeightKg: 400.0,
-              maxLevelWeightKg: 80.0,
-              currentWeightKg: 0.0,
-              status: 'ACTIVE',
-              qrCode: `QR-${displayCode}`,
-              rfidAntenna: whCode !== '10' ? `ANT-${unotekCode}` : null,
-              category: `Produk ${zone.productCode} - ${zone.zoneType}`,
-              capacity: 25,
-              rows: 3,
-              cols: 3,
-            });
-          }
-        }
-        await tx.drawer.createMany({ data: drawerData });
-      }
-
-      await tx.auditTrail.create({
-        data: {
-          action: 'CABINET_CREATED_IN_ZONE',
-          actor: req.user?.username || 'SYSTEM',
-          locationCode: location.code,
-          details: `Lemari ${cabCode} dibuat di zona ${zCode} (mewarisi Produk ${zone.productCode} & ${zone.allowedOwnership})`,
-          ipAddress: req.ip,
-        },
-      });
-
-      return cab;
+    const result = await createCabinetWithRackAndBins({
+      location,
+      zone,
+      cabinetNumber,
+      name,
+      description,
+      levels,
+      binCols,
+      binRows,
+      capacityPerBin,
+      maxCabinetWeightKg,
+      maxLevelWeightKg,
+      actorUsername: req.user?.username || 'SYSTEM',
+      ipAddress: req.ip,
     });
 
-    return sendSuccess(res, created, `Lemari ${cabCode} berhasil dibuat di zona ${zCode}`, 201);
+    if (result.error) return sendError(res, result.error.message, result.error.status);
+    return sendSuccess(res, result.cabinet, `Lemari ${result.cabinet.code} berhasil dibuat di zona ${zCode}`, 201);
   } catch (err) {
     console.error('createCabinetInZone error:', err);
     return sendError(res, 'Gagal membuat lemari di zonasi', 500);

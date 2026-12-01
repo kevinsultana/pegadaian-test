@@ -539,8 +539,8 @@ const verifyWorkOrder = async (req, res) => {
       return sendError(res, `WO berstatus ${wo.status}, harus berstatus SUBMITTED untuk diverifikasi`, 400);
     }
 
-    // Segregation of Duties (SoD)
-    if (req.user.id === wo.makerId) {
+    // Segregation of Duties (SoD) — SUPER_ADMIN bypass
+    if (req.user.id === wo.makerId && req.user.role !== 'SUPER_ADMIN') {
       await logAudit(prisma, {
         action: 'SECURITY_VIOLATION_SOD',
         actor: req.user.username,
@@ -625,8 +625,8 @@ const approveWorkOrder = async (req, res) => {
       return sendError(res, `WO berstatus ${wo.status} tidak dapat disetujui`, 400);
     }
 
-    // Segregation of Duties (SoD): maker !== verifier !== approver
-    if (req.user.id === wo.makerId || (wo.verifierId && req.user.id === wo.verifierId)) {
+    // Segregation of Duties (SoD): maker !== verifier !== approver — SUPER_ADMIN bypass
+    if ((req.user.id === wo.makerId || (wo.verifierId && req.user.id === wo.verifierId)) && req.user.role !== 'SUPER_ADMIN') {
       await logAudit(prisma, {
         action: 'SECURITY_VIOLATION_SOD',
         actor: req.user.username,
@@ -711,7 +711,7 @@ const rejectWorkOrder = async (req, res) => {
     if (!['SUBMITTED', 'VERIFIED'].includes(wo.status)) {
       return sendError(res, `WO berstatus ${wo.status} tidak dapat ditolak`, 400);
     }
-    if (req.user.id === wo.makerId) {
+    if (req.user.id === wo.makerId && req.user.role !== 'SUPER_ADMIN') {
       return sendError(res, 'Pelanggaran SoD: Pembuat tidak dapat menolak WO sendiri', 403);
     }
 
@@ -839,13 +839,14 @@ const executeWorkOrder = async (req, res) => {
       return sendError(res, 'WO telah kedaluwarsa (EXPIRED) karena melewati jendela waktu eksekusi. Silakan ajukan ulang.', 400);
     }
 
-    // Validasi Dual Control: 2 pelaksana berbeda (WO-007)
+    // Validasi Dual Control: 2 pelaksana berbeda (WO-007) — SUPER_ADMIN boleh eksekusi dengan 1 akun
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
     const exec1 = executor1Id || req.user.id;
-    const exec2 = executor2Id;
+    const exec2 = executor2Id || (isSuperAdmin ? exec1 : null);
     if (!exec2) {
       return sendError(res, 'Dual Control: Pelaksana 2 (executor2Id) wajib diisi untuk eksekusi WO', 400);
     }
-    if (exec1 === exec2) {
+    if (exec1 === exec2 && !isSuperAdmin) {
       return sendError(res, 'Pelanggaran Dual Control: Pelaksana 1 dan Pelaksana 2 harus dua petugas yang berbeda', 400);
     }
 

@@ -32,6 +32,12 @@ const {
   deleteZone,
   createCabinetInZone,
 } = require('../controllers/masterZone.controller');
+const {
+  getAllMasterCabinets,
+  createMasterCabinet,
+  updateMasterCabinet,
+  deleteMasterCabinet,
+} = require('../controllers/masterCabinet.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { blockAuditorMutations, requireRoles } = require('../middlewares/rbac.middleware');
 
@@ -54,6 +60,12 @@ router.post('/zones', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_V
 router.put('/zones/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), updateZone);
 router.delete('/zones/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'KEPALA_HUB']), deleteZone);
 router.post('/zones/:zoneCode/cabinets', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), createCabinetInZone);
+
+// Master Lemari Terpusat (Detail Level Rak & Koordinat Bin Sumbu X & Y)
+router.get('/cabinets', getAllMasterCabinets);
+router.post('/cabinets', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), createMasterCabinet);
+router.put('/cabinets/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_HUB', 'SUPERVISOR_HUB']), updateMasterCabinet);
+router.delete('/cabinets/:id', requireRoles(['SUPER_ADMIN', 'KEPALA_VAULT', 'KEPALA_HUB']), deleteMasterCabinet);
 
 /**
  * @openapi

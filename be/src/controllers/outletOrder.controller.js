@@ -185,7 +185,7 @@ const receiveOrder = async (req, res) => {
       incidentNotes,
     } = req.body;
 
-    if (executor1Id && executor2Id && executor1Id === executor2Id) {
+    if (executor1Id && executor2Id && executor1Id === executor2Id && req.user.role !== 'SUPER_ADMIN') {
       return sendError(res, 'Pelanggaran Dual Control: Penerimaan di Hub wajib 2 petugas berbeda', 400);
     }
 

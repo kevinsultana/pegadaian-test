@@ -269,7 +269,7 @@ const recordCount = async (req, res) => {
       const prevCount = await prisma.stockOpnameCount.findFirst({
         where: { planId: id, drawerCode, countRound: 1 },
       });
-      if (prevCount && prevCount.countedBy === req.user.username) {
+      if (prevCount && prevCount.countedBy === req.user.username && req.user.role !== 'SUPER_ADMIN') {
         return sendError(
           res,
           'Pelanggaran SoD Recount (SOV-002): Recount wajib dilakukan oleh petugas/tim yang berbeda dari penghitung pertama',

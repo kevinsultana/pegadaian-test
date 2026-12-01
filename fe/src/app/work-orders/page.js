@@ -5,6 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
+import { WO_TYPES, getWoTypeLabel } from '@/lib/woLabels';
 import {
   ClipboardList,
   Plus,
@@ -17,12 +18,12 @@ import {
   Users,
 } from 'lucide-react';
 
-const WO_TYPES = ['WO_RCV', 'WO_PTW', 'WO_INT', 'WO_TRF', 'WO_RTV', 'WO_DFR', 'WO_RCH', 'WO_ISH'];
 const PRODUCTS = ['A', 'B', 'C'];
 const OWNERSHIPS = ['COMPANY', 'PAWN', 'CUSTODY', 'VENDOR_DEFECT'];
 
 export default function WorkOrderCenterPage() {
   const { user, isReadOnly, warehouseCode: userWhCode } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [tab, setTab] = useState('LIST');
   const [workOrders, setWorkOrders] = useState([]);
   const [wodList, setWodList] = useState([]);
@@ -317,7 +318,7 @@ export default function WorkOrderCenterPage() {
                 className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
               >
                 <option value="">Semua Jenis WO</option>
-                {WO_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
               </select>
               <select
                 value={filterStatus}
@@ -354,8 +355,8 @@ export default function WorkOrderCenterPage() {
                     workOrders.map((wo) => {
                       const isMaker = user?.id && user.id === wo.makerId;
                       const isVerifier = user?.id && user.id === wo.verifierId;
-                      const sodBlockedVerify = isMaker;
-                      const sodBlockedApprove = isMaker || isVerifier;
+                      const sodBlockedVerify = !isSuperAdmin && isMaker;
+                      const sodBlockedApprove = !isSuperAdmin && (isMaker || isVerifier);
 
                       return (
                         <tr key={wo.id} className="hover:bg-slate-50/60">
@@ -363,7 +364,7 @@ export default function WorkOrderCenterPage() {
                             {wo.woNumber}
                             {wo.isEmergency && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">WOD</span>}
                           </td>
-                          <td className="px-4 py-3">{wo.woType}</td>
+                          <td className="px-4 py-3 max-w-[240px]">{getWoTypeLabel(wo.woType)}</td>
                           <td className="px-4 py-3">{wo.warehouseCode}</td>
                           <td className="px-4 py-3 font-bold">Produk {wo.productCode}</td>
                           <td className="px-4 py-3">{wo.ownershipType}</td>
@@ -404,7 +405,7 @@ export default function WorkOrderCenterPage() {
                                 )}
                               </>
                             )}
-                            {!isReadOnly && wo.status === 'REJECTED' && isMaker && (
+                            {!isReadOnly && wo.status === 'REJECTED' && (isMaker || isSuperAdmin) && (
                               <button
                                 onClick={() => handleSimpleAction(wo.id, 'revise', { submitImmediately: true })}
                                 className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold inline-flex items-center gap-1"
@@ -468,7 +469,7 @@ export default function WorkOrderCenterPage() {
                     <div>
                       <label className="block text-slate-600 font-medium mb-1">Jenis WO</label>
                       <select value={wodForm.woType} onChange={(e) => setWodForm({ ...wodForm, woType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                        {WO_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                        {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
                       </select>
                     </div>
                     <div>
@@ -538,7 +539,7 @@ export default function WorkOrderCenterPage() {
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Jenis WO</label>
                   <select value={form.woType} onChange={(e) => setForm({ ...form, woType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    {WO_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
                   </select>
                 </div>
                 <div>
@@ -703,8 +704,16 @@ export default function WorkOrderCenterPage() {
                   <input required value={exec1Id} onChange={(e) => setExec1Id(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">ID Pelaksana 2 (Wajib Berbeda)</label>
-                  <input required placeholder="User ID Pelaksana 2" value={exec2Id} onChange={(e) => setExec2Id(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono" />
+                  <label className="block font-medium text-slate-600 mb-1">
+                    ID Pelaksana 2 {isSuperAdmin ? '(Opsional untuk SUPER_ADMIN)' : '(Wajib Berbeda)'}
+                  </label>
+                  <input
+                    required={!isSuperAdmin}
+                    placeholder={isSuperAdmin ? 'Kosongkan untuk 1 akun SUPER_ADMIN' : 'User ID Pelaksana 2'}
+                    value={exec2Id}
+                    onChange={(e) => setExec2Id(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Mode Tanda Tangan</label>
@@ -742,7 +751,7 @@ export default function WorkOrderCenterPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border">
-                <div><b>Jenis WO:</b> {printPreview.workOrder?.woType}</div>
+                <div><b>Jenis WO:</b> {getWoTypeLabel(printPreview.workOrder?.woType)}</div>
                 <div><b>Gudang:</b> {printPreview.workOrder?.warehouseCode}</div>
                 <div><b>Produk:</b> Produk {printPreview.workOrder?.productCode}</div>
                 <div><b>Kepemilikan:</b> {printPreview.workOrder?.ownershipType}</div>

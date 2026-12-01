@@ -127,6 +127,8 @@ export default function DashboardLayout({ children }) {
         ...(hasPerm('MENU_REPORTS') ? [{ name: 'Laporan & Digital Twin', href: '/reports', icon: BarChart3 }] : []),
         ...(hasPerm('MENU_AUDIT_LOG', 'AUDIT_LOG') ? [{ name: 'Audit Trail', href: '/audit', icon: FileText }] : []),
         ...(hasPerm('MENU_ADMIN_PRODUCTS') ? [{ name: 'Master Produk & SKU', href: '/admin/products', icon: PackageCheck }] : []),
+        ...(hasPerm('MENU_ADMIN_ZONES', 'MENU_HO_CABINETS', 'MENU_OUTLET_CABINETS') ? [{ name: 'Master Zonasi', href: '/admin/zones', icon: Layers }] : []),
+        ...(hasPerm('MENU_ADMIN_CABINETS', 'MENU_HO_CABINETS', 'MENU_OUTLET_CABINETS') ? [{ name: 'Master Lemari', href: '/admin/cabinets', icon: Box }] : []),
         ...(hasPerm('MENU_ADMIN_LOCATIONS', 'MASTER_LOCATIONS') ? [{ name: 'Unit & Lokasi', href: '/admin/locations', icon: MapPin }] : []),
         ...(hasPerm('MENU_ADMIN_USERS', 'MASTER_USERS') ? [{ name: 'Pengguna', href: '/admin/users', icon: Users }] : []),
         ...(hasPerm('MENU_ADMIN_ROLES', 'MASTER_ROLES') ? [{ name: 'Peran & Hak Akses', href: '/admin/roles', icon: KeyRound }] : []),
