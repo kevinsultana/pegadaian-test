@@ -38,6 +38,31 @@ import {
 } from 'lucide-react';
 
 const STATUS_CONFIG = {
+  IN_VAULT: {
+    label: 'Tersimpan di Vault (10)',
+    color: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    dot: 'bg-emerald-500',
+  },
+  IN_HUB: {
+    label: 'Tersimpan di Hub (20+)',
+    color: 'bg-purple-100 text-purple-800 border-purple-200',
+    dot: 'bg-purple-500',
+  },
+  RESERVED: {
+    label: 'Ter-reservasi WO',
+    color: 'bg-amber-100 text-amber-800 border-amber-200',
+    dot: 'bg-amber-500',
+  },
+  QUARANTINE: {
+    label: 'Karantina / Defect',
+    color: 'bg-rose-100 text-rose-800 border-rose-200',
+    dot: 'bg-rose-500',
+  },
+  PASSED_STAGING: {
+    label: 'QC Passed (Staging)',
+    color: 'bg-teal-100 text-teal-800 border-teal-200',
+    dot: 'bg-teal-500',
+  },
   IN_HO: {
     label: 'Tersimpan di Vault HO',
     color: 'bg-emerald-100 text-emerald-800 border-emerald-200',

@@ -19,11 +19,13 @@ import {
   Box,
   ShoppingCart,
   KeyRound,
-  CheckCircle2,
   Package,
-  Truck,
   ArrowLeftRight,
   History,
+  ClipboardCheck,
+  ScanLine,
+  BarChart3,
+  ClipboardList,
 } from 'lucide-react';
 
 export default function DashboardLayout({ children }) {
@@ -43,17 +45,50 @@ export default function DashboardLayout({ children }) {
   };
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isAuditor = user?.role === 'INTERNAL_AUDITOR';
   const userPerms = Array.isArray(user?.permissions) ? user.permissions : [];
 
-  // Strict & dynamic check per-menu permission
+  // Fallback mapping untuk 16 Role V2.1 agar sidebar tetap akurat bila permissions belum tersinkron
+  const ROLE_MENU_FALLBACK = {
+    PETUGAS_VAULT: ['MENU_WO_MANAGEMENT', 'MENU_HO_DASHBOARD', 'MENU_HO_INBOUND', 'MENU_HO_CABINETS', 'MENU_HO_INVENTORY', 'MENU_HO_ORDERS', 'MENU_HO_HISTORY'],
+    SUPERVISOR_VAULT: ['MENU_WO_MANAGEMENT', 'MENU_HO_DASHBOARD', 'MENU_HO_INBOUND', 'MENU_VAULT_QC', 'MENU_HO_CABINETS', 'MENU_HO_INVENTORY', 'MENU_HO_ORDERS', 'MENU_HO_HISTORY', 'MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    KEPALA_VAULT: ['MENU_WO_MANAGEMENT', 'MENU_HO_DASHBOARD', 'MENU_HO_INBOUND', 'MENU_VAULT_QC', 'MENU_HO_CABINETS', 'MENU_HO_INVENTORY', 'MENU_HO_ORDERS', 'MENU_HO_HISTORY', 'MENU_STOCK_OPNAME', 'MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    PETUGAS_TAGGING_QC_VAULT: ['MENU_HO_DASHBOARD', 'MENU_VAULT_QC', 'MENU_HO_INBOUND', 'MENU_HO_INVENTORY', 'MENU_HO_HISTORY'],
+    PETUGAS_HUB: ['MENU_WO_MANAGEMENT', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_INVENTORY', 'MENU_OUTLET_CABINETS', 'MENU_OUTLET_ORDERS', 'MENU_OUTLET_OUTBOUND', 'MENU_OUTLET_HISTORY'],
+    SUPERVISOR_HUB: ['MENU_WO_MANAGEMENT', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_INVENTORY', 'MENU_OUTLET_CABINETS', 'MENU_OUTLET_ORDERS', 'MENU_OUTLET_OUTBOUND', 'MENU_OUTLET_HISTORY', 'MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    KEPALA_HUB: ['MENU_WO_MANAGEMENT', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_INVENTORY', 'MENU_OUTLET_CABINETS', 'MENU_OUTLET_ORDERS', 'MENU_OUTLET_OUTBOUND', 'MENU_OUTLET_HISTORY', 'MENU_STOCK_OPNAME', 'MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    PENAKSIR_HUB: ['MENU_WO_MANAGEMENT', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_INVENTORY', 'MENU_OUTLET_ORDERS', 'MENU_OUTLET_OUTBOUND', 'MENU_OUTLET_HISTORY'],
+    KASIR_HUB: ['MENU_WO_MANAGEMENT', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_INVENTORY', 'MENU_OUTLET_OUTBOUND', 'MENU_OUTLET_HISTORY'],
+    TREASURY_PENGADAAN: ['MENU_HO_DASHBOARD', 'MENU_HO_INBOUND', 'MENU_REPORTS'],
+    LOGISTIK_CIT: ['MENU_WO_MANAGEMENT', 'MENU_REPORTS'],
+    SECURITY_HEAD: ['MENU_WO_MANAGEMENT', 'MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    INVENTORY_CONTROLLER: ['MENU_STOCK_OPNAME', 'MENU_HO_INVENTORY', 'MENU_OUTLET_INVENTORY', 'MENU_REPORTS'],
+    FINANCE_OFFICER: ['MENU_STOCK_OPNAME', 'MENU_REPORTS'],
+    RISK_OFFICER: ['MENU_REPORTS', 'MENU_AUDIT_LOG'],
+    INTERNAL_AUDITOR: ['MENU_AUDIT_LOG', 'MENU_HO_DASHBOARD', 'MENU_HO_HISTORY', 'MENU_OUTLET_DASHBOARD', 'MENU_OUTLET_HISTORY', 'MENU_STOCK_OPNAME', 'MENU_REPORTS'],
+  };
+
   const hasPerm = (menuKey, legacyKey) => {
     if (isSuperAdmin) return true;
-    if (userPerms.includes(menuKey)) return true;
-    if (legacyKey && userPerms.includes(legacyKey)) return true;
-    return false;
+    if (userPerms.length > 0) {
+      if (userPerms.includes(menuKey)) return true;
+      if (legacyKey && userPerms.includes(legacyKey)) return true;
+      return false;
+    }
+    return (ROLE_MENU_FALLBACK[user?.role] || []).includes(menuKey);
   };
 
   const menuSections = [
+    // Work Order, Opname & Reporting (V2.1)
+    {
+      title: 'WORK ORDER & KONTROL V2.1',
+      items: [
+        ...(hasPerm('MENU_WO_MANAGEMENT') ? [{ name: 'Work Order Center', href: '/work-orders', icon: ClipboardList }] : []),
+        ...(hasPerm('MENU_STOCK_OPNAME') ? [{ name: 'Stock Opname & BASO', href: '/stock-opname', icon: ClipboardCheck }] : []),
+        ...(hasPerm('MENU_REPORTS') ? [{ name: 'Laporan & Digital Twin', href: '/reports', icon: BarChart3 }] : []),
+      ],
+    },
+
     // Super Admin / Master Section
     {
       title: 'SUPER ADMIN',
@@ -65,29 +100,30 @@ export default function DashboardLayout({ children }) {
       ],
     },
 
-    // Head Office (HO) Section
+    // Vault (Gudang 10) Section
     {
-      title: 'HEAD OFFICE (HO)',
+      title: 'VAULT PUSAT (10)',
       items: [
-        ...(hasPerm('MENU_HO_DASHBOARD', 'DASHBOARD_HO') ? [{ name: 'Dashboard Vault HO', href: '/ho/dashboard', icon: Building2 }] : []),
-        ...(hasPerm('MENU_HO_INBOUND', 'HO_INBOUND') ? [{ name: 'PO Inbound (Pengadaan)', href: '/ho/inbound', icon: Box }] : []),
-        ...(hasPerm('MENU_HO_CABINETS', 'HO_CABINETS') ? [{ name: 'Lemari & Slot Modular', href: '/ho/cabinets', icon: Layers }] : []),
+        ...(hasPerm('MENU_HO_DASHBOARD', 'DASHBOARD_HO') ? [{ name: 'Dashboard Vault', href: '/ho/dashboard', icon: Building2 }] : []),
+        ...(hasPerm('MENU_HO_INBOUND', 'HO_INBOUND') ? [{ name: 'Penerimaan & Putaway', href: '/ho/inbound', icon: Box }] : []),
+        ...(hasPerm('MENU_VAULT_QC') ? [{ name: 'Tagging QR & Quality', href: '/vault/qc', icon: ScanLine }] : []),
+        ...(hasPerm('MENU_HO_CABINETS', 'HO_CABINETS') ? [{ name: 'Lemari & Slot Vault', href: '/ho/cabinets', icon: Layers }] : []),
         ...(hasPerm('MENU_HO_INVENTORY', 'HO_INVENTORY') ? [{ name: 'Inventori & QR Emas', href: '/ho/inventory', icon: QrCode }] : []),
-        ...(hasPerm('MENU_HO_ORDERS', 'HO_ORDERS') ? [{ name: 'PO Outlet & Picking Emas', href: '/ho/orders', icon: ShoppingCart }] : []),
+        ...(hasPerm('MENU_HO_ORDERS', 'HO_ORDERS') ? [{ name: 'Transfer & Picking', href: '/ho/orders', icon: ShoppingCart }] : []),
         ...(hasPerm('MENU_HO_HISTORY', 'HO_HISTORY') ? [{ name: 'Lacak & Riwayat Emas', href: '/ho/history', icon: History }] : []),
       ],
     },
 
-    // Outlet Section
+    // Hub / Cabang Section
     {
-      title: 'OUTLET / CABANG',
+      title: 'HUB / CABANG (20+)',
       items: [
-        ...(hasPerm('MENU_OUTLET_DASHBOARD', 'DASHBOARD_OUTLET') ? [{ name: 'Dashboard Outlet Hub', href: '/outlet/dashboard', icon: Radio }] : []),
-        ...(hasPerm('MENU_OUTLET_INVENTORY', 'OUTLET_INVENTORY') ? [{ name: 'Inventori Emas Cabang', href: '/outlet/inventory', icon: Package }] : []),
-        ...(hasPerm('MENU_OUTLET_CABINETS', 'OUTLET_CABINETS') ? [{ name: 'Lemari & Baki RFID', href: '/outlet/cabinets', icon: Layers }] : []),
-        ...(hasPerm('MENU_OUTLET_ORDERS', 'OUTLET_ORDERS') ? [{ name: 'PO Inbound (Request ke HO)', href: '/outlet/orders', icon: ShoppingCart }] : []),
-        ...(hasPerm('MENU_OUTLET_OUTBOUND', 'OUTLET_OUTBOUND') ? [{ name: 'PO Outbound & Mutasi Emas', href: '/outlet/outbound', icon: ArrowLeftRight }] : []),
-        ...(hasPerm('MENU_OUTLET_HISTORY', 'OUTLET_HISTORY') ? [{ name: 'Lacak & Riwayat Emas', href: '/outlet/history', icon: History }] : []),
+        ...(hasPerm('MENU_OUTLET_DASHBOARD', 'DASHBOARD_OUTLET') ? [{ name: 'Dashboard Hub', href: '/outlet/dashboard', icon: Radio }] : []),
+        ...(hasPerm('MENU_OUTLET_INVENTORY', 'OUTLET_INVENTORY') ? [{ name: 'Inventori Emas Hub', href: '/outlet/inventory', icon: Package }] : []),
+        ...(hasPerm('MENU_OUTLET_CABINETS', 'OUTLET_CABINETS') ? [{ name: 'Lemari & Zona Hub', href: '/outlet/cabinets', icon: Layers }] : []),
+        ...(hasPerm('MENU_OUTLET_ORDERS', 'OUTLET_ORDERS') ? [{ name: 'Transfer & Retur Hub', href: '/outlet/orders', icon: ShoppingCart }] : []),
+        ...(hasPerm('MENU_OUTLET_OUTBOUND', 'OUTLET_OUTBOUND') ? [{ name: 'Layanan Nasabah & EOD', href: '/outlet/outbound', icon: ArrowLeftRight }] : []),
+        ...(hasPerm('MENU_OUTLET_HISTORY', 'OUTLET_HISTORY') ? [{ name: 'Lacak & Riwayat Hub', href: '/outlet/history', icon: History }] : []),
       ],
     },
 
@@ -198,6 +234,11 @@ export default function DashboardLayout({ children }) {
                   <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
                     {user?.role || 'GUEST'}
                   </span>
+                  {isAuditor && (
+                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                      READ-ONLY
+                    </span>
+                  )}
                   <span className="text-[10px] text-slate-400 hidden sm:flex items-center gap-0.5">
                     <MapPin className="w-2.5 h-2.5 text-slate-400" />
                     <span className="truncate max-w-30">{user?.location?.name || 'HO'}</span>
@@ -210,6 +251,14 @@ export default function DashboardLayout({ children }) {
 
         {/* Content Page - Individual Independent Scroll */}
         <div className="p-6 md:p-8 flex-1 overflow-y-auto">
+          {isAuditor && (
+            <div className="mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-center justify-between">
+              <span>
+                <b>Mode Read-Only (INTERNAL_AUDITOR):</b> Anda memiliki akses penuh membaca laporan dan audit trail; seluruh aksi mutasi (POST/PUT/PATCH/DELETE) diblokir.
+              </span>
+              <span className="px-2 py-0.5 rounded bg-amber-200/70 text-[10px] font-bold">SEC-004</span>
+            </div>
+          )}
           {children}
         </div>
       </main>

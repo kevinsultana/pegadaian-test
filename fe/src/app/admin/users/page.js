@@ -42,20 +42,29 @@ export default function MasterUsersPage() {
     username: '',
     password: '',
     fullName: '',
-    role: 'HO_STAFF',
+    role: 'PETUGAS_VAULT',
     locationId: '',
     isActive: true,
   });
 
   const DEFAULT_ROLES = [
-    { value: 'SUPER_ADMIN', label: 'Super Admin (Pusat)' },
-    { value: 'HO_SUPERVISOR', label: 'HO Supervisor (Vault HO Central)' },
-    { value: 'HO_STAFF', label: 'HO Staff Vault (Inbound & QR)' },
-    { value: 'HO_LOGISTICS', label: 'HO Logistics (Distribusi PO)' },
-    { value: 'OUTLET_SUPERVISOR', label: 'Outlet Supervisor' },
-    { value: 'OUTLET_STAFF', label: 'Outlet Staff' },
-    { value: 'OUTLET_PETUGAS', label: 'Outlet Petugas Lapangan (RFID)' },
-    { value: 'SPI_AUDITOR', label: 'Satuan Pengawas Internal (Auditor)' },
+    { value: 'SUPER_ADMIN', label: 'System Admin (SUPER_ADMIN)' },
+    { value: 'PETUGAS_VAULT', label: 'Petugas Vault' },
+    { value: 'SUPERVISOR_VAULT', label: 'Supervisor Vault' },
+    { value: 'KEPALA_VAULT', label: 'Kepala Vault' },
+    { value: 'PETUGAS_TAGGING_QC_VAULT', label: 'Petugas Tagging & QC Vault' },
+    { value: 'PETUGAS_HUB', label: 'Petugas Hub' },
+    { value: 'SUPERVISOR_HUB', label: 'Supervisor Hub' },
+    { value: 'KEPALA_HUB', label: 'Kepala Hub' },
+    { value: 'PENAKSIR_HUB', label: 'Penaksir Hub' },
+    { value: 'KASIR_HUB', label: 'Kasir Hub' },
+    { value: 'TREASURY_PENGADAAN', label: 'Treasury / Pengadaan' },
+    { value: 'LOGISTIK_CIT', label: 'Logistik / CIT' },
+    { value: 'SECURITY_HEAD', label: 'Security Head' },
+    { value: 'INVENTORY_CONTROLLER', label: 'Inventory Controller' },
+    { value: 'FINANCE_OFFICER', label: 'Finance Officer' },
+    { value: 'RISK_OFFICER', label: 'Risk Officer' },
+    { value: 'INTERNAL_AUDITOR', label: 'Internal Auditor (Read-Only)' },
   ];
 
   const [availableRoles, setAvailableRoles] = useState(DEFAULT_ROLES);
@@ -87,7 +96,7 @@ export default function MasterUsersPage() {
         setFormData((prev) => ({
           ...prev,
           locationId: firstLoc.id,
-          role: isFirstOut ? 'OUTLET_STAFF' : 'HO_STAFF',
+          role: isFirstOut ? 'PETUGAS_HUB' : 'PETUGAS_VAULT',
         }));
       }
     } catch (err) {
@@ -140,10 +149,10 @@ export default function MasterUsersPage() {
 
     if (!isCurrentRoleValid && validRoles.length > 0) {
       if (nextIsOutlet) {
-        const preferredOutlet = validRoles.find((r) => r.value === 'OUTLET_STAFF') || validRoles[0];
+        const preferredOutlet = validRoles.find((r) => r.value === 'PETUGAS_HUB') || validRoles[0];
         nextRole = preferredOutlet.value;
       } else {
-        const preferredHo = validRoles.find((r) => r.value === 'HO_STAFF') || validRoles[0];
+        const preferredHo = validRoles.find((r) => r.value === 'PETUGAS_VAULT') || validRoles[0];
         nextRole = preferredHo.value;
       }
     }
@@ -162,7 +171,7 @@ export default function MasterUsersPage() {
 
     const initialLoc = locations[0];
     const initialIsOutlet = initialLoc?.type === 'OUTLET_HUB';
-    const initialRole = initialIsOutlet ? 'OUTLET_STAFF' : 'HO_STAFF';
+    const initialRole = initialIsOutlet ? 'PETUGAS_HUB' : 'PETUGAS_VAULT';
 
     setFormData({
       username: '',

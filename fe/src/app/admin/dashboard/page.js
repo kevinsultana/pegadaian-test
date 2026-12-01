@@ -28,10 +28,11 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [usersRes, locsRes, auditRes] = await Promise.all([
+        const [usersRes, locsRes, auditRes, mgmtRes] = await Promise.all([
           apiRequest('/master/users'),
           apiRequest('/master/locations'),
           apiRequest('/audit/logs?limit=5'),
+          apiRequest('/dashboard/management').catch(() => ({ data: null })),
         ]);
 
         setStats({
@@ -39,6 +40,7 @@ export default function AdminDashboardPage() {
           totalLocations: locsRes.data?.locations?.length || 0,
           totalCabinets: 32,
           recentAudits: auditRes.data?.logs || [],
+          management: mgmtRes.data || null,
         });
       } catch (err) {
         console.error('Failed to load admin stats:', err);
@@ -82,8 +84,40 @@ export default function AdminDashboardPage() {
               <MapPin className="w-4 h-4 text-slate-500" />
               <span>Master Lokasi</span>
             </Link>
+            <Link
+              href="/reports"
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Digital Twin & Laporan</span>
+            </Link>
           </div>
         </div>
+
+        {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
+        {stats.management && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
+              <div className="text-lg font-bold text-emerald-700 mt-1">
+                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
+              </div>
+              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
+              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
+              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
+              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
+            </div>
+          </div>
+        )}
 
         {/* Metrics Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -132,8 +166,40 @@ export default function AdminDashboardPage() {
             </div>
             <div className="text-2xl font-bold text-slate-900 mt-2">Active</div>
             <div className="text-[11px] text-slate-500 mt-1">QR (HO) & RFID (Outlet)</div>
+            <Link
+              href="/reports"
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Digital Twin & Laporan</span>
+            </Link>
           </div>
         </div>
+
+        {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
+        {stats.management && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
+              <div className="text-lg font-bold text-emerald-700 mt-1">
+                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
+              </div>
+              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
+              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
+              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
+              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
+            </div>
+          </div>
+        )}
 
         {/* Quick Navigations */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -187,8 +253,40 @@ export default function AdminDashboardPage() {
                 ))
               )}
             </div>
+            <Link
+              href="/reports"
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Digital Twin & Laporan</span>
+            </Link>
           </div>
         </div>
+
+        {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
+        {stats.management && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
+              <div className="text-lg font-bold text-emerald-700 mt-1">
+                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
+              </div>
+              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
+              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
+              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
+            </div>
+            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
+              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
+            </div>
+          </div>
+        )}
       </div>
     </DashboardLayout>
   );

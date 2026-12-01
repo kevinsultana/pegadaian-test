@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '@/context/AuthContext';
+import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 import { showToast, alertError } from '@/lib/alerts';
 import {
@@ -27,20 +27,21 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Quick switch role preset for demo / testing convenience
+  // Quick switch role preset untuk akun uji V2.1 (Master Data Uji)
   const presets = [
-    { label: 'Super Admin', u: 'admin', desc: 'Kelola Seluruh Master User, Lokasi, HO & Outlet' },
-    { label: 'HO Supervisor', u: 'ho.spv', desc: 'Persetujuan PO & Konfigurasi Modular Lemari HO' },
-    { label: 'HO Staff Vault', u: 'ho.staff', desc: 'Inbound Emas, Cetak QR Code & Picking' },
-    { label: 'Outlet SPV', u: 'outlet.spv', desc: 'Permintaan PO & Approval Tebusan Outlet' },
-    { label: 'Outlet Petugas RFID', u: 'outlet.petugas', desc: 'Scan RFID Mutasi & Tebusan Nasabah' },
+    { label: 'System Admin (AD01)', u: 'admin', desc: 'Konfigurasi Sistem, Lokasi Unotek, & 16 Role' },
+    { label: 'Kepala Vault (KV01)', u: 'kv01', desc: 'Approver MFA WO-RCV, WO-TRF, WO-RTV, WO-DFR' },
+    { label: 'Supervisor Vault (SV01)', u: 'sv01', desc: 'Verifikator WO Vault & Approver Putaway/Internal' },
+    { label: 'Petugas Vault (PV01)', u: 'pv01', desc: 'Maker WO & Pelaksana Operasional Gudang 10' },
+    { label: 'QC Vault (QV01)', u: 'qv01', desc: 'Tagging QR & Quality Check (10-T1x)' },
+    { label: 'Kepala Hub H01 (KH01)', u: 'kh01', desc: 'Pengesahan WO-TRF/WO-RTV & EOD Hub (20)' },
+    { label: 'Kasir Hub H01 (KS01)', u: 'ks01', desc: 'WO-RCH (Buyback/Gadai/Titipan) & WO-ISH' },
+    { label: 'Internal Auditor (IA01)', u: 'ia01', desc: 'Akses Baca Penuh (Read-Only) & Audit Trail' },
   ];
 
   useEffect(() => {
     if (user) {
-      if (user.role === 'SUPER_ADMIN') router.push('/admin/dashboard');
-      else if (user.location?.type === 'HEAD_OFFICE' || user.role.startsWith('HO_')) router.push('/ho/dashboard');
-      else router.push('/outlet/dashboard');
+      router.push(getHomeRouteForUser(user));
     }
   }, [user, router]);
 

@@ -1,241 +1,119 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
 
-/**
- * Get comprehensive Outlet Dashboard data including RFID Vault Matrix
- */
-const getOutletDashboard = async (req, res, next) => {
+const DEFAULT_GOLD_PRICE_PER_GRAM = 1500000;
+
+const getOutletDashboard = async (req, res) => {
   try {
-    const user = req.user;
-    const { outletLocationId } = req.query;
+    const locationId = req.user.locationId;
+    const location = await prisma.location.findUnique({ where: { id: locationId } });
 
-    let targetLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      if (outletLocationId) {
-        targetLocId = outletLocationId;
-      } else {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
-        });
-        if (firstOutlet) targetLocId = firstOutlet.id;
-      }
+    const items = await prisma.item.findMany({
+      where: {
+        drawer: { slot: { cabinet: { locationId } } },
+        currentStatus: { in: ['IN_HUB', 'IN_OUTLET', 'RESERVED', 'QUARANTINE', 'PASSED_STAGING', 'TAGGED', 'RECEIVED_UNTAGGED'] },
+      },
+      include: { drawer: { include: { slot: { include: { cabinet: true } } } } },
+    });
+
+    const byOwnership = { COMPANY: 0, PAWN: 0, CUSTODY: 0, VENDOR_DEFECT: 0 };
+    const byProduct = { A: 0, B: 0, C: 0 };
+    let companyWeightGrams = 0;
+
+    for (const it of items) {
+      if (byOwnership[it.ownershipType] !== undefined) byOwnership[it.ownershipType]++;
+      if (it.productCode && byProduct[it.productCode] !== undefined) byProduct[it.productCode]++;
+      if (it.ownershipType === 'COMPANY') companyWeightGrams += it.weight;
     }
 
-    const location = await prisma.location.findUnique({
-      where: { id: targetLocId },
-    });
+    const companyValuationIdr = companyWeightGrams * DEFAULT_GOLD_PRICE_PER_GRAM;
+    const insuranceLimitIdr = location?.insuranceLimit || 5000000000;
+    const insuranceUtilizationPct = Number(((companyValuationIdr / insuranceLimitIdr) * 100).toFixed(2));
 
-    if (!location) {
-      return sendError(res, 'Lokasi outlet tidak ditemukan', 404);
-    }
-
-    // 1. Ambil Brankas & Baki/Laci Cabang berserta items
-    const cabinets = await prisma.cabinet.findMany({
-      where: { locationId: targetLocId },
-      include: {
-        slots: {
-          orderBy: { slotNumber: 'asc' },
-          include: {
-            drawers: {
-              include: {
-                items: {
-                  where: { currentStatus: 'IN_OUTLET' },
-                  orderBy: { updatedAt: 'desc' },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    // Format Baki/Laci RFID
-    const allDrawers = cabinets.flatMap((c) =>
-      c.slots.flatMap((s) =>
-        s.drawers.map((d) => {
-          const items = d.items || [];
-          const taggedCount = items.filter((it) => !!it.rfidTag).length;
-          const totalWeight = items.reduce((acc, it) => acc + (it.weight || 0), 0);
-
-          return {
-            id: d.id,
-            code: d.code,
-            name: d.name,
-            category: d.category,
-            capacity: d.capacity,
-            rfidAntenna: d.rfidAntenna || 'ANT-01',
-            antennaStatus: 'ONLINE',
-            signalQuality: 'EXCELLENT', // 95-100%
-            frequencyMhz: 922.5,
-            itemCount: items.length,
-            taggedCount,
-            totalWeight: Number(totalWeight.toFixed(2)),
-            availableSlots: Math.max(0, d.capacity - items.length),
-            cabinetCode: c.code,
-            cabinetName: c.name,
-            slotNumber: s.slotNumber,
-            items: items.map((it) => ({
-              id: it.id,
-              brand: it.brand,
-              weight: it.weight,
-              purity: it.purity,
-              qrCode: it.qrCode,
-              rfidTag: it.rfidTag,
-              currentStatus: it.currentStatus,
-              slotPosition: it.slotPosition,
-              updatedAt: it.updatedAt,
-            })),
-          };
-        })
-      )
-    );
-
-    // 2. Hitung Agregasi Stok
-    const allItems = allDrawers.flatMap((d) => d.items);
-    const totalGoldPieces = allItems.length;
-    const totalGoldWeight = Number(allItems.reduce((sum, it) => sum + (it.weight || 0), 0).toFixed(2));
-    const itemsWithRfid = allItems.filter((it) => !!it.rfidTag).length;
-    const rfidCoveragePercent = totalGoldPieces > 0 ? Math.round((itemsWithRfid / totalGoldPieces) * 100) : 100;
-
-    // 3. Ambil Kiriman PO dari HO yang sedang aktif (Incoming Shipments)
-    const incomingPos = await prisma.purchaseOrder.findMany({
+    const openWorkOrders = await prisma.workOrder.count({
       where: {
-        destLocId: targetLocId,
-        status: { in: ['DISPATCHED', 'PARTIAL_HOLD', 'APPROVED_HO', 'PICKING'] },
-      },
-      include: {
-        requestLines: true,
-        items: { include: { item: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 5,
-    });
-
-    const incomingPieces = incomingPos.reduce(
-      (sum, po) => sum + po.requestLines.reduce((s, l) => s + (l.qtyRequested || 0), 0),
-      0
-    );
-
-    // 4. Tebusan Nasabah
-    const tebusanItems = await prisma.itemHistory.count({
-      where: {
-        locationCode: location.code,
-        event: 'DITEBUS_NASABAH',
-      },
-    });
-
-    // 5. Riwayat Aktivitas Fisik Terakhir di Outlet
-    const recentHistories = await prisma.itemHistory.findMany({
-      where: {
-        OR: [
-          { locationCode: location.code },
-          { details: { contains: location.code, mode: 'insensitive' } },
-          { details: { contains: location.name, mode: 'insensitive' } },
-        ],
-      },
-      orderBy: { timestamp: 'desc' },
-      take: 8,
-      include: {
-        item: {
-          select: { id: true, brand: true, weight: true, rfidTag: true },
-        },
+        locationId,
+        status: { in: ['DRAFT', 'SUBMITTED', 'VERIFIED', 'APPROVED', 'IN_EXECUTION'] },
       },
     });
 
     return sendSuccess(
       res,
       {
-        location: {
-          id: location.id,
-          code: location.code,
-          name: location.name,
-          type: location.type,
-          address: location.address,
-        },
-        stats: {
-          totalGoldPieces,
-          totalGoldWeight,
-          itemsWithRfid,
-          rfidCoveragePercent,
-          incomingPosCount: incomingPos.length,
-          incomingPieces,
-          tebusanToday: tebusanItems,
-          totalAntennas: allDrawers.length,
-          activeAntennas: allDrawers.length,
-          antennaStatus: 'ONLINE_ALL',
-        },
-        vaultDrawers: allDrawers,
-        incomingPos: incomingPos.map((po) => ({
-          id: po.id,
-          status: po.status,
-          trackingNumber: po.trackingNumber,
-          createdAt: po.createdAt,
-          totalPieces: po.requestLines.reduce((s, l) => s + (l.qtyRequested || 0), 0),
-          totalWeight: po.requestLines.reduce((s, l) => s + (l.qtyRequested * l.weightGrams), 0),
-          canReceiveRfid: ['DISPATCHED', 'PARTIAL_HOLD'].includes(po.status),
-        })),
-        recentHistories,
+        location,
+        totalPieces: items.length,
+        byOwnership,
+        byProduct,
+        companyWeightGrams,
+        companyValuationIdr,
+        insuranceLimitIdr,
+        insuranceUtilizationPct,
+        openWorkOrders,
       },
-      'Data Dashboard & Sensor RFID Brankas Cabang berhasil dimuat',
-      200
+      'Dashboard Hub V2.1 berhasil diambil'
     );
   } catch (err) {
-    next(err);
+    console.error(err);
+    return sendError(res, 'Gagal mengambil dashboard Hub', 500);
   }
 };
 
 /**
- * Simulate live RFID Reader Scan / Antenna Ping
+ * Simulasi / Event Pembacaan Sensor RFID (termasuk Exit Gate Alarm OBH-005)
  */
-const simulateRfidScan = async (req, res, next) => {
+const simulateRfidScan = async (req, res) => {
   try {
-    const { drawerId, drawerCode } = req.body;
+    const { epc, readerType = 'CABINET', drawerCode } = req.body;
+    if (!epc) return sendError(res, 'epc wajib diisi', 400);
 
-    const drawer = await prisma.drawer.findFirst({
-      where: {
-        OR: [{ id: drawerId }, { code: drawerCode }],
-      },
-      include: {
-        items: {
-          where: { currentStatus: 'IN_OUTLET' },
-        },
-        slot: { include: { cabinet: true } },
-      },
+    const item = await prisma.item.findUnique({
+      where: { rfidTag: String(epc).trim().toUpperCase() },
+      include: { drawer: true },
     });
 
-    if (!drawer) {
-      return sendError(res, 'Baki / Laci brankas tidak ditemukan', 404);
+    if (!item) {
+      return sendSuccess(res, { detected: false, epc }, 'EPC tidak terikat pada keping aktif');
     }
 
-    const items = drawer.items || [];
-    const detectedTags = items.map((it) => ({
-      itemId: it.id,
-      rfidTag: it.rfidTag || 'UNTAGGED',
-      brand: it.brand,
-      weight: it.weight,
-      signalRssi: `-${Math.floor(45 + Math.random() * 15)} dBm`, // Realistis RFID UHF RSSI
-      readCount: Math.floor(20 + Math.random() * 30),
-      status: it.rfidTag ? 'DETECTED' : 'NEEDS_TAG',
-    }));
+    // OBH-005: Exit Gate Sensor Alarm jika barang aktif dibawa keluar tanpa WO-ISH selesai
+    if (readerType === 'EXIT_GATE' && !['SOLD', 'RETURNED_TO_CUSTOMER', 'IN_TRANSIT'].includes(item.currentStatus)) {
+      await prisma.auditTrail.create({
+        data: {
+          action: 'EXIT_GATE_ALARM',
+          actor: req.user.username,
+          locationCode: req.user.location?.code || 'HUB-20',
+          details: `ALARM PINTU KELUAR (OBH-005): Serial ${item.id} (EPC ${epc}, status ${item.currentStatus}) terdeteksi melewati pintu keluar Hub tanpa WO-ISH selesai!`,
+          ipAddress: req.ip,
+        },
+      });
+      return sendSuccess(
+        res,
+        { alarmTriggered: true, event: 'EXIT_GATE_ALARM', item },
+        'PERINGATAN: Barang aktif melewati pintu keluar tanpa WO-ISH selesai!'
+      );
+    }
 
-    return sendSuccess(
-      res,
-      {
-        drawerCode: drawer.code,
-        drawerName: drawer.name,
-        antenna: drawer.rfidAntenna || 'ANT-01',
-        cabinet: drawer.slot?.cabinet?.name,
-        frequency: '922.5 MHz (EPC UHF Gen2)',
-        pingLatencyMs: Math.floor(12 + Math.random() * 10),
-        totalDetected: items.length,
-        detectedTags,
-        scanTimestamp: new Date().toISOString(),
-      },
-      `Antena ${drawer.rfidAntenna || 'ANT-01'} berhasil memindai ${items.length} keping emas di ${drawer.name}`,
-      200
-    );
+    // IMH-005: Deteksi pergerakan tanpa WO jika terbaca di lokasi berbeda
+    if (drawerCode && item.drawer?.code && drawerCode !== item.drawer.code) {
+      await prisma.auditTrail.create({
+        data: {
+          action: 'UNAUTHORIZED_MOVEMENT_RFID',
+          actor: req.user.username,
+          locationCode: req.user.location?.code || 'HUB-20',
+          details: `Pergerakan tanpa WO (IMH-005): Serial ${item.id} tercatat di ${item.drawer.code} tetapi terbaca di ${drawerCode}.`,
+          ipAddress: req.ip,
+        },
+      });
+      return sendSuccess(
+        res,
+        { alarmTriggered: true, event: 'UNAUTHORIZED_MOVEMENT', recordedLocation: item.drawer.code, detectedLocation: drawerCode, item },
+        'PERINGATAN: Pergerakan fisik terdeteksi di luar lokasi tercatat!'
+      );
+    }
+
+    return sendSuccess(res, { alarmTriggered: false, detected: true, item }, 'RFID terbaca sesuai sistem');
   } catch (err) {
-    next(err);
+    return sendError(res, 'Gagal memproses pembacaan RFID', 500);
   }
 };
 

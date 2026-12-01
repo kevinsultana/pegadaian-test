@@ -12,6 +12,10 @@ const outletOutboundRoutes = require('./outletOutbound.routes');
 const auditRoutes = require('./audit.routes');
 const masterRoutes = require('./master.routes');
 const traceabilityRoutes = require('./traceability.routes');
+const workOrderRoutes = require('./workOrder.routes');
+const stockOpnameRoutes = require('./stockOpname.routes');
+const reportRoutes = require('./report.routes');
+const dashboardRoutes = require('./dashboard.routes');
 
 const router = express.Router();
 
@@ -49,5 +53,13 @@ router.use('/audit', auditRoutes);
 
 // Traceability & Gold Lifecycle History
 router.use('/traceability', traceabilityRoutes);
+
+// Work Order Engine & Emergency Mode (V2.1)
+router.use('/work-orders', workOrderRoutes);
+
+// Stock Opname, Reporting & Dashboard Analytics (V2.1)
+router.use('/stock-opname', stockOpnameRoutes);
+router.use('/reports', reportRoutes);
+router.use('/dashboard', dashboardRoutes);
 
 module.exports = router;

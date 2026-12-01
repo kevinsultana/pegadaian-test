@@ -130,12 +130,16 @@ const registerInboundItem = async (req, res, next) => {
       return sendError(res, `Laci tujuan ${targetDrawerKey} tidak ditemukan`, 404);
     }
 
-    // Dynamic capacity: no arbitrary limit for gold items in drawer
+    if (drawer.isFrozen || drawer.slot?.cabinet?.isFrozen) {
+      return sendError(res, `Lokasi ${drawer.code} sedang di-FREEZE untuk Stock Opname`, 400);
+    }
+
     if (drawer.items.length >= drawer.capacity) {
-      await prisma.drawer.update({
-        where: { id: drawer.id },
-        data: { capacity: drawer.items.length + 20 },
-      });
+      return sendError(
+        res,
+        `Kapasitas laci ${drawer.code} penuh (${drawer.items.length}/${drawer.capacity} keping). Auto-expand dinonaktifkan pada V2.1.`,
+        400
+      );
     }
 
     // Format slotPosition (bisa berupa integer 1 atau string "SLOT-01")
@@ -414,15 +418,35 @@ const updateItem = async (req, res, next) => {
     if (notes !== undefined) updateData.notes = notes;
     if (currentStatus !== undefined) updateData.currentStatus = currentStatus;
 
-    // If target drawer changed
+    // If target drawer changed (IMV-002 & IMV-008: wajib WO APPROVED & produk sama)
     if (drawerCode && drawerCode !== item.drawer?.code) {
-      const targetDrawer = await prisma.drawer.findUnique({
-        where: { code: drawerCode },
+      const { woNumber } = req.body;
+      if (!woNumber) {
+        return sendError(res, 'Mutasi perpindahan lokasi tanpa Work Order (WO-INT) diblokir (IMV-008)', 403);
+      }
+      const wo = await prisma.workOrder.findUnique({ where: { woNumber } });
+      if (!wo || !['APPROVED', 'IN_EXECUTION'].includes(wo.status)) {
+        return sendError(res, `Work Order ${woNumber} tidak valid atau belum berstatus APPROVED`, 400);
+      }
+      const targetDrawer = await prisma.drawer.findFirst({
+        where: { OR: [{ code: drawerCode }, { unotekCode: drawerCode }] },
+        include: { slot: { include: { cabinet: true } } },
       });
       if (!targetDrawer) {
         return sendError(res, `Laci tujuan ${drawerCode} tidak ditemukan`, 404);
       }
+      if (targetDrawer.isFrozen || targetDrawer.slot?.cabinet?.isFrozen) {
+        return sendError(res, `Lokasi tujuan ${drawerCode} sedang di-FREEZE untuk Stock Opname`, 400);
+      }
+      if (targetDrawer.lockedProduct && item.productCode && targetDrawer.lockedProduct !== item.productCode) {
+        return sendError(
+          res,
+          `Pelanggaran segregasi (IMV-002): Keping Produk ${item.productCode} tidak boleh dipindahkan ke lemari Produk ${targetDrawer.lockedProduct}`,
+          400
+        );
+      }
       updateData.drawerId = targetDrawer.id;
+      updateData.slotPosition = targetDrawer.code;
     }
 
     // Re-generate QR payload

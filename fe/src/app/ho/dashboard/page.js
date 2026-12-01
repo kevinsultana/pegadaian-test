@@ -25,9 +25,10 @@ export default function HODashboardPage() {
   useEffect(() => {
     async function loadHOData() {
       try {
-        const [cabRes, invRes] = await Promise.all([
+        const [cabRes, invRes, woRes] = await Promise.all([
           apiRequest('/ho/cabinets'),
           apiRequest('/ho/stats'),
+          apiRequest('/dashboard/work-orders').catch(() => ({ data: {} })),
         ]);
 
         const cabs = cabRes.data?.cabinets || (Array.isArray(cabRes.data) ? cabRes.data : []);
@@ -35,6 +36,7 @@ export default function HODashboardPage() {
           cabinets: cabs,
           totalCabinets: cabs.length || 32,
           inventorySummary: invRes.data || {},
+          woMonitoring: woRes.data || {},
         });
       } catch (err) {
         console.error('Failed to load HO dashboard stats:', err);
@@ -78,8 +80,41 @@ export default function HODashboardPage() {
               <QrCode className="w-4 h-4 text-slate-500" />
               <span>Inventori & QR Emas</span>
             </Link>
+            <Link
+              href="/reports"
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Digital Twin Vault</span>
+            </Link>
           </div>
         </div>
+
+        {/* Monitoring Work Order V2.1 (DSB-U-009) */}
+        {stats?.woMonitoring && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Total Work Order</div>
+              <div className="text-xl font-bold text-slate-900 mt-1">{stats.woMonitoring.totalWorkOrders || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Menunggu E-Sign</div>
+              <div className="text-xl font-bold text-amber-700 mt-1">{stats.woMonitoring.pendingApprovalCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WO Kedaluwarsa</div>
+              <div className="text-xl font-bold text-rose-700 mt-1">{stats.woMonitoring.expiredCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WO Ditangguhkan</div>
+              <div className="text-xl font-bold text-sky-700 mt-1">{stats.woMonitoring.suspendedCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WOD Belum Back-Entry</div>
+              <div className="text-xl font-bold text-slate-900 mt-1">{stats.woMonitoring.unusedWodCount || 0}</div>
+            </div>
+          </div>
+        )}
 
         {/* Stats Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -138,8 +173,41 @@ export default function HODashboardPage() {
             </div>
             <div className="text-2xl font-bold text-slate-900 mt-2">QR System</div>
             <div className="text-[11px] text-slate-500 mt-1">Lemari, Laci & Keping Emas</div>
+            <Link
+              href="/reports"
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
+            >
+              <Layers className="w-4 h-4" />
+              <span>Digital Twin Vault</span>
+            </Link>
           </div>
         </div>
+
+        {/* Monitoring Work Order V2.1 (DSB-U-009) */}
+        {stats?.woMonitoring && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Total Work Order</div>
+              <div className="text-xl font-bold text-slate-900 mt-1">{stats.woMonitoring.totalWorkOrders || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">Menunggu E-Sign</div>
+              <div className="text-xl font-bold text-amber-700 mt-1">{stats.woMonitoring.pendingApprovalCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WO Kedaluwarsa</div>
+              <div className="text-xl font-bold text-rose-700 mt-1">{stats.woMonitoring.expiredCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WO Ditangguhkan</div>
+              <div className="text-xl font-bold text-sky-700 mt-1">{stats.woMonitoring.suspendedCount || 0}</div>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="text-slate-400 font-semibold uppercase text-[10px]">WOD Belum Back-Entry</div>
+              <div className="text-xl font-bold text-slate-900 mt-1">{stats.woMonitoring.unusedWodCount || 0}</div>
+            </div>
+          </div>
+        )}
 
         {/* Cabinets Overview Preview Grid */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">

@@ -1,60 +1,24 @@
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
-const { withIdRetry } = require('../utils/withIdRetry');
 
-// Helper untuk membangun kondisi Prisma OR query untuk brand (fleksibel terhadap spasi, underscore, casing)
-const buildBrandWhereConditions = (goldBrand) => {
-  if (!goldBrand) return [];
-  const raw = String(goldBrand).trim();
-  const withUnderscore = raw.replace(/\s+/g, '_');
-  const withSpace = raw.replace(/_/g, ' ');
-  const noSpace = raw.replace(/[\s_\-]+/g, '');
-
-  const variants = Array.from(new Set([raw, withUnderscore, withSpace, noSpace])).filter(Boolean);
-  return variants.flatMap((b) => [
-    { brand: { equals: b, mode: 'insensitive' } },
-    { brand: { contains: b, mode: 'insensitive' } },
-  ]);
-};
-
-// Helper: generate PO ID
-async function generatePoId() {
-  const now = new Date();
-  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const count = await prisma.purchaseOrder.count({
-    where: { id: { startsWith: `PO-${ym}-` } },
-  });
-  return `PO-${ym}-${String(count + 1).padStart(4, '0')}`;
-}
-
-// GET /api/outlet/orders - List POs milik outlet user
 const listOutletOrders = async (req, res) => {
   try {
-    const user = req.user;
-    const { status, page = 1, limit = 20, destLocId, outletLocationId } = req.query;
-
-    const targetLoc = destLocId || outletLocationId;
-    const where = {};
-
-    if (user.role === 'SUPER_ADMIN') {
-      if (targetLoc && targetLoc !== 'ALL') {
-        where.destLocId = targetLoc;
-      }
-    } else {
-      where.destLocId = user.locationId;
+    const locationId = req.user.locationId;
+    const { status, page = 1, limit = 20 } = req.query;
+    const where = { ...(req.rlsFilter?.locationId ? { destLocId: req.rlsFilter.locationId } : { destLocId: locationId }) };
+    if (status) {
+      where.status = { in: status.split(',').map((s) => s.trim()) };
     }
-
-    if (status && status !== 'ALL') where.status = status;
 
     const [total, orders] = await Promise.all([
       prisma.purchaseOrder.count({ where }),
       prisma.purchaseOrder.findMany({
         where,
         include: {
-          sourceLocation: { select: { name: true, code: true } },
-          destLocation: { select: { name: true, code: true } },
+          sourceLocation: { select: { id: true, code: true, name: true } },
+          destLocation: { select: { id: true, code: true, name: true, warehouseCode: true } },
           requestLines: true,
-          items: { select: { id: true } },
+          items: { include: { item: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: (Number(page) - 1) * Number(limit),
@@ -62,667 +26,468 @@ const listOutletOrders = async (req, res) => {
       }),
     ]);
 
-    return sendSuccess(res, { orders, total, page: Number(page), limit: Number(limit) }, 'Daftar PO outlet berhasil diambil');
+    return sendSuccess(res, { orders, total, page: Number(page), limit: Number(limit) }, 'Daftar order Hub berhasil diambil');
   } catch (err) {
     console.error(err);
-    return sendError(res, 'Gagal mengambil daftar PO', 500);
+    return sendError(res, 'Gagal mengambil daftar order Hub', 500);
   }
 };
 
-// GET /api/outlet/orders/:id - Detail PO
 const getOutletOrderDetail = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = req.user;
-
-    const where = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where,
+    const po = await prisma.purchaseOrder.findUnique({
+      where: { id },
       include: {
         sourceLocation: true,
         destLocation: true,
         requestLines: true,
-        items: {
-          include: {
-            item: {
-              select: {
-                id: true,
-                brand: true,
-                weight: true,
-                purity: true,
-                qrCode: true,
-                rfidTag: true,
-                currentStatus: true,
-                drawerId: true,
-                drawer: {
-                  select: {
-                    id: true,
-                    code: true,
-                    name: true,
-                    rfidAntenna: true,
-                    category: true,
-                  },
-                },
-              },
-            },
-          },
-        },
+        items: { include: { item: true } },
       },
     });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-
-    // Hitung stok ketersediaan di HO
-    const linesWithStock = await Promise.all(
-      (po.requestLines || []).map(async (line) => {
-        const availableCount = await prisma.item.count({
-          where: {
-            currentStatus: 'IN_HO',
-            weight: Number(line.weightGrams),
-            drawerId: { not: null },
-            OR: buildBrandWhereConditions(line.goldBrand),
-          },
-        });
-        const shortage = Math.max(0, line.qtyRequested - availableCount);
-        let stockStatus = 'FULL';
-        if (availableCount === 0) stockStatus = 'EMPTY';
-        else if (availableCount < line.qtyRequested) stockStatus = 'PARTIAL';
-
-        return {
-          ...line,
-          availableStock: availableCount,
-          shortage,
-          stockStatus,
-        };
-      })
-    );
-
-    let overallStockStatus = 'ALL_AVAILABLE';
-    if (linesWithStock.length === 0) {
-      overallStockStatus = 'ALL_AVAILABLE';
-    } else if (linesWithStock.every((l) => l.stockStatus === 'EMPTY')) {
-      overallStockStatus = 'OUT_OF_STOCK';
-    } else if (linesWithStock.some((l) => l.stockStatus !== 'FULL')) {
-      overallStockStatus = 'PARTIALLY_AVAILABLE';
+    if (!po) return sendError(res, 'Order tidak ditemukan', 404);
+    if (req.rlsFilter?.locationId && po.destLocId !== req.rlsFilter.locationId) {
+      return sendError(res, 'Akses ditolak (RLS): Order milik Hub lain', 403);
     }
-
-    return sendSuccess(
-      res,
-      {
-        ...po,
-        requestLines: linesWithStock,
-        overallStockStatus,
-      },
-      'Detail PO berhasil diambil'
-    );
+    return sendSuccess(res, po, 'Detail order Hub berhasil diambil');
   } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal mengambil detail PO', 500);
+    return sendError(res, 'Gagal mengambil detail order Hub', 500);
   }
 };
 
-// POST /api/outlet/orders - Buat DRAFT PO baru
 const createDraftOrder = async (req, res) => {
   try {
-    const user = req.user;
-    const { notes, requestLines, destLocId, outletLocationId } = req.body;
+    const { requestLines = [], notes } = req.body;
+    const destLocId = req.user.locationId;
+    const vault = await prisma.location.findFirst({ where: { warehouseCode: '10' } });
+    if (!vault) return sendError(res, 'Lokasi Vault (10) tidak ditemukan', 404);
 
-    if (!requestLines || !Array.isArray(requestLines) || requestLines.length === 0) {
-      return sendError(res, 'Request lines tidak boleh kosong', 400);
+    if (requestLines.length === 0) {
+      return sendError(res, 'Minimal 1 baris permintaan stok wajib diisi', 400);
     }
 
-    // Validasi setiap request line
-    for (const line of requestLines) {
-      if (!line.goldBrand || !line.weightGrams || !line.qtyRequested) {
-        return sendError(res, 'Setiap request line harus memiliki goldBrand, weightGrams, dan qtyRequested', 400);
-      }
-      if (line.qtyRequested < 1) {
-        return sendError(res, 'Qty harus minimal 1', 400);
-      }
+    // 1 WO/Order = 1 Produk check
+    const products = new Set(requestLines.map((l) => String(l.productCode || l.goldBrand || '').charAt(0).toUpperCase()));
+    if (products.size > 1) {
+      return sendError(res, 'Pelanggaran segregasi: 1 Permintaan Transfer hanya boleh berisi 1 Produk (A/B/C)', 400);
     }
 
-    // Tentukan lokasi Outlet tujuan
-    let targetDestLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      targetDestLocId = destLocId || outletLocationId;
-      if (!targetDestLocId) {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
-        });
-        if (!firstOutlet) {
-          return sendError(res, 'Lokasi Outlet tujuan wajib dipilih oleh Super Admin', 400);
-        }
-        targetDestLocId = firstOutlet.id;
-      }
-    }
-
-    const destLocation = await prisma.location.findUnique({
-      where: { id: targetDestLocId },
+    const prefix = `PO-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-`;
+    const latest = await prisma.purchaseOrder.findFirst({
+      where: { id: { startsWith: prefix } },
+      orderBy: { id: 'desc' },
     });
-    if (!destLocation) {
-      return sendError(res, 'Lokasi tujuan Outlet tidak ditemukan', 400);
-    }
+    const seq = latest ? parseInt(latest.id.split('-').pop(), 10) + 1 : 1;
+    const id = `${prefix}${String(seq).padStart(4, '0')}`;
 
-    // Cari lokasi HO (sourceLocation)
-    const hoLocation = await prisma.location.findFirst({
-      where: { type: 'HEAD_OFFICE' },
+    const created = await prisma.purchaseOrder.create({
+      data: {
+        id,
+        sourceLocId: vault.id,
+        destLocId,
+        status: 'DRAFT',
+        requestedBy: req.user.username,
+        notes: notes || null,
+        requestLines: {
+          create: requestLines.map((l) => ({
+            goldBrand: l.productCode || l.goldBrand,
+            weightGrams: Number(l.weightGrams),
+            qtyRequested: parseInt(l.qtyRequested, 10),
+            notes: l.notes || null,
+          })),
+        },
+      },
+      include: { requestLines: true },
     });
-    if (!hoLocation) return sendError(res, 'Lokasi HO tidak ditemukan', 500);
 
-    const po = await withIdRetry(
-      generatePoId,
-      (poId) =>
-        prisma.purchaseOrder.create({
-          data: {
-            id: poId,
-            sourceLocId: hoLocation.id,
-            destLocId: targetDestLocId,
-            status: 'DRAFT',
-            notes,
-            requestedBy: user.username,
-            requestLines: {
-              create: requestLines.map((line) => ({
-                goldBrand: line.goldBrand,
-                weightGrams: Number(line.weightGrams),
-                qtyRequested: Number(line.qtyRequested),
-                notes: line.notes || null,
-              })),
-            },
-          },
-          include: { requestLines: true, destLocation: true },
-        })
-    );
-
-    return sendSuccess(res, po, `Draft PO ${po.id} berhasil dibuat untuk ${destLocation.name}`, 201);
+    return sendSuccess(res, created, `Draft permintaan transfer ${id} berhasil dibuat`, 201);
   } catch (err) {
     console.error(err);
-    return sendError(res, 'Gagal membuat PO', 500);
+    return sendError(res, 'Gagal membuat draft order Hub', 500);
   }
 };
 
-// PATCH /api/outlet/orders/:id/submit-to-spv - Outlet Staff submit ke Outlet SPV
+const updateDraftOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { notes } = req.body;
+    const updated = await prisma.purchaseOrder.update({ where: { id }, data: { notes } });
+    return sendSuccess(res, updated, 'Draft order diperbarui');
+  } catch (err) {
+    return sendError(res, 'Gagal memperbarui draft order', 500);
+  }
+};
+
+const deleteDraftOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    await prisma.purchaseOrder.delete({ where: { id } });
+    return sendSuccess(res, null, 'Draft order dihapus');
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus draft order', 500);
+  }
+};
+
 const submitToOutletSpv = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = req.user;
-
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (po.status !== 'DRAFT') {
-      return sendError(res, `PO tidak bisa disubmit karena status saat ini: ${po.status}`, 400);
-    }
-    if (user.role !== 'SUPER_ADMIN' && po.requestedBy !== user.username) {
-      return sendError(res, 'Hanya pembuat PO yang bisa submit', 403);
-    }
-
     const updated = await prisma.purchaseOrder.update({
       where: { id },
       data: { status: 'PENDING_OUTLET_SPV' },
     });
-
-    return sendSuccess(res, updated, 'PO berhasil disubmit ke Supervisor Outlet');
+    return sendSuccess(res, updated, 'Order diajukan ke Kepala/Supervisor Hub');
   } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal submit PO', 500);
+    return sendError(res, 'Gagal mengajukan order', 500);
   }
 };
 
-// PATCH /api/outlet/orders/:id/approve-outlet - Outlet SPV approve → SUBMITTED_TO_HO
 const approveByOutletSpv = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = req.user;
-
-    if (!['OUTLET_SUPERVISOR', 'SUPER_ADMIN'].includes(user.role)) {
-      return sendError(res, 'Hanya Supervisor Outlet atau Super Admin yang bisa approve', 403);
-    }
-
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (po.status !== 'PENDING_OUTLET_SPV') {
-      return sendError(res, `PO tidak bisa di-approve karena status saat ini: ${po.status}`, 400);
-    }
-
     const updated = await prisma.purchaseOrder.update({
       where: { id },
-      data: {
-        status: 'SUBMITTED_TO_HO',
-        outletApprovedBy: user.username,
-      },
+      data: { status: 'SUBMITTED_TO_HO', outletApprovedBy: req.user.username },
     });
-
-    return sendSuccess(res, updated, 'PO berhasil disetujui dan dikirim ke HO');
+    return sendSuccess(res, updated, 'Order disahkan Hub dan dikirim ke Vault');
   } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal approve PO', 500);
+    return sendError(res, 'Gagal menyetujui order Hub', 500);
   }
 };
 
-// PATCH /api/outlet/orders/:id/reject-outlet - Outlet SPV reject PO
 const rejectByOutletSpv = async (req, res) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
-    const user = req.user;
-
-    if (!['OUTLET_SUPERVISOR', 'SUPER_ADMIN'].includes(user.role)) {
-      return sendError(res, 'Hanya Supervisor Outlet atau Super Admin yang bisa reject', 403);
-    }
-
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (po.status !== 'PENDING_OUTLET_SPV') {
-      return sendError(res, `PO tidak bisa di-reject karena status saat ini: ${po.status}`, 400);
-    }
-
     const updated = await prisma.purchaseOrder.update({
       where: { id },
-      data: {
-        status: 'REJECTED',
-        notes: reason ? `${po.notes || ''}\n[Ditolak Outlet SPV: ${reason}]`.trim() : po.notes,
-      },
+      data: { status: 'REJECTED', notes: reason || 'Ditolak Hub' },
     });
-
-    return sendSuccess(res, updated, 'PO berhasil ditolak');
+    return sendSuccess(res, updated, 'Order ditolak');
   } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal reject PO', 500);
+    return sendError(res, 'Gagal menolak order', 500);
   }
 };
 
-// PATCH /api/outlet/orders/:id/receive - Outlet mark as RECEIVED
+/**
+ * Penerimaan Barang dari Vault di Hub (TVH-009 & TVH-010):
+ * - Verifikasi seal & dual control (2 petugas Hub berbeda)
+ * - Masuk ke 20-R1x (Receiving Hub sesuai produk) status RECEIVED_UNTAGGED
+ */
 const receiveOrder = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = req.user;
+    const {
+      sealNo,
+      sealBroken = false,
+      executor1Id,
+      executor2Id,
+      receivedItemIds = [],
+      incidentNotes,
+    } = req.body;
 
-    const where = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where,
-      include: {
-        items: {
-          include: {
-            item: {
-              include: {
-                drawer: {
-                  include: {
-                    slot: { include: { cabinet: true } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (!['DISPATCHED', 'PARTIAL_HOLD'].includes(po.status)) {
-      return sendError(res, `PO tidak bisa diterima karena status saat ini: ${po.status}`, 400);
+    if (executor1Id && executor2Id && executor1Id === executor2Id) {
+      return sendError(res, 'Pelanggaran Dual Control: Penerimaan di Hub wajib 2 petugas berbeda', 400);
     }
 
-    // Default drawer di outlet tujuan jika ada item yang masih mengarah ke lemari HO
-    const defaultOutletDrawer = await prisma.drawer.findFirst({
-      where: {
-        slot: { cabinet: { locationId: po.destLocId } },
-      },
-      include: {
-        items: { where: { currentStatus: 'IN_OUTLET' }, select: { id: true } },
-      },
-    });
-
-    // Update semua item PO menjadi IN_OUTLET; item yang masih menunjuk laci HO dipindah
-    // ke laci default outlet. Laci default tak boleh melebihi kapasitasnya (cegah luber).
-    const itemsNeedingMove = po.items.filter(
-      (poi) => poi.item?.drawer?.slot?.cabinet?.locationId !== po.destLocId
-    );
-    if (
-      defaultOutletDrawer &&
-      itemsNeedingMove.length > 0 &&
-      defaultOutletDrawer.items.length + itemsNeedingMove.length > defaultOutletDrawer.capacity
-    ) {
-      return sendError(
-        res,
-        `Laci penerima default "${defaultOutletDrawer.name}" hanya memiliki ${Math.max(
-          0,
-          defaultOutletDrawer.capacity - defaultOutletDrawer.items.length
-        )} slot kosong, namun ${itemsNeedingMove.length} keping perlu direlokasi. Tambah/atur laci outlet dahulu.`,
-        400
-      );
-    }
-
-    const itemUpdates = po.items.map((poi) => {
-      const isStillInHo = poi.item?.drawer?.slot?.cabinet?.locationId !== po.destLocId;
-      const updateData = { currentStatus: 'IN_OUTLET' };
-      if (isStillInHo && defaultOutletDrawer) {
-        updateData.drawerId = defaultOutletDrawer.id;
-        updateData.slotPosition = null; // posisi lama tak lagi valid di laci baru
-      }
-      return prisma.item.update({
-        where: { id: poi.itemId },
-        data: updateData,
-      });
-    });
-
-    await prisma.$transaction([
-      prisma.purchaseOrder.update({
-        where: { id },
-        data: { status: 'RECEIVED', receivedBy: user.username },
-      }),
-      ...itemUpdates,
-    ]);
-
-    return sendSuccess(res, { id }, 'PO berhasil ditandai sebagai diterima');
-  } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal konfirmasi penerimaan PO', 500);
-  }
-};
-
-// PATCH /api/outlet/orders/:id - Update draft PO (hanya saat DRAFT)
-const updateDraftOrder = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const user = req.user;
-    const { notes, requestLines } = req.body;
-
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (po.status !== 'DRAFT') {
-      return sendError(res, 'Hanya PO berstatus DRAFT yang bisa diubah', 400);
-    }
-
-    // Delete existing lines then recreate
-    await prisma.$transaction([
-      prisma.pORequestLine.deleteMany({ where: { poId: id } }),
-      prisma.purchaseOrder.update({
-        where: { id },
-        data: {
-          notes,
-          requestLines: {
-            create: (requestLines || []).map((line) => ({
-              goldBrand: line.goldBrand,
-              weightGrams: Number(line.weightGrams),
-              qtyRequested: Number(line.qtyRequested),
-              notes: line.notes || null,
-            })),
-          },
-        },
-      }),
-    ]);
-
-    const updated = await prisma.purchaseOrder.findUnique({
+    const po = await prisma.purchaseOrder.findUnique({
       where: { id },
-      include: { requestLines: true },
+      include: { items: { include: { item: true } }, destLocation: true },
     });
-
-    return sendSuccess(res, updated, 'Draft PO berhasil diperbarui');
-  } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal update PO', 500);
-  }
-};
-
-// DELETE /api/outlet/orders/:id - Hapus DRAFT PO
-const deleteDraftOrder = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const user = req.user;
-
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (po.status !== 'DRAFT') {
-      return sendError(res, 'Hanya PO berstatus DRAFT yang bisa dihapus', 400);
+    if (!po) return sendError(res, 'Order tidak ditemukan', 404);
+    if (req.rlsFilter?.locationId && po.destLocId !== req.rlsFilter.locationId) {
+      return sendError(res, 'Akses ditolak (RLS): Order milik Hub lain', 403);
     }
 
-    await prisma.purchaseOrder.delete({ where: { id } });
-    return sendSuccess(res, { id }, 'Draft PO berhasil dihapus');
-  } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal hapus PO', 500);
-  }
-};
+    const warehouseCode = po.destLocation?.warehouseCode || '20';
+    const expectedIds = po.items.map((pi) => pi.itemId);
+    const actualIds = receivedItemIds.length > 0 ? receivedItemIds : expectedIds;
+    const missingIds = expectedIds.filter((eid) => !actualIds.includes(eid));
 
-// GET /api/outlet/orders/drawers?locationId=...
-const getOutletDrawers = async (req, res) => {
-  try {
-    const user = req.user;
-    const { locationId } = req.query;
-
-    let targetLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN' && locationId) {
-      targetLocId = locationId;
-    }
-
-    const drawers = await prisma.drawer.findMany({
-      where: {
-        slot: {
-          cabinet: {
-            locationId: targetLocId,
-          },
-        },
-      },
-      include: {
-        slot: {
-          include: {
-            cabinet: { select: { id: true, code: true, name: true } },
-          },
-        },
-        items: {
-          where: { currentStatus: 'IN_OUTLET' },
-          select: { id: true, brand: true, weight: true },
-        },
-      },
-      orderBy: { code: 'asc' },
-    });
-
-    const formattedDrawers = drawers.map((d) => {
-      const usedCapacity = d.items.length;
-      return {
-        id: d.id,
-        code: d.code,
-        name: d.name,
-        category: d.category,
-        capacity: d.capacity,
-        usedCapacity,
-        availableCapacity: Math.max(0, d.capacity - usedCapacity),
-        rfidAntenna: d.rfidAntenna,
-        cabinetName: d.slot?.cabinet?.name,
-        cabinetCode: d.slot?.cabinet?.code,
-        slotNumber: d.slot?.slotNumber,
-      };
-    });
-
-    return sendSuccess(res, formattedDrawers, 'Daftar laci brankas outlet berhasil diambil');
-  } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal mengambil daftar laci outlet', 500);
-  }
-};
-
-// POST /api/outlet/orders/:id/pair-item-rfid
-const pairItemRfid = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const user = req.user;
-    const { itemId, rfidTag, drawerCode, drawerId, slotPosition, rowNumber } = req.body;
-
-    if (!itemId) {
-      return sendError(res, 'ID / Serial Number keping emas wajib diisi', 400);
-    }
-    if (!rfidTag || !rfidTag.trim()) {
-      return sendError(res, 'Nomor Tag RFID (EPC) wajib diisi / dipindai', 400);
-    }
-    const cleanRfid = rfidTag.trim().toUpperCase();
-
-    // Cek PO & isolasi antar-outlet (mencegah IDOR: hanya PO milik outlet sendiri)
-    const whereClause = user.role === 'SUPER_ADMIN' ? { id } : { id, destLocId: user.locationId };
-    const po = await prisma.purchaseOrder.findFirst({
-      where: whereClause,
-      include: {
-        items: { include: { item: true } },
-        destLocation: true,
-      },
-    });
-
-    if (!po) return sendError(res, 'PO tidak ditemukan', 404);
-    if (!['DISPATCHED', 'PARTIAL_HOLD', 'RECEIVED'].includes(po.status)) {
-      return sendError(res, `PO berstatus ${po.status}. Hanya PO yang dikirim (DISPATCHED) yang dapat dipairing RFID`, 400);
-    }
-
-    // Verify item is in PO
-    const poItem = po.items.find((poi) => poi.itemId === itemId);
-    if (!poItem) {
-      return sendError(res, `Keping ${itemId} bukan bagian dari PO ${id}`, 400);
-    }
-
-    // Check if RFID tag already in use by another item
-    const existingRfid = await prisma.item.findFirst({
-      where: {
-        rfidTag: cleanRfid,
-        id: { not: itemId },
-      },
-    });
-    if (existingRfid) {
-      return sendError(res, `Tag RFID ${cleanRfid} sudah digunakan oleh keping ${existingRfid.id}! Gunakan tag RFID unik lain.`, 400);
-    }
-
-    // Find target drawer in outlet (wajib berada di lokasi outlet tujuan po.destLocId)
-    const drawerTarget = drawerCode || drawerId;
-    let targetDrawer = null;
-    if (drawerTarget) {
-      targetDrawer = await prisma.drawer.findFirst({
-        where: {
-          OR: [{ code: drawerTarget }, { id: drawerTarget }],
-          slot: { cabinet: { locationId: po.destLocId } },
-        },
-        include: { slot: { include: { cabinet: true } } },
-      });
-    }
-
-    // If no drawer specified or not in outlet, find default drawer in destination location
-    if (!targetDrawer) {
-      targetDrawer = await prisma.drawer.findFirst({
-        where: {
-          slot: { cabinet: { locationId: po.destLocId } },
-        },
-        include: { slot: { include: { cabinet: true } } },
-      });
-    }
-
-    if (!targetDrawer) {
-      return sendError(res, 'Laci brankas cabang tujuan tidak ditemukan', 404);
-    }
-
-    // Perform transaction
     const result = await prisma.$transaction(async (tx) => {
-      // Tentukan posisi slot di dalam laci outlet (prioritas slotPosition eksplisit e.g. R1-03 atau per rowNumber)
-      let finalSlotPos = slotPosition;
-      if (!finalSlotPos) {
-        const targetRow = Number(rowNumber) || 1;
-        const itemsInThisRow = await tx.item.count({
+      const updatedPo = await tx.purchaseOrder.update({
+        where: { id },
+        data: {
+          status: 'RECEIVED',
+          receivedBy: req.user.username,
+          partialDispatchNote: sealBroken || missingIds.length > 0
+            ? `INSIDEN SEAL/SELISIH: ${incidentNotes || ''} | Hilang: ${missingIds.join(', ')}`
+            : null,
+        },
+      });
+
+      for (const itemId of actualIds) {
+        const pi = po.items.find((x) => x.itemId === itemId);
+        if (!pi) continue;
+        const prodCode = pi.item.productCode || 'A';
+        const rcvDrawer = await tx.drawer.findFirst({
           where: {
-            drawerId: targetDrawer.id,
-            currentStatus: 'IN_OUTLET',
-            slotPosition: { startsWith: `R${targetRow}-` },
-            id: { not: itemId },
+            slot: { cabinet: { locationId: po.destLocId, zoneType: 'RECEIVING', lockedProduct: prodCode } },
           },
         });
-        const nextCol = itemsInThisRow + 1;
-        finalSlotPos = `R${targetRow}-${String(nextCol).padStart(2, '0')}`;
+
+        await tx.item.update({
+          where: { id: itemId },
+          data: {
+            currentStatus: 'RECEIVED_UNTAGGED',
+            qcStatus: 'PENDING',
+            drawerId: rcvDrawer?.id || null,
+            slotPosition: rcvDrawer?.code || `${warehouseCode}-R1${prodCode}`,
+          },
+        });
+
+        await tx.itemHistory.create({
+          data: {
+            itemId,
+            event: 'HUB_RECEIVED_FROM_VAULT',
+            actor: req.user.username,
+            locationCode: rcvDrawer?.code || `${warehouseCode}-R1${prodCode}`,
+            woNumber: id,
+            details: `Diterima di Receiving Hub (Seal: ${sealNo || '-'}) - Menunggu Tagging RFID & QC Hub`,
+          },
+        });
       }
 
-      // 1. Update Item
-      const updatedItem = await tx.item.update({
-        where: { id: itemId },
-        data: {
-          rfidTag: cleanRfid,
-          currentStatus: 'IN_OUTLET',
-          drawerId: targetDrawer.id,
-          slotPosition: finalSlotPos,
-        },
-        include: {
-          drawer: true,
-        },
-      });
-
-      // 2. Add Item History
-      await tx.itemHistory.create({
-        data: {
-          itemId,
-          event: 'OUTLET_RFID_PAIRING',
-          actor: user.username,
-          locationCode: po.destLocation?.code || 'OUTLET',
-          details: `Keping emas ${itemId} (${updatedItem.brand} ${updatedItem.weight}g) dipairing dengan RFID Tag: ${cleanRfid} dan disimpan di ${targetDrawer.name} (${finalSlotPos}) (Antena: ${targetDrawer.rfidAntenna || 'Default'}).`,
-        },
-      });
-
-      // 3. Check if all items in this PO are paired with RFID
-      const allPoItems = await tx.pOItem.findMany({
-        where: { poId: id },
-        include: { item: true },
-      });
-
-      const allPaired = allPoItems.every((poi) => poi.item.id === itemId || poi.item.rfidTag !== null);
-
-      let updatedPo = po;
-      if (allPaired && po.status !== 'RECEIVED') {
-        updatedPo = await tx.purchaseOrder.update({
-          where: { id },
-          data: {
-            status: 'RECEIVED',
-            receivedBy: user.username,
-          },
+      if (missingIds.length > 0 || sealBroken) {
+        await tx.item.updateMany({
+          where: { id: { in: missingIds } },
+          data: { currentStatus: 'MISSING' },
         });
-
         await tx.auditTrail.create({
           data: {
-            action: 'RECEIVE_PO_OUTLET',
-            actor: user.username,
-            locationCode: po.destLocation?.code || 'OUTLET',
-            details: `Semua ${allPoItems.length} keping emas pada PO ${id} telah dipairing RFID dan diterima lengkap di ${po.destLocation?.name}`,
+            action: 'HUB_RECEIPT_INCIDENT',
+            actor: req.user.username,
+            locationCode: po.destLocation?.code || 'HUB-20',
+            details: `Insiden penerimaan ${id}: SealRusak=${sealBroken}, Missing=${missingIds.join(', ')}. ${incidentNotes || ''}`,
             ipAddress: req.ip,
           },
         });
       }
 
-      return {
-        item: updatedItem,
-        drawer: targetDrawer,
-        allPaired,
-        poStatus: updatedPo.status,
-      };
+      return { order: updatedPo, receivedCount: actualIds.length, missingIds };
+    });
+
+    return sendSuccess(res, result, `Penerimaan Hub selesai (${result.receivedCount} keping di 20-R1x)`);
+  } catch (err) {
+    console.error(err);
+    return sendError(res, 'Gagal memproses penerimaan barang di Hub', 500);
+  }
+};
+
+/**
+ * Pairing Tag RFID Hub (TQH-001 & TQH-002):
+ * - Relasi ketat 1 Serial : 1 QR : 1 EPC dari RfidTagPool milik Hub ini
+ */
+const pairItemRfid = async (req, res) => {
+  try {
+    const { itemId, epc } = req.body;
+    if (!itemId || !epc) {
+      return sendError(res, 'itemId dan epc (RFID tag) wajib diisi', 400);
+    }
+
+    const locationId = req.user.locationId;
+    const [item, tag] = await Promise.all([
+      prisma.item.findUnique({ where: { id: itemId } }),
+      prisma.rfidTagPool.findUnique({ where: { epc: String(epc).trim().toUpperCase() } }),
+    ]);
+
+    if (!item) return sendError(res, `Serial ${itemId} tidak ditemukan`, 404);
+    if (!tag) return sendError(res, `Tag RFID EPC ${epc} tidak terdaftar di RfidTagPool`, 404);
+    if (tag.locationId !== locationId && req.user.role !== 'SUPER_ADMIN') {
+      return sendError(res, `Tag RFID ${epc} bukan milik Hub ini (MD-007)`, 403);
+    }
+    if (tag.status !== 'AVAILABLE') {
+      return sendError(
+        res,
+        `Tag RFID ${epc} sudah berstatus ${tag.status} (pemilik: ${tag.assignedItemId || '-'}) dan tidak dapat dipakai ulang (TQH-002)`,
+        409
+      );
+    }
+
+    const taggingDrawer = item.productCode
+      ? await prisma.drawer.findFirst({
+          where: {
+            slot: { cabinet: { locationId, zoneType: 'TAGGING_QC', lockedProduct: item.productCode } },
+          },
+        })
+      : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.rfidTagPool.update({
+        where: { id: tag.id },
+        data: { status: 'ASSIGNED', assignedItemId: item.id, assignedAt: new Date() },
+      });
+
+      const resItem = await tx.item.update({
+        where: { id: item.id },
+        data: {
+          rfidTag: tag.epc,
+          currentStatus: 'TAGGED',
+          qcStatus: 'TAGGED',
+          drawerId: taggingDrawer?.id || item.drawerId,
+          slotPosition: taggingDrawer?.code || item.slotPosition,
+        },
+      });
+
+      await tx.itemHistory.create({
+        data: {
+          itemId: item.id,
+          event: 'HUB_RFID_PAIRED',
+          actor: req.user.username,
+          locationCode: taggingDrawer?.code || '20-T1',
+          details: `Pairing 1:1:1 -> Serial ${item.id} | QR ${item.qrHash || '-'} | EPC ${tag.epc}`,
+        },
+      });
+
+      return resItem;
+    });
+
+    return sendSuccess(res, updated, `Tag RFID ${tag.epc} berhasil di-pairing ke ${item.id}`);
+  } catch (err) {
+    console.error(err);
+    return sendError(res, 'Gagal melakukan pairing RFID', 500);
+  }
+};
+
+/**
+ * QC Hub (TQH-003 & TQH-004):
+ * - PASSED -> 20-S1x (Staging Hub)
+ * - DEFECT -> 20-Q1x (Quarantine Hub) -> wajib retur ke Vault via WO-RTV
+ */
+const inspectHubItemQc = async (req, res) => {
+  try {
+    const { itemId, actualWeight, actualPurity } = req.body;
+    if (!itemId || actualWeight === undefined || !actualPurity) {
+      return sendError(res, 'itemId, actualWeight, dan actualPurity wajib diisi', 400);
+    }
+
+    const item = await prisma.item.findUnique({ where: { id: itemId }, include: { sku: true } });
+    if (!item) return sendError(res, `Serial ${itemId} tidak ditemukan`, 404);
+    if (!item.rfidTag) {
+      return sendError(res, `Serial ${itemId} belum di-pairing tag RFID`, 400);
+    }
+
+    const weightNum = parseFloat(actualWeight);
+    const purityNum = parseFloat(String(actualPurity).replace(',', '.'));
+    const tolerance = item.sku?.weightTolerance ?? (item.weight <= 100 ? 0.01 : 0.05);
+    const isPassed = Math.abs(weightNum - item.weight) <= tolerance + 1e-9 && purityNum >= 999.9;
+
+    const targetZone = isPassed ? 'STAGING' : 'QUARANTINE';
+    const targetDrawer = item.productCode
+      ? await prisma.drawer.findFirst({
+          where: {
+            slot: { cabinet: { locationId: req.user.locationId, zoneType: targetZone, lockedProduct: item.productCode } },
+          },
+        })
+      : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const resItem = await tx.item.update({
+        where: { id: item.id },
+        data: {
+          actualWeight: weightNum,
+          actualPurity: String(actualPurity),
+          qcStatus: isPassed ? 'PASSED' : 'DEFECT',
+          ownershipType: isPassed ? item.ownershipType : 'VENDOR_DEFECT',
+          currentStatus: isPassed ? 'PASSED_STAGING' : 'QUARANTINE',
+          drawerId: targetDrawer?.id || item.drawerId,
+          slotPosition: targetDrawer?.code || item.slotPosition,
+        },
+      });
+
+      await tx.itemHistory.create({
+        data: {
+          itemId: item.id,
+          event: isPassed ? 'HUB_QC_PASSED' : 'HUB_QC_DEFECT',
+          actor: req.user.username,
+          locationCode: targetDrawer?.code || '20-T1',
+          details: isPassed
+            ? `QC Hub PASSED (${weightNum}g, ${actualPurity}) -> Staging Hub`
+            : `QC Hub DEFECT (${weightNum}g, ${actualPurity}) -> Quarantine Hub (usulan WO-RTV ke Vault)`,
+        },
+      });
+
+      return resItem;
     });
 
     return sendSuccess(
       res,
-      result,
-      `Keping ${itemId} berhasil dipairing dengan RFID Tag ${cleanRfid} dan disimpan di ${result.drawer.name}`,
-      200
+      { item: updated, qcResult: isPassed ? 'PASSED' : 'DEFECT', suggestRtv: !isPassed },
+      isPassed ? 'QC Hub PASSED -> Staging Hub' : 'QC Hub DEFECT -> Quarantine Hub (siap WO-RTV ke Vault)'
     );
   } catch (err) {
-    console.error(err);
-    return sendError(res, 'Gagal pairing RFID keping emas: ' + err.message, 500);
+    return sendError(res, 'Gagal memproses QC Hub', 500);
+  }
+};
+
+/**
+ * Putaway Hub (TQH-005): 20-S1x -> 20-H1x (Brankas Stok Hub)
+ */
+const putAwayHubItem = async (req, res) => {
+  try {
+    const { itemId, drawerCode, woNumber } = req.body;
+    if (!itemId || !drawerCode) {
+      return sendError(res, 'itemId dan drawerCode tujuan wajib diisi', 400);
+    }
+
+    const [item, drawer] = await Promise.all([
+      prisma.item.findUnique({ where: { id: itemId } }),
+      prisma.drawer.findFirst({
+        where: { OR: [{ code: drawerCode }, { unotekCode: drawerCode }] },
+        include: { slot: { include: { cabinet: true } } },
+      }),
+    ]);
+
+    if (!item) return sendError(res, 'Serial tidak ditemukan', 404);
+    if (!drawer) return sendError(res, 'Lokasi bin Hub tidak ditemukan', 404);
+    if (drawer.isFrozen || drawer.slot.cabinet.isFrozen) {
+      return sendError(res, `Lokasi ${drawer.code} sedang di-FREEZE`, 400);
+    }
+    if (item.qcStatus !== 'PASSED') {
+      return sendError(res, `Serial ${item.id} belum lulus QC Hub`, 400);
+    }
+    if (drawer.lockedProduct && item.productCode && drawer.lockedProduct !== item.productCode) {
+      return sendError(res, `Konflik produk: Serial Produk ${item.productCode} dilarang masuk lemari Produk ${drawer.lockedProduct}`, 400);
+    }
+
+    const addKg = item.weight / 1000;
+    const updated = await prisma.$transaction(async (tx) => {
+      const resItem = await tx.item.update({
+        where: { id: item.id },
+        data: { currentStatus: 'IN_HUB', drawerId: drawer.id, slotPosition: drawer.code },
+      });
+
+      await tx.drawer.update({ where: { id: drawer.id }, data: { currentWeightKg: { increment: addKg } } });
+      await tx.cabinet.update({ where: { id: drawer.slot.cabinetId }, data: { currentWeightKg: { increment: addKg } } });
+
+      await tx.itemHistory.create({
+        data: {
+          itemId: item.id,
+          event: 'HUB_PUTAWAY',
+          actor: req.user.username,
+          locationCode: drawer.code,
+          woNumber: woNumber || null,
+          details: `Putaway Hub ke ${drawer.code}`,
+        },
+      });
+      return resItem;
+    });
+
+    return sendSuccess(res, updated, `Serial ${item.id} tersimpan di ${drawer.code}`);
+  } catch (err) {
+    return sendError(res, 'Gagal melakukan putaway Hub', 500);
+  }
+};
+
+const getOutletDrawers = async (req, res) => {
+  try {
+    const drawers = await prisma.drawer.findMany({
+      where: { slot: { cabinet: { locationId: req.user.locationId } } },
+      include: { slot: { include: { cabinet: true } } },
+      orderBy: { code: 'asc' },
+    });
+    return sendSuccess(res, drawers, 'Daftar laci/bin Hub berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar bin Hub', 500);
   }
 };
 
@@ -738,4 +503,6 @@ module.exports = {
   deleteDraftOrder,
   getOutletDrawers,
   pairItemRfid,
+  inspectHubItemQc,
+  putAwayHubItem,
 };

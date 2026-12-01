@@ -65,18 +65,18 @@ router.get('/inventory/:itemId', getItemPrintableLabel);
  */
 router.post(
   '/inventory/inbound',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['PETUGAS_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']),
   registerInboundItem
 );
 
 router.put(
   '/inventory/:id',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['PETUGAS_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']),
   updateItem
 );
 router.delete(
   '/inventory/:id',
-  requireRoles(['HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']),
   deleteItem
 );
 

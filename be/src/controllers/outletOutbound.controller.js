@@ -1,787 +1,612 @@
+const crypto = require('crypto');
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
-const { generateQrDataUrl } = require('../utils/qrcode');
-const { withIdRetry } = require('../utils/withIdRetry');
 
-/**
- * Get available items in current outlet (for selection in outbound modals)
- */
-const getAvailableOutletItems = async (req, res, next) => {
+const getOutboundOrders = async (req, res) => {
   try {
-    const user = req.user;
-    const { outletLocationId, search, brand, weight } = req.query;
+    const locationId = req.user.locationId;
+    const [sales, workOrders] = await Promise.all([
+      prisma.customerSale.findMany({
+        where: { outletLocationId: locationId },
+        include: { item: true },
+        orderBy: { soldAt: 'desc' },
+        take: 50,
+      }),
+      prisma.workOrder.findMany({
+        where: {
+          locationId,
+          woType: { in: ['WO_RCH', 'WO_ISH', 'WO_INT', 'WO_RTV'] },
+        },
+        include: { items: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+    ]);
 
-    let targetLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      if (outletLocationId) {
-        targetLocId = outletLocationId;
-      } else {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
-        });
-        if (firstOutlet) targetLocId = firstOutlet.id;
-      }
-    }
+    return sendSuccess(res, { sales, workOrders }, 'Daftar transaksi Hub berhasil diambil');
+  } catch (err) {
+    console.error(err);
+    return sendError(res, 'Gagal mengambil daftar transaksi Hub', 500);
+  }
+};
+
+const getAvailableOutletItems = async (req, res) => {
+  try {
+    const locationId = req.user.locationId;
+    const { ownershipType, productCode, forSale } = req.query;
 
     const where = {
-      currentStatus: 'IN_OUTLET',
-      drawer: {
-        slot: {
-          cabinet: {
-            locationId: targetLocId,
-          },
-        },
-      },
+      drawer: { slot: { cabinet: { locationId } } },
+      currentStatus: { in: ['IN_HUB', 'IN_OUTLET'] },
     };
 
-    if (search && search.trim()) {
-      const q = search.trim();
-      where.OR = [
-        { id: { contains: q, mode: 'insensitive' } },
-        { brand: { contains: q, mode: 'insensitive' } },
-        { rfidTag: { contains: q, mode: 'insensitive' } },
-        { slotPosition: { contains: q, mode: 'insensitive' } },
-      ];
+    if (forSale === 'true') {
+      where.ownershipType = 'COMPANY';
+      where.qcStatus = 'PASSED';
+    } else if (ownershipType) {
+      where.ownershipType = ownershipType;
     }
 
-    if (brand && brand !== 'ALL') {
-      where.brand = { equals: brand, mode: 'insensitive' };
-    }
-
-    if (weight && weight !== 'ALL') {
-      where.weight = parseFloat(weight);
+    if (productCode) {
+      where.productCode = productCode.toUpperCase();
     }
 
     const items = await prisma.item.findMany({
       where,
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        drawer: {
-          include: {
-            slot: {
-              include: { cabinet: true },
-            },
-          },
-        },
-      },
+      include: { drawer: { include: { slot: { include: { cabinet: true } } } } },
+      orderBy: { createdAt: 'asc' },
     });
 
-    const formatted = items.map((it) => ({
-      id: it.id,
-      serialNumber: it.id,
-      brand: it.brand,
-      weight: it.weight,
-      purity: it.purity,
-      rfidTag: it.rfidTag,
-      slotPosition: it.slotPosition || 'R1-01',
-      cabinetName: it.drawer?.slot?.cabinet?.name || '-',
-      cabinetCode: it.drawer?.slot?.cabinet?.code || '-',
-      drawerId: it.drawerId,
-      drawerName: it.drawer?.name || '-',
-      drawerCode: it.drawer?.code || '-',
-      rfidAntenna: it.drawer?.rfidAntenna || '-',
-    }));
-
-    return sendSuccess(res, formatted, 'Daftar emas tersedia di cabang berhasil dimuat');
+    return sendSuccess(res, items, 'Daftar stok tersedia di Hub berhasil diambil');
   } catch (err) {
-    next(err);
+    return sendError(res, 'Gagal mengambil stok tersedia Hub', 500);
   }
 };
 
 /**
- * Get Destination Outlets (for External Mutation)
+ * WO-RCH: Penerimaan dari Nasabah (CIH-001..CIH-006)
+ * - BUYBACK -> COMPANY -> 20-S1x (Cek konflik serial aktif/hilang)
+ * - PAWN (Gadai) -> PAWN -> 20-G1x (Wajib sbgNumber)
+ * - CUSTODY (Titipan) -> CUSTODY -> 20-N1x (Wajib custodyNumber)
+ * - Ditolak QC -> dikembalikan ke nasabah, RFID dilepas (RELEASED)
  */
-const getDestinationOutlets = async (req, res, next) => {
+const createCustomerInboundRch = async (req, res) => {
   try {
-    const user = req.user;
-    const { currentOutletId } = req.query;
-
-    const myLocId = currentOutletId || user.locationId;
-    const destinations = await prisma.location.findMany({
-      where: {
-        type: 'OUTLET_HUB',
-        id: { not: myLocId },
-      },
-      orderBy: { name: 'asc' },
-    });
-
-    return sendSuccess(res, destinations, 'Daftar cabang tujuan mutasi berhasil dimuat');
-  } catch (err) {
-    next(err);
-  }
-};
-
-/**
- * 1. CUSTOMER SALE (Pembelian Emas oleh Nasabah / Checkout Keluar dari Vault)
- */
-const createCustomerSale = async (req, res, next) => {
-  try {
-    const user = req.user;
     const {
-      outletLocationId,
-      itemIds,
-      customerName,
-      customerNik,
-      customerPhone,
-      salePrice,
-      invoiceNumber,
-      notes,
+      transactionType, // 'BUYBACK' | 'PAWN' | 'CUSTODY'
+      serialNumber,
+      productCode: rawProduct,
+      skuCode,
+      epc,
+      actualWeight,
+      actualPurity,
+      cifNumber,
+      sbgNumber,
+      custodyNumber,
+      qcPassed = true,
+      woNumber,
+      rejectionReason,
     } = req.body;
 
-    if (!itemIds || !Array.isArray(itemIds) || itemIds.length === 0) {
-      return sendError(res, 'Pilih minimal 1 keping emas untuk transaksi penjualan', 400);
-    }
-    if (!customerName || !customerName.trim()) {
-      return sendError(res, 'Nama lengkap nasabah / pembeli wajib diisi', 400);
-    }
-    if (!customerNik || !customerNik.trim()) {
-      return sendError(res, 'NIK nasabah wajib diisi', 400);
-    }
-    // Validasi NIK 16 digit (poin #12)
-    const cleanNik = customerNik.trim();
-    if (!/^\d{16}$/.test(cleanNik)) {
-      return sendError(res, 'NIK nasabah harus terdiri dari 16 digit angka.', 400);
+    const locationId = req.user.locationId;
+    const txType = String(transactionType || '').toUpperCase();
+    if (!['BUYBACK', 'PAWN', 'CUSTODY'].includes(txType)) {
+      return sendError(res, 'transactionType wajib BUYBACK, PAWN, atau CUSTODY', 400);
     }
 
-    let targetLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      if (outletLocationId) {
-        targetLocId = outletLocationId;
-      } else {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
+    const productCode = String(rawProduct || '').toUpperCase();
+    if (!['A', 'B', 'C'].includes(productCode)) {
+      return sendError(res, 'Produk tidak terdaftar (CIH-006): Hanya Produk A, B, atau C yang dapat diproses', 400);
+    }
+
+    if (!serialNumber || !skuCode || !cifNumber) {
+      return sendError(res, 'serialNumber, skuCode, dan cifNumber nasabah wajib diisi', 400);
+    }
+    if (txType === 'PAWN' && !sbgNumber) {
+      return sendError(res, 'Nomor SBG (sbgNumber) wajib diisi untuk Agunan Gadai (CIH-004)', 400);
+    }
+    if (txType === 'CUSTODY' && !custodyNumber) {
+      return sendError(res, 'Nomor Akad Titipan (custodyNumber) wajib diisi untuk Titipan Nasabah (CIH-005)', 400);
+    }
+
+    const serialId = String(serialNumber).trim().toUpperCase();
+    const existingItem = await prisma.item.findUnique({ where: { id: serialId } });
+
+    // Buyback Serial Conflict Check (CIH-003)
+    if (txType === 'BUYBACK' && existingItem) {
+      const conflictStatuses = ['IN_VAULT', 'IN_HO', 'IN_HUB', 'IN_OUTLET', 'IN_TRANSIT', 'RESERVED', 'ALLOCATED_PO', 'MISSING'];
+      if (conflictStatuses.includes(existingItem.currentStatus)) {
+        await prisma.auditTrail.create({
+          data: {
+            action: 'SECURITY_VIOLATION_SERIAL_CONFLICT',
+            actor: req.user.username,
+            locationCode: req.user.location?.code || 'HUB-20',
+            details: `Konflik Serial Buyback (CIH-003): Serial ${serialId} masih berstatus ${existingItem.currentStatus} di sistem!`,
+            ipAddress: req.ip,
+          },
         });
-        if (firstOutlet) targetLocId = firstOutlet.id;
+        return sendError(
+          res,
+          `Transaksi Buyback Diblokir (CIH-003): Serial ${serialId} masih tercatat berstatus ${existingItem.currentStatus} di sistem perusahaan`,
+          409
+        );
       }
     }
 
-    const location = await prisma.location.findUnique({
-      where: { id: targetLocId },
-    });
-    if (!location) return sendError(res, 'Lokasi outlet tidak ditemukan', 404);
-
-    // Verify all items belong to this outlet and are IN_OUTLET
-    const items = await prisma.item.findMany({
-      where: {
-        id: { in: itemIds },
-        currentStatus: 'IN_OUTLET',
-        drawer: {
-          slot: {
-            cabinet: {
-              locationId: targetLocId,
-            },
-          },
-        },
-      },
-      include: {
-        drawer: {
-          include: {
-            slot: { include: { cabinet: true } },
-          },
-        },
-      },
-    });
-
-    if (items.length !== itemIds.length) {
-      return sendError(
-        res,
-        'Beberapa keping emas yang dipilih tidak ditemukan atau tidak berstatus IN_OUTLET di cabang ini',
-        400
-      );
-    }
-
-    const cleanInvoice = invoiceNumber && invoiceNumber.trim()
-      ? invoiceNumber.trim()
-      : `INV-OUT-${Date.now().toString().slice(-8)}`;
-
-    const totalWeight = items.reduce((acc, it) => acc + (it.weight || 0), 0);
-    // Harga jual wajib disetel eksplisit oleh petugas; tidak ada lagi harga default ajaib.
-    const parsedPrice = salePrice !== undefined && salePrice !== null && String(salePrice).trim() !== ''
-      ? parseFloat(salePrice)
-      : null;
-
-    if (parsedPrice === null || isNaN(parsedPrice) || parsedPrice <= 0) {
-      return sendError(
-        res,
-        'Harga jual (salePrice) wajib diisi dengan angka lebih besar dari 0.',
-        400
-      );
-    }
-
-    // Execute transaction: update items, record CustomerSale, item history, audit trail
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. Update items (PII nasabah TIDAK lagi disimpan di tabel item)
-      for (const it of items) {
-        await tx.item.update({
-          where: { id: it.id },
-          data: {
-            currentStatus: 'SOLD',
-            drawerId: null,
-            slotPosition: null,
-            notes: `[TERJUAL KE NASABAH] Inv: ${cleanInvoice} - Rp ${parsedPrice.toLocaleString('id-ID')}`,
-          },
-        });
-
-        // 2. Item History (tanpa PII)
-        await tx.itemHistory.create({
-          data: {
-            itemId: it.id,
-            event: 'OUTLET_CUSTOMER_SALE',
-            actor: user.username,
-            locationCode: location.code,
-            details: `Emas ${it.id} (${it.brand} ${it.weight}g) terjual. Invoice: ${cleanInvoice}. Nilai: Rp ${parsedPrice.toLocaleString('id-ID')}. Emas dikeluarkan dari ${it.drawer?.name || 'Vault'}.`,
-          },
+    // Jika gagal QC/penaksiran (CIH-002): kembalikan ke nasabah, tidak masuk stok/karantina, RFID RELEASED
+    if (!qcPassed) {
+      if (epc) {
+        await prisma.rfidTagPool.updateMany({
+          where: { epc, locationId },
+          data: { status: 'RELEASED', assignedItemId: null, releasedAt: new Date() },
         });
       }
-
-      // 2b. Catat transaksi penjualan + PII nasabah di tabel terpisah (satu baris per invoice)
-      await tx.customerSale.create({
+      await prisma.auditTrail.create({
         data: {
-          invoiceNumber: cleanInvoice,
-          itemId: items[0].id, // keping pertama sebagai referensi utama
-          outletLocationId: targetLocId,
-          customerName: customerName.trim(),
-          customerNik: cleanNik,
-          customerPhone: customerPhone ? customerPhone.trim() : null,
-          salePrice: parsedPrice,
-          totalWeight,
-          notes: notes ? notes.trim() : null,
-          soldBy: user.username,
-        },
-      });
-
-      // 3. Audit Trail (tanpa PII)
-      await tx.auditTrail.create({
-        data: {
-          action: 'OUTLET_CUSTOMER_SALE',
-          actor: user.username,
-          locationCode: location.code,
-          details: `Penjualan ${items.length} keping emas (${totalWeight}g). Invoice: ${cleanInvoice}, Rp ${parsedPrice.toLocaleString('id-ID')}`,
+          action: 'RCH_REJECTED_RETURNED_TO_CUSTOMER',
+          actor: req.user.username,
+          locationCode: req.user.location?.code || 'HUB-20',
+          details: `Penerimaan ${txType} serial ${serialId} ditolak QC (${rejectionReason || 'kadar/berat tidak sesuai'}) dan dikembalikan ke nasabah.`,
           ipAddress: req.ip,
         },
       });
+      return sendSuccess(
+        res,
+        { accepted: false, serialNumber: serialId, status: 'RETURNED_TO_CUSTOMER', rejectionReason },
+        `Barang ${serialId} ditolak dan dikembalikan ke nasabah (Berita Acara Penolakan)`
+      );
+    }
 
-      return {
-        invoiceNumber: cleanInvoice,
-        itemCount: items.length,
-        totalWeight,
-        totalPrice: parsedPrice,
-        customerName,
-        customerNik,
+    const sku = await prisma.skuMaster.findUnique({ where: { code: skuCode } });
+    if (!sku || sku.productCode !== productCode) {
+      return sendError(res, `SKU ${skuCode} tidak valid untuk Produk ${productCode}`, 400);
+    }
+
+    const ownershipMap = { BUYBACK: 'COMPANY', PAWN: 'PAWN', CUSTODY: 'CUSTODY' };
+    const zoneTypeMap = { BUYBACK: 'STAGING', PAWN: 'PAWN_COLLATERAL', CUSTODY: 'CUSTODY' };
+    const statusMap = { BUYBACK: 'PASSED_STAGING', PAWN: 'IN_HUB', CUSTODY: 'IN_HUB' };
+
+    const targetDrawer = await prisma.drawer.findFirst({
+      where: {
+        slot: { cabinet: { locationId, zoneType: zoneTypeMap[txType], lockedProduct: productCode } },
+      },
+      include: { slot: { include: { cabinet: true } } },
+    });
+    if (!targetDrawer) {
+      return sendError(res, `Lokasi zona ${zoneTypeMap[txType]} Produk ${productCode} tidak ditemukan di Hub ini`, 404);
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      if (epc) {
+        const tag = await tx.rfidTagPool.findUnique({ where: { epc } });
+        if (!tag || tag.locationId !== locationId || tag.status !== 'AVAILABLE') {
+          throw new Error(`Tag RFID ${epc} tidak tersedia untuk Hub ini`);
+        }
+      }
+
+      const qrHash = crypto
+        .createHash('sha256')
+        .update(`${serialId}|${skuCode}|${productCode}|${sku.nominalWeight}|999.9`)
+        .digest('hex')
+        .slice(0, 16)
+        .toUpperCase();
+
+      const itemData = {
+        qrCode: existingItem?.qrCode || `QR|${serialId}|${skuCode}|${productCode}|${sku.nominalWeight}|999.9|${qrHash}`,
+        qrHash: existingItem?.qrHash || qrHash,
+        rfidTag: epc || existingItem?.rfidTag || null,
+        productCode,
+        skuCode,
+        brand: sku.name,
+        weight: sku.nominalWeight,
+        actualWeight: actualWeight ? Number(actualWeight) : sku.nominalWeight,
+        purity: '999.9',
+        actualPurity: actualPurity ? String(actualPurity) : '999.9',
+        ownershipType: ownershipMap[txType],
+        qcStatus: 'PASSED',
+        sbgNumber: txType === 'PAWN' ? sbgNumber : null,
+        custodyNumber: txType === 'CUSTODY' ? custodyNumber : null,
+        cifNumber,
+        currentStatus: statusMap[txType],
+        drawerId: targetDrawer.id,
+        slotPosition: targetDrawer.code,
+        notes: `WO-RCH ${txType} CIF ${cifNumber}`,
       };
+
+      const savedItem = existingItem
+        ? await tx.item.update({ where: { id: serialId }, data: itemData })
+        : await tx.item.create({ data: { id: serialId, ...itemData } });
+
+      if (epc) {
+        await tx.rfidTagPool.update({
+          where: { epc },
+          data: { status: 'ASSIGNED', assignedItemId: savedItem.id, assignedAt: new Date() },
+        });
+      }
+
+      const addKg = sku.nominalWeight / 1000;
+      await tx.drawer.update({ where: { id: targetDrawer.id }, data: { currentWeightKg: { increment: addKg } } });
+      await tx.cabinet.update({ where: { id: targetDrawer.slot.cabinetId }, data: { currentWeightKg: { increment: addKg } } });
+
+      await tx.itemHistory.create({
+        data: {
+          itemId: savedItem.id,
+          event: `HUB_RCH_${txType}`,
+          actor: req.user.username,
+          locationCode: targetDrawer.code,
+          woNumber: woNumber || null,
+          details: `Penerimaan nasabah (${txType}) CIF ${cifNumber} disimpan di ${targetDrawer.code}`,
+        },
+      });
+
+      return savedItem;
     });
 
-    return sendSuccess(
-      res,
-      result,
-      `Berhasil memproses penjualan ${items.length} keping emas ke nasabah ${customerName} (Invoice: ${cleanInvoice})! Emas telah dikeluarkan dari brankas cabang.`,
-      201
-    );
+    return sendSuccess(res, result, `Penerimaan ${txType} serial ${serialId} berhasil disimpan ke ${targetDrawer.code}`, 201);
   } catch (err) {
-    next(err);
+    if (err.message?.includes('Tag RFID')) return sendError(res, err.message, 400);
+    console.error(err);
+    return sendError(res, 'Gagal memproses penerimaan dari nasabah (WO-RCH)', 500);
   }
 };
 
 /**
- * 2. EXTERNAL MUTATION (Mutasi Emas Antar Cabang / Inter-Outlet Transfer)
+ * WO-ISH: Penyerahan ke Nasabah (OBH-001..OBH-004)
+ * - SALE: hanya COMPANY & PASSED (memblokir PAWN, CUSTODY, VENDOR_DEFECT, QUARANTINE)
+ * - PAWN_REDEMPTION: hanya PAWN (wajib sbgPaid === true)
+ * - CUSTODY_RELEASE: hanya CUSTODY
  */
-const createExternalMutationPO = async (req, res, next) => {
+const handoverToCustomerIsh = async (req, res) => {
   try {
-    const user = req.user;
     const {
-      sourceLocationId,
-      destLocId,
-      itemIds,
-      notes,
-      kurirName,
-      vehicleNumber,
-      trackingNumber,
+      handoverType = 'SALE', // 'SALE' | 'PAWN_REDEMPTION' | 'CUSTODY_RELEASE'
+      itemId,
+      invoiceNumber,
+      customerName,
+      customerNik,
+      customerPhone,
+      salePrice = 0,
+      sbgPaid = false,
+      woNumber,
     } = req.body;
 
-    if (!destLocId) {
-      return sendError(res, 'Cabang outlet tujuan mutasi wajib dipilih', 400);
-    }
-    if (!itemIds || !Array.isArray(itemIds) || itemIds.length === 0) {
-      return sendError(res, 'Pilih minimal 1 keping emas untuk dimutasikan', 400);
+    if (!itemId || !customerName) {
+      return sendError(res, 'itemId dan customerName wajib diisi', 400);
     }
 
-    let mySourceId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      if (sourceLocationId) {
-        mySourceId = sourceLocationId;
-      } else {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
+    const item = await prisma.item.findUnique({
+      where: { id: itemId },
+      include: { drawer: { include: { slot: true } } },
+    });
+    if (!item) return sendError(res, `Serial ${itemId} tidak ditemukan`, 404);
+
+    const hType = String(handoverType).toUpperCase();
+
+    // Validasi Segregasi Kepemilikan (OBH-004)
+    if (hType === 'SALE') {
+      if (item.ownershipType !== 'COMPANY' || item.currentStatus === 'QUARANTINE' || item.qcStatus === 'DEFECT') {
+        await prisma.auditTrail.create({
+          data: {
+            action: 'SECURITY_VIOLATION_NON_SALEABLE',
+            actor: req.user.username,
+            locationCode: req.user.location?.code || 'HUB-20',
+            details: `Upaya penjualan (OBH-004) barang non-jual ${item.id} (${item.ownershipType} / ${item.currentStatus}) diblokir.`,
+            ipAddress: req.ip,
+          },
         });
-        if (firstOutlet) mySourceId = firstOutlet.id;
+        return sendError(
+          res,
+          `Penjualan Diblokir (OBH-004): Serial ${item.id} berstatus ${item.ownershipType}/${item.currentStatus} dan tidak dapat dijual`,
+          403
+        );
+      }
+    } else if (hType === 'PAWN_REDEMPTION') {
+      if (item.ownershipType !== 'PAWN') {
+        return sendError(res, `Serial ${item.id} bukan Agunan Gadai`, 400);
+      }
+      if (!sbgPaid) {
+        return sendError(res, `Penebusan Gadai Diblokir (OBH-002): Status SBG ${item.sbgNumber || ''} belum Lunas`, 400);
+      }
+    } else if (hType === 'CUSTODY_RELEASE') {
+      if (item.ownershipType !== 'CUSTODY') {
+        return sendError(res, `Serial ${item.id} bukan Titipan Nasabah`, 400);
+      }
+    } else {
+      return sendError(res, 'handoverType wajib SALE, PAWN_REDEMPTION, atau CUSTODY_RELEASE', 400);
+    }
+
+    const nextStatus = hType === 'SALE' ? 'SOLD' : 'RETURNED_TO_CUSTOMER';
+
+    const result = await prisma.$transaction(async (tx) => {
+      if (item.drawerId) {
+        const subKg = item.weight / 1000;
+        await tx.drawer.update({ where: { id: item.drawerId }, data: { currentWeightKg: { decrement: subKg } } });
+        if (item.drawer?.slot?.cabinetId) {
+          await tx.cabinet.update({ where: { id: item.drawer.slot.cabinetId }, data: { currentWeightKg: { decrement: subKg } } });
+        }
+      }
+
+      if (item.rfidTag) {
+        await tx.rfidTagPool.updateMany({
+          where: { epc: item.rfidTag },
+          data: { status: 'RELEASED', assignedItemId: null, releasedAt: new Date() },
+        });
+      }
+
+      const updatedItem = await tx.item.update({
+        where: { id: item.id },
+        data: { currentStatus: nextStatus, drawerId: null, rfidTag: null },
+      });
+
+      let saleRecord = null;
+      if (hType === 'SALE') {
+        const inv = invoiceNumber || `SO-${Date.now()}`;
+        saleRecord = await tx.customerSale.create({
+          data: {
+            invoiceNumber: inv,
+            itemId: item.id,
+            outletLocationId: req.user.locationId,
+            customerName,
+            customerNik: customerNik || '-',
+            customerPhone: customerPhone || null,
+            salePrice: Number(salePrice),
+            totalWeight: item.weight,
+            soldBy: req.user.username,
+          },
+        });
+      }
+
+      await tx.itemHistory.create({
+        data: {
+          itemId: item.id,
+          event: `HUB_ISH_${hType}`,
+          actor: req.user.username,
+          locationCode: 'NASABAH',
+          woNumber: woNumber || null,
+          details: `Penyerahan ke nasabah ${customerName} (${hType})`,
+        },
+      });
+
+      return { item: updatedItem, sale: saleRecord };
+    });
+
+    return sendSuccess(res, result, `Penyerahan ${hType} untuk ${item.id} berhasil diproses`);
+  } catch (err) {
+    console.error(err);
+    return sendError(res, 'Gagal memproses penyerahan ke nasabah (WO-ISH)', 500);
+  }
+};
+
+// Alias kompatibilitas route lama /customer-sale
+const createCustomerSale = async (req, res) => {
+  req.body.handoverType = req.body.handoverType || 'SALE';
+  return handoverToCustomerIsh(req, res);
+};
+
+/**
+ * WO-INT Hub: Opening / EOD Display & Perpindahan Internal (IMH-001..004)
+ */
+const createInternalMutation = async (req, res) => {
+  try {
+    const { itemId, destDrawerCode, woNumber } = req.body;
+    if (!itemId || !destDrawerCode) {
+      return sendError(res, 'itemId dan destDrawerCode wajib diisi', 400);
+    }
+
+    if (woNumber) {
+      const wo = await prisma.workOrder.findUnique({ where: { woNumber } });
+      if (!wo || !['APPROVED', 'IN_EXECUTION'].includes(wo.status)) {
+        return sendError(res, `WO-INT ${woNumber} tidak valid atau belum APPROVED`, 400);
       }
     }
 
-    if (mySourceId === destLocId) {
-      return sendError(res, 'Cabang asal dan cabang tujuan tidak boleh sama', 400);
-    }
-
-    const [sourceLoc, destLoc] = await Promise.all([
-      prisma.location.findUnique({ where: { id: mySourceId } }),
-      prisma.location.findUnique({ where: { id: destLocId } }),
+    const [item, destDrawer] = await Promise.all([
+      prisma.item.findUnique({ where: { id: itemId }, include: { drawer: { include: { slot: true } } } }),
+      prisma.drawer.findFirst({
+        where: { OR: [{ code: destDrawerCode }, { unotekCode: destDrawerCode }] },
+        include: { slot: { include: { cabinet: true } } },
+      }),
     ]);
 
-    if (!sourceLoc || !destLoc) {
-      return sendError(res, 'Lokasi cabang asal atau tujuan tidak ditemukan', 404);
+    if (!item) return sendError(res, 'Serial tidak ditemukan', 404);
+    if (!destDrawer) return sendError(res, 'Lokasi tujuan tidak ditemukan', 404);
+    if (destDrawer.isFrozen || destDrawer.slot.cabinet.isFrozen) {
+      return sendError(res, `Lokasi ${destDrawer.code} sedang di-FREEZE`, 400);
     }
-
-    // Verify items
-    const items = await prisma.item.findMany({
-      where: {
-        id: { in: itemIds },
-        currentStatus: 'IN_OUTLET',
-        drawer: {
-          slot: {
-            cabinet: {
-              locationId: mySourceId,
-            },
-          },
-        },
-      },
-      include: {
-        drawer: {
-          include: { slot: { include: { cabinet: true } } },
-        },
-      },
-    });
-
-    if (items.length !== itemIds.length) {
+    if (destDrawer.lockedProduct && item.productCode && destDrawer.lockedProduct !== item.productCode) {
       return sendError(
         res,
-        'Beberapa keping emas yang dipilih tidak tersedia di brankas cabang asal',
+        `Konflik Produk (IMH-004): Serial Produk ${item.productCode} dilarang dipindahkan ke lemari Produk ${destDrawer.lockedProduct}`,
         400
       );
     }
 
-    // Generate PO ID for Mutation (dengan retry bila ID bentrok karena request konkuren)
-    const now = new Date();
-    const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const generateMutationPoId = async () => {
-      const countToday = await prisma.purchaseOrder.count({
-        where: { id: { startsWith: `MUT-${yearMonth}` } },
-      });
-      return `MUT-${yearMonth}-${String(countToday + 1).padStart(4, '0')}`;
-    };
-    const cleanTracking = trackingNumber && trackingNumber.trim()
-      ? trackingNumber.trim()
-      : `RESI-MUT-${Date.now().toString().slice(-8)}`;
-
-    const totalWeight = items.reduce((acc, it) => acc + (it.weight || 0), 0);
-
-    // Group items by brand & weight for request lines
-    const lineGroups = {};
-    items.forEach((it) => {
-      const key = `${it.brand}_${it.weight}`;
-      if (!lineGroups[key]) {
-        lineGroups[key] = {
-          goldBrand: it.brand,
-          weightGrams: it.weight,
-          qtyRequested: 0,
-        };
+    const updated = await prisma.$transaction(async (tx) => {
+      const weightKg = item.weight / 1000;
+      if (item.drawerId) {
+        await tx.drawer.update({ where: { id: item.drawerId }, data: { currentWeightKg: { decrement: weightKg } } });
+        if (item.drawer?.slot?.cabinetId) {
+          await tx.cabinet.update({ where: { id: item.drawer.slot.cabinetId }, data: { currentWeightKg: { decrement: weightKg } } });
+        }
       }
-      lineGroups[key].qtyRequested += 1;
-    });
+      await tx.drawer.update({ where: { id: destDrawer.id }, data: { currentWeightKg: { increment: weightKg } } });
+      await tx.cabinet.update({ where: { id: destDrawer.slot.cabinetId }, data: { currentWeightKg: { increment: weightKg } } });
 
-    const result = await withIdRetry(generateMutationPoId, (poId) => prisma.$transaction(async (tx) => {
-      // 1. Create PurchaseOrder for inter-outlet transfer
-      const po = await tx.purchaseOrder.create({
+      const resItem = await tx.item.update({
+        where: { id: item.id },
+        data: { drawerId: destDrawer.id, slotPosition: destDrawer.code },
+      });
+
+      await tx.itemHistory.create({
         data: {
-          id: poId,
-          sourceLocId: mySourceId,
-          destLocId: destLocId,
-          status: 'DISPATCHED', // langsung status dispatched karena dikeluarkan langsung oleh cabang pengirim
-          notes: notes ? `[MUTASI ANTAR CABANG] ${notes}` : `[MUTASI ANTAR CABANG] Pengiriman emas dari ${sourceLoc.name} ke ${destLoc.name}`,
-          trackingNumber: cleanTracking,
-          requestedBy: user.username,
-          outletApprovedBy: user.username,
-          dispatchedBy: user.username,
-          kurirName: kurirName ? kurirName.trim() : 'Kurir Logistik Internal',
-          vehicleNumber: vehicleNumber ? vehicleNumber.trim() : 'B 1234 PGD',
-          requestLines: {
-            create: Object.values(lineGroups).map((g) => ({
-              goldBrand: g.goldBrand,
-              weightGrams: g.weightGrams,
-              qtyRequested: g.qtyRequested,
-              notes: `Mutasi cabang ${g.qtyRequested} keping`,
-            })),
-          },
-          items: {
-            create: items.map((it) => ({
-              itemId: it.id,
-              isPicked: true,
-              pickedAt: new Date(),
-            })),
-          },
+          itemId: item.id,
+          event: 'HUB_INTERNAL_MOVE',
+          actor: req.user.username,
+          locationCode: destDrawer.code,
+          woNumber: woNumber || null,
+          details: `Mutasi internal Hub ke ${destDrawer.code}`,
         },
       });
+      return resItem;
+    });
 
-      // 2. Update items to IN_TRANSIT and clear drawer/slot
+    return sendSuccess(res, updated, `Serial ${item.id} dipindahkan ke ${destDrawer.code}`);
+  } catch (err) {
+    return sendError(res, 'Gagal melakukan mutasi internal Hub', 500);
+  }
+};
+
+/**
+ * Rekonsiliasi EOD Display vs Brankas (IMH-002 & IMH-003)
+ */
+const reconcileEodDisplay = async (req, res) => {
+  try {
+    const { scannedEpcs = [] } = req.body;
+    const locationId = req.user.locationId;
+
+    const displayItems = await prisma.item.findMany({
+      where: {
+        drawer: { slot: { cabinet: { locationId, zoneType: 'DISPLAY' } } },
+        currentStatus: { in: ['IN_HUB', 'IN_OUTLET'] },
+      },
+      select: { id: true, rfidTag: true, productCode: true, weight: true },
+    });
+
+    const scannedSet = new Set(scannedEpcs.map((e) => String(e).trim().toUpperCase()));
+    const missingItems = displayItems.filter((it) => !it.rfidTag || !scannedSet.has(it.rfidTag));
+
+    if (missingItems.length > 0) {
+      await prisma.auditTrail.create({
+        data: {
+          action: 'HUB_EOD_VARIANCE_ALERT',
+          actor: req.user.username,
+          locationCode: req.user.location?.code || 'HUB-20',
+          details: `Selisih EOD Display (IMH-003): ${missingItems.length} keping tidak terbaca (${missingItems.map((m) => m.id).join(', ')})`,
+          ipAddress: req.ip,
+        },
+      });
+      return sendError(
+        res,
+        `EOD Variance Terdeteksi (IMH-003): ${missingItems.length} keping di display tidak terbaca reader RFID. Wajib investigasi sebelum tutup hari.`,
+        400,
+        { missingItems }
+      );
+    }
+
+    return sendSuccess(
+      res,
+      { expectedCount: displayItems.length, scannedCount: displayItems.length, status: 'MATCH' },
+      'Rekonsiliasi EOD Display 100% cocok'
+    );
+  } catch (err) {
+    return sendError(res, 'Gagal rekonsiliasi EOD', 500);
+  }
+};
+
+/**
+ * WO-RTV: Retur Hub ke Vault (THV-001..THV-007)
+ * - Hanya COMPANY (atau VENDOR_DEFECT di 20-Q1x); melarang keras PAWN & CUSTODY
+ * - Otomatis melepas tag RFID (RELEASED) dan mengosongkan rfidTag pada Item
+ */
+const createReturnToVaultRtv = async (req, res) => {
+  try {
+    const { itemIds = [], productCode: rawProduct, sealNo, securityBagNo, woNumber, reason } = req.body;
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      return sendError(res, 'itemIds wajib diisi minimal 1 keping', 400);
+    }
+
+    const items = await prisma.item.findMany({
+      where: { id: { in: itemIds } },
+      include: { drawer: { include: { slot: true } } },
+    });
+    if (items.length !== itemIds.length) {
+      return sendError(res, 'Sebagian serial tidak ditemukan', 404);
+    }
+
+    const productCode = rawProduct ? String(rawProduct).toUpperCase() : items[0].productCode;
+    for (const it of items) {
+      if (it.productCode && it.productCode !== productCode) {
+        return sendError(res, `Pelanggaran segregasi: 1 WO-RTV = 1 Produk (${it.id} adalah Produk ${it.productCode})`, 400);
+      }
+      if (it.ownershipType === 'PAWN' || it.ownershipType === 'CUSTODY') {
+        return sendError(
+          res,
+          `Segregasi Kepemilikan (THV-002): Serial ${it.id} (${it.ownershipType}) dilarang dikirim kembali ke Vault`,
+          403
+        );
+      }
+    }
+
+    const releasedEpcs = [];
+    await prisma.$transaction(async (tx) => {
       for (const it of items) {
+        if (it.drawerId) {
+          const subKg = it.weight / 1000;
+          await tx.drawer.update({ where: { id: it.drawerId }, data: { currentWeightKg: { decrement: subKg } } });
+          if (it.drawer?.slot?.cabinetId) {
+            await tx.cabinet.update({ where: { id: it.drawer.slot.cabinetId }, data: { currentWeightKg: { decrement: subKg } } });
+          }
+        }
+
+        if (it.rfidTag) {
+          releasedEpcs.push(it.rfidTag);
+          await tx.rfidTagPool.updateMany({
+            where: { epc: it.rfidTag },
+            data: { status: 'RELEASED', assignedItemId: null, releasedAt: new Date() },
+          });
+        }
+
         await tx.item.update({
           where: { id: it.id },
           data: {
             currentStatus: 'IN_TRANSIT',
+            rfidTag: null, // Tag RFID dilepas saat kembali ke Vault (THV-004)
             drawerId: null,
-            slotPosition: null,
-            notes: `[MUTASI KE ${destLoc.code}] Dalam pengiriman ke ${destLoc.name} (Dokumen: ${poId}, Resi: ${cleanTracking})`,
+            slotPosition: 'TRANSIT-20-10',
           },
         });
 
-        // 3. Item History
         await tx.itemHistory.create({
           data: {
             itemId: it.id,
-            event: 'INTER_OUTLET_MUTATION_DISPATCHED',
-            actor: user.username,
-            locationCode: sourceLoc.code,
-            details: `Mutasi keluar dari ${sourceLoc.name} menuju ${destLoc.name}. Dokumen: ${poId}. No Resi: ${cleanTracking}. Kurir: ${kurirName || 'Internal'} (${vehicleNumber || '-'}). Dikeluarkan dari ${it.drawer?.name || 'Vault'}.`,
+            event: 'HUB_RTV_DISPATCHED',
+            actor: req.user.username,
+            locationCode: 'TRANSIT-20-10',
+            woNumber: woNumber || null,
+            details: `Retur ke Vault (WO-RTV, Bag: ${securityBagNo || '-'}, Seal: ${sealNo || '-'}). RFID dilepas (RELEASED). Alasan: ${reason || '-'}`,
           },
         });
       }
 
-      // 4. Audit Trail
       await tx.auditTrail.create({
         data: {
-          action: 'MUTASI_EKSTERNAL_DISPATCH',
-          actor: user.username,
-          locationCode: sourceLoc.code,
-          details: `Membuat mutasi outbound ${items.length} keping emas (${totalWeight}g) dari ${sourceLoc.name} ke ${destLoc.name} (Dokumen: ${poId}, Resi: ${cleanTracking})`,
+          action: 'HUB_RTV_DISPATCHED',
+          actor: req.user.username,
+          locationCode: 'TRANSIT-20-10',
+          details: `WO-RTV ${woNumber || ''} mengirim ${items.length} keping Produk ${productCode} ke Vault. ${releasedEpcs.length} tag RFID berstatus RELEASED.`,
           ipAddress: req.ip,
         },
       });
-
-      return po;
     });
 
     return sendSuccess(
       res,
-      result,
-      `Dokumen Mutasi Antar Cabang ${poId} berhasil dibuat dan di-dispatch ke ${destLoc.name}! ${items.length} keping emas sekarang berstatus IN_TRANSIT.`,
-      201
+      { returnedCount: items.length, releasedRfids: releasedEpcs, transitLocation: 'TRANSIT-20-10' },
+      `Retur ${items.length} keping ke Vault diproses (TRANSIT-20-10) dan ${releasedEpcs.length} tag RFID dilepas (RELEASED)`
     );
   } catch (err) {
-    next(err);
-  }
-};
-
-/**
- * 3. INTERNAL MUTATION (Pemindahan Fisik Emas Antar Laci / Baki / Lemari di Cabang yang Sama)
- */
-const createInternalMutation = async (req, res, next) => {
-  try {
-    const user = req.user;
-    const {
-      itemId,
-      targetDrawerId,
-      targetSlotPosition,
-      reason,
-    } = req.body;
-
-    if (!itemId) return sendError(res, 'Pilih keping emas yang ingin dipindahkan', 400);
-    if (!targetDrawerId) return sendError(res, 'Pilih laci / baki tujuan pemindahan', 400);
-
-    const item = await prisma.item.findUnique({
-      where: { id: itemId },
-      include: {
-        drawer: {
-          include: {
-            slot: { include: { cabinet: { include: { location: true } } } },
-          },
-        },
-      },
-    });
-
-    if (!item) return sendError(res, `Keping emas ${itemId} tidak ditemukan`, 404);
-    if (item.currentStatus !== 'IN_OUTLET') {
-      return sendError(
-        res,
-        `Keping emas ${itemId} berstatus ${item.currentStatus}. Hanya emas di brankas cabang (IN_OUTLET) yang dapat dipindahkan`,
-        400
-      );
-    }
-
-    const targetDrawer = await prisma.drawer.findUnique({
-      where: { id: targetDrawerId },
-      include: {
-        slot: { include: { cabinet: { include: { location: true } } } },
-        items: { where: { currentStatus: 'IN_OUTLET' } },
-      },
-    });
-
-    if (!targetDrawer) return sendError(res, 'Laci tujuan tidak ditemukan', 404);
-
-    // Verify same location
-    const itemLocId = item.drawer?.slot?.cabinet?.locationId;
-    const targetLocId = targetDrawer.slot?.cabinet?.locationId;
-
-    if (itemLocId && targetLocId && itemLocId !== targetLocId) {
-      return sendError(
-        res,
-        'Mutasi internal hanya untuk laci dalam cabang yang sama. Untuk beda cabang, gunakan menu Mutasi Eksternal',
-        400
-      );
-    }
-
-    // Check capacity of target drawer (if moving to another drawer)
-    if (targetDrawer.id !== item.drawerId && targetDrawer.items.length >= targetDrawer.capacity) {
-      return sendError(
-        res,
-        `Laci tujuan ${targetDrawer.name} sudah penuh (${targetDrawer.items.length}/${targetDrawer.capacity} keping)! Pilih laci lain.`,
-        400
-      );
-    }
-
-    const fromDrawerName = item.drawer?.name || 'Laci Asal';
-    const fromCabinetCode = item.drawer?.slot?.cabinet?.code || '-';
-    const fromSlotPos = item.slotPosition || 'R1-01';
-
-    const cleanSlot = targetSlotPosition && targetSlotPosition.trim()
-      ? targetSlotPosition.trim().toUpperCase()
-      : `R1-${String(targetDrawer.items.length + 1).padStart(2, '0')}`;
-
-    // Update item
-    const result = await prisma.$transaction(async (tx) => {
-      const updated = await tx.item.update({
-        where: { id: itemId },
-        data: {
-          drawerId: targetDrawer.id,
-          slotPosition: cleanSlot,
-          notes: `[RELOKASI LACI] Pindah dari ${fromCabinetCode} (${fromDrawerName} ${fromSlotPos}) ke ${targetDrawer.slot?.cabinet?.code} (${targetDrawer.name} ${cleanSlot}). ${reason || ''}`.trim(),
-        },
-      });
-
-      // Item History
-      await tx.itemHistory.create({
-        data: {
-          itemId,
-          event: 'INTERNAL_VAULT_MUTATION',
-          actor: user.username,
-          locationCode: targetDrawer.slot?.cabinet?.location?.code || 'OUTLET',
-          details: `Pemindahan fisik keping ${itemId} (${item.brand} ${item.weight}g) dari ${fromCabinetCode} > ${fromDrawerName} (${fromSlotPos}) ke ${targetDrawer.slot?.cabinet?.code} > ${targetDrawer.name} (${cleanSlot}). Alasan: ${reason || 'Penataan inventori berkala'}. Antena RFID aktif: ${targetDrawer.rfidAntenna || 'Default'}.`,
-        },
-      });
-
-      // Audit Trail
-      await tx.auditTrail.create({
-        data: {
-          action: 'MUTASI_INTERNAL_LACI',
-          actor: user.username,
-          locationCode: targetDrawer.slot?.cabinet?.location?.code || 'OUTLET',
-          details: `Relokasi keping ${itemId} dari ${fromDrawerName} (${fromSlotPos}) ke ${targetDrawer.name} (${cleanSlot})`,
-          ipAddress: req.ip,
-        },
-      });
-
-      return updated;
-    });
-
-    return sendSuccess(
-      res,
-      result,
-      `Keping emas ${itemId} berhasil dipindahkan ke ${targetDrawer.name} pada slot ${cleanSlot}!`,
-      200
-    );
-  } catch (err) {
-    next(err);
-  }
-};
-
-/**
- * Get comprehensive list of Outbound Transactions & Mutations for Outlet
- */
-const getOutboundOrders = async (req, res, next) => {
-  try {
-    const user = req.user;
-    const { outletLocationId, type = 'ALL', search } = req.query;
-
-    let targetLocId = user.locationId;
-    if (user.role === 'SUPER_ADMIN') {
-      if (outletLocationId) {
-        targetLocId = outletLocationId;
-      } else {
-        const firstOutlet = await prisma.location.findFirst({
-          where: { type: 'OUTLET_HUB' },
-        });
-        if (firstOutlet) targetLocId = firstOutlet.id;
-      }
-    }
-
-    const location = await prisma.location.findUnique({
-      where: { id: targetLocId },
-    });
-    if (!location) return sendError(res, 'Lokasi outlet tidak ditemukan', 404);
-
-    // 1. Fetch Customer Sales (PII nasabah kini dari tabel customer_sales)
-    const customerSales = await prisma.customerSale.findMany({
-      where: { outletLocationId: targetLocId },
-      include: { item: true },
-      orderBy: { soldAt: 'desc' },
-    });
-
-    const formattedSales = customerSales.map((sale) => ({
-      id: `SALE-${sale.itemId}`,
-      type: 'CUSTOMER_SALE',
-      typeName: 'Penjualan ke Nasabah',
-      item: {
-        id: sale.item?.id,
-        brand: sale.item?.brand,
-        weight: sale.item?.weight,
-        purity: sale.item?.purity,
-        rfidTag: sale.item?.rfidTag,
-      },
-      customerName: sale.customerName,
-      customerNik: sale.customerNik,
-      customerPhone: sale.customerPhone || '-',
-      invoiceNumber: sale.invoiceNumber,
-      salePrice: sale.salePrice,
-      timestamp: sale.soldAt,
-      actor: sale.soldBy,
-      notes: sale.notes || '-',
-      status: 'COMPLETED',
-    }));
-
-    // 2. Fetch External Mutations (PurchaseOrders where sourceLocId = targetLocId)
-    const externalMutationPOs = await prisma.purchaseOrder.findMany({
-      where: {
-        sourceLocId: targetLocId,
-        id: { startsWith: 'MUT-' },
-      },
-      include: {
-        destLocation: true,
-        sourceLocation: true,
-        items: {
-          include: { item: true },
-        },
-        requestLines: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const formattedExternal = externalMutationPOs.map((po) => ({
-      id: po.id,
-      type: 'MUTATION_EXTERNAL',
-      typeName: 'Mutasi Antar Cabang (Eksternal)',
-      destLocationName: po.destLocation?.name,
-      destLocationCode: po.destLocation?.code,
-      status: po.status,
-      trackingNumber: po.trackingNumber,
-      kurirName: po.kurirName,
-      vehicleNumber: po.vehicleNumber,
-      requestedBy: po.requestedBy,
-      dispatchedBy: po.dispatchedBy,
-      receivedBy: po.receivedBy,
-      notes: po.notes,
-      timestamp: po.createdAt,
-      items: po.items.map((pi) => ({
-        id: pi.item?.id,
-        brand: pi.item?.brand,
-        weight: pi.item?.weight,
-        purity: pi.item?.purity,
-        rfidTag: pi.item?.rfidTag,
-        currentStatus: pi.item?.currentStatus,
-      })),
-      totalItems: po.items.length,
-      totalWeight: po.items.reduce((acc, pi) => acc + (pi.item?.weight || 0), 0),
-    }));
-
-    // 3. Fetch Internal Mutations (Item Histories with event INTERNAL_VAULT_MUTATION)
-    const internalHistories = await prisma.itemHistory.findMany({
-      where: {
-        event: 'INTERNAL_VAULT_MUTATION',
-        locationCode: location.code,
-      },
-      include: {
-        item: {
-          include: {
-            drawer: {
-              include: {
-                slot: { include: { cabinet: true } },
-              },
-            },
-          },
-        },
-      },
-      orderBy: { timestamp: 'desc' },
-      take: 50,
-    });
-
-    const formattedInternal = internalHistories.map((h) => ({
-      id: `INT-${h.id.slice(0, 8)}`,
-      type: 'MUTATION_INTERNAL',
-      typeName: 'Mutasi Antar Laci (Internal)',
-      item: {
-        id: h.item?.id,
-        brand: h.item?.brand,
-        weight: h.item?.weight,
-        purity: h.item?.purity,
-        currentSlot: h.item?.slotPosition,
-        currentDrawer: h.item?.drawer?.name,
-        currentCabinet: h.item?.drawer?.slot?.cabinet?.code,
-      },
-      details: h.details,
-      actor: h.actor,
-      timestamp: h.timestamp,
-      status: 'COMPLETED',
-    }));
-
-    // Combine all
-    let allTransactions = [
-      ...formattedSales,
-      ...formattedExternal,
-      ...formattedInternal,
-    ].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-
-    if (type !== 'ALL') {
-      allTransactions = allTransactions.filter((t) => t.type === type);
-    }
-
-    if (search && search.trim()) {
-      const q = search.trim().toLowerCase();
-      allTransactions = allTransactions.filter(
-        (t) =>
-          t.id.toLowerCase().includes(q) ||
-          (t.customerName && t.customerName.toLowerCase().includes(q)) ||
-          (t.trackingNumber && t.trackingNumber.toLowerCase().includes(q)) ||
-          (t.item?.id && t.item.id.toLowerCase().includes(q)) ||
-          (t.items && t.items.some((it) => it.id?.toLowerCase().includes(q)))
-      );
-    }
-
-    return sendSuccess(
-      res,
-      {
-        location: {
-          id: location.id,
-          code: location.code,
-          name: location.name,
-        },
-        stats: {
-          totalTransactions: allTransactions.length,
-          customerSalesCount: formattedSales.length,
-          customerSalesWeight: formattedSales.reduce((acc, s) => acc + (s.item?.weight || 0), 0),
-          externalMutationsCount: formattedExternal.length,
-          externalMutationsWeight: formattedExternal.reduce((acc, e) => acc + (e.totalWeight || 0), 0),
-          internalMutationsCount: formattedInternal.length,
-        },
-        transactions: allTransactions,
-      },
-      `Daftar Outbound & Mutasi Cabang ${location.name} berhasil dimuat`
-    );
-  } catch (err) {
-    next(err);
+    console.error(err);
+    return sendError(res, 'Gagal memproses retur ke Vault (WO-RTV)', 500);
   }
 };
 
 module.exports = {
-  getAvailableOutletItems,
-  getDestinationOutlets,
-  createCustomerSale,
-  createExternalMutationPO,
-  createInternalMutation,
   getOutboundOrders,
+  getAvailableOutletItems,
+  createCustomerInboundRch,
+  createCustomerSale,
+  handoverToCustomerIsh,
+  createInternalMutation,
+  reconcileEodDisplay,
+  createReturnToVaultRtv,
 };

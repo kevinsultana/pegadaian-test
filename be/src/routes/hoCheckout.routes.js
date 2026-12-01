@@ -17,14 +17,14 @@ router.get('/pos', getPendingPOs);
 // Picking / checkout item by scanning QR code (Logistics, Staff, Supervisor)
 router.post(
   '/checkout-item',
-  requireRoles(['HO_LOGISTICS', 'HO_STAFF', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['PETUGAS_VAULT', 'SUPERVISOR_VAULT', 'KEPALA_VAULT', 'LOGISTIK_CIT', 'SUPER_ADMIN']),
   checkoutItemForPO
 );
 
 // Dispatch PO & generate Surat Jalan
 router.post(
   '/pos/:poId/dispatch',
-  requireRoles(['HO_LOGISTICS', 'HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'LOGISTIK_CIT', 'SUPER_ADMIN']),
   dispatchPO
 );
 

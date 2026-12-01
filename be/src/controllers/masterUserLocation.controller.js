@@ -93,14 +93,15 @@ const createUser = async (req, res, next) => {
       return sendError(res, 'Lokasi yang dipilih tidak ditemukan', 404);
     }
 
-    // Role vs Location Type validation
+    // Role vs Location Type validation (V2.1)
     const isOutletLoc = location.type === 'OUTLET_HUB';
-    const isOutletRole = String(role).toUpperCase().startsWith('OUTLET_') || String(role).toUpperCase().includes('CABANG');
+    const HUB_ROLE_SET = ['PETUGAS_HUB', 'SUPERVISOR_HUB', 'KEPALA_HUB', 'PENAKSIR_HUB', 'KASIR_HUB'];
+    const isOutletRole = HUB_ROLE_SET.includes(String(role).toUpperCase());
 
     if (isOutletLoc && !isOutletRole) {
       return sendError(
         res,
-        `Lokasi "${location.name}" merupakan unit Outlet Cabang. Hanya peran khusus Outlet yang diizinkan (OUTLET_SUPERVISOR, OUTLET_STAFF, OUTLET_PETUGAS).`,
+        `Lokasi "${location.name}" merupakan unit Hub Cabang. Hanya peran khusus Hub yang diizinkan (${HUB_ROLE_SET.join(', ')}).`,
         400
       );
     }
@@ -108,7 +109,7 @@ const createUser = async (req, res, next) => {
     if (!isOutletLoc && isOutletRole) {
       return sendError(
         res,
-        `Lokasi "${location.name}" merupakan unit Head Office (HO). Peran Outlet tidak dapat ditugaskan pada unit HO.`,
+        `Lokasi "${location.name}" merupakan unit Vault Pusat (10). Peran Hub tidak dapat ditugaskan pada unit Vault.`,
         400
       );
     }
@@ -183,12 +184,13 @@ const updateUser = async (req, res, next) => {
       const loc = await prisma.location.findUnique({ where: { id: targetLocId } });
       if (loc) {
         const isOutletLoc = loc.type === 'OUTLET_HUB';
-        const isOutletRole = String(targetRole).toUpperCase().startsWith('OUTLET_') || String(targetRole).toUpperCase().includes('CABANG');
+        const HUB_ROLE_SET = ['PETUGAS_HUB', 'SUPERVISOR_HUB', 'KEPALA_HUB', 'PENAKSIR_HUB', 'KASIR_HUB'];
+        const isOutletRole = HUB_ROLE_SET.includes(String(targetRole).toUpperCase());
 
         if (isOutletLoc && !isOutletRole) {
           return sendError(
             res,
-            `Lokasi "${loc.name}" merupakan unit Outlet Cabang. Hanya peran khusus Outlet yang diizinkan (OUTLET_SUPERVISOR, OUTLET_STAFF, OUTLET_PETUGAS).`,
+            `Lokasi "${loc.name}" merupakan unit Hub Cabang. Hanya peran khusus Hub yang diizinkan (${HUB_ROLE_SET.join(', ')}).`,
             400
           );
         }
@@ -196,7 +198,7 @@ const updateUser = async (req, res, next) => {
         if (!isOutletLoc && isOutletRole) {
           return sendError(
             res,
-            `Lokasi "${loc.name}" merupakan unit Head Office (HO). Peran Outlet tidak dapat ditugaskan pada unit HO.`,
+            `Lokasi "${loc.name}" merupakan unit Vault Pusat (10). Peran Hub tidak dapat ditugaskan pada unit Vault.`,
             400
           );
         }

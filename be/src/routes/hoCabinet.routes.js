@@ -25,9 +25,9 @@ router.use(authenticate, requireHeadOffice);
  *     summary: Buat lemari besi baru dengan 8 slot modular
  */
 router.get('/cabinets', getAllCabinets);
-router.post('/cabinets', requireRoles(['HO_SUPERVISOR', 'SUPER_ADMIN']), createCabinet);
-router.put('/cabinets/:id', requireRoles(['HO_SUPERVISOR', 'SUPER_ADMIN']), updateCabinet);
-router.delete('/cabinets/:id', requireRoles(['HO_SUPERVISOR', 'SUPER_ADMIN']), deleteCabinet);
+router.post('/cabinets', requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']), createCabinet);
+router.put('/cabinets/:id', requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']), updateCabinet);
+router.delete('/cabinets/:id', requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']), deleteCabinet);
 
 /**
  * @openapi
@@ -94,7 +94,7 @@ router.get('/drawers/:drawerCode', getDrawerDetails);
  */
 router.patch(
   '/cabinets/:cabinetCode/slots/:slotNumber/modular-type',
-  requireRoles(['HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']),
   switchSlotModularType
 );
 
@@ -122,7 +122,7 @@ router.patch(
  */
 router.patch(
   '/drawers/:drawerCode/capacity',
-  requireRoles(['HO_SUPERVISOR', 'SUPER_ADMIN']),
+  requireRoles(['SUPERVISOR_VAULT', 'KEPALA_VAULT', 'SUPER_ADMIN']),
   updateDrawerCapacity
 );
 
