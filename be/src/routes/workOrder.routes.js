@@ -50,6 +50,7 @@ router.post(
 // =====================================================================
 // CRUD & STATE MACHINE WORK ORDER (8 JENIS WO)
 // =====================================================================
+router.get('/executors', workOrderController.listExecutors);
 router.get('/', workOrderController.listWorkOrders);
 router.get('/:id', workOrderController.getWorkOrderById);
 

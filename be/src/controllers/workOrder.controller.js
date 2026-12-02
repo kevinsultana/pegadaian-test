@@ -299,6 +299,37 @@ async function validateAndBuildWorkOrderLines({ lines = [], warehouseCode = '10'
 // 1. LIST & DETAIL WORK ORDER
 // =====================================================================
 
+const listExecutors = async (req, res) => {
+  try {
+    const warehouseCode = req.query.warehouseCode ? String(req.query.warehouseCode).trim() : null;
+    const where = { isActive: true };
+    if (warehouseCode) {
+      where.OR = [
+        { location: { warehouseCode } },
+        { role: 'SUPER_ADMIN' },
+      ];
+    }
+
+    const users = await prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        userCode: true,
+        username: true,
+        fullName: true,
+        role: true,
+        location: { select: { id: true, code: true, warehouseCode: true, name: true, type: true } },
+      },
+      orderBy: [{ role: 'asc' }, { fullName: 'asc' }],
+    });
+
+    return sendSuccess(res, users, 'Daftar pelaksana berhasil diambil');
+  } catch (err) {
+    console.error('listExecutors error:', err);
+    return sendError(res, 'Gagal mengambil daftar pelaksana', 500);
+  }
+};
+
 const listWorkOrders = async (req, res) => {
   try {
     const { woType, status, warehouseCode, productCode, isEmergency, search } = req.query;
@@ -917,21 +948,27 @@ const executeWorkOrder = async (req, res) => {
 
     // Validasi Dual Control: 2 pelaksana berbeda (WO-007) — SUPER_ADMIN boleh eksekusi dengan 1 akun
     const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
-    const exec1 = executor1Id || req.user.id;
-    const exec2 = executor2Id || (isSuperAdmin ? exec1 : null);
-    if (!exec2) {
+    const exec1Key = String(executor1Id || req.user.id).trim();
+    const exec2Key = executor2Id ? String(executor2Id).trim() : (isSuperAdmin ? exec1Key : '');
+    if (!exec2Key) {
       return sendError(res, 'Dual Control: Pelaksana 2 (executor2Id) wajib diisi untuk eksekusi WO', 400);
     }
-    if (exec1 === exec2 && !isSuperAdmin) {
-      return sendError(res, 'Pelanggaran Dual Control: Pelaksana 1 dan Pelaksana 2 harus dua petugas yang berbeda', 400);
-    }
 
-    const [user1, user2] = await Promise.all([
-      prisma.user.findUnique({ where: { id: exec1 } }),
-      prisma.user.findUnique({ where: { id: exec2 } }),
-    ]);
+    const user1 = await prisma.user.findFirst({
+      where: { OR: [{ id: exec1Key }, { userCode: exec1Key }, { username: exec1Key }] },
+    });
+    const user2 =
+      exec2Key === exec1Key
+        ? user1
+        : await prisma.user.findFirst({
+            where: { OR: [{ id: exec2Key }, { userCode: exec2Key }, { username: exec2Key }] },
+          });
+
     if (!user1 || !user2) {
       return sendError(res, 'Data pelaksana 1 atau pelaksana 2 tidak ditemukan', 404);
+    }
+    if (user1.id === user2.id && !isSuperAdmin) {
+      return sendError(res, 'Pelanggaran Dual Control: Pelaksana 1 dan Pelaksana 2 harus dua petugas yang berbeda', 400);
     }
 
     // Validasi serial yang di-scan harus ada di daftar WO (WO-006 / IMV-004)
@@ -1406,6 +1443,7 @@ const backEntryEmergencyWo = async (req, res) => {
 };
 
 module.exports = {
+  listExecutors,
   listWorkOrders,
   getWorkOrderById,
   createWorkOrder,
