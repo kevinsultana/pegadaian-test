@@ -2,7 +2,7 @@ import axios from 'axios';
 import { showToast } from './alerts';
 
 // Ambil base URL endpoint dari environment variable
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
 /**
  * Axios instance terkonfigurasi untuk Pegadaian Smart Vault
