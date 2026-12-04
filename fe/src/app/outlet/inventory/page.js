@@ -1,74 +1,186 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { Package } from 'lucide-react';
+import {
+  PageHeader,
+  StatCard,
+  FilterBar,
+  DataTable,
+  StatusBadge,
+  GoldEntityBadge,
+  EmptyState,
+} from '@/components/ui';
+import { Package, RefreshCw, ShieldCheck, Radio } from 'lucide-react';
 
 export default function HubInventoryPage() {
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [ownershipFilter, setOwnershipFilter] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    apiClient
-      .get('/outlet/outbound/available-items')
-      .then((res) => setItems(res.data || []))
-      .catch(() => showToast.error('Gagal memuat inventori Hub'));
+  const reloadInventory = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiClient.get('/outlet/outbound/available-items');
+      setItems(res.data || []);
+    } catch {
+      showToast.error('Gagal memuat inventori Hub');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const filtered = items.filter((it) => !ownershipFilter || it.ownershipType === ownershipFilter);
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get('/outlet/outbound/available-items')
+      .then((res) => {
+        if (active) setItems(res.data || []);
+      })
+      .catch(() => {
+        if (active) showToast.error('Gagal memuat inventori Hub');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return items.filter((it) => {
+      if (ownershipFilter && it.ownershipType !== ownershipFilter) return false;
+      if (!q) return true;
+      return (
+        String(it.id || '').toLowerCase().includes(q) ||
+        String(it.rfidTag || '').toLowerCase().includes(q) ||
+        String(it.skuCode || '').toLowerCase().includes(q) ||
+        String(it.brand || '').toLowerCase().includes(q) ||
+        String(it.drawer?.code || it.slotPosition || '').toLowerCase().includes(q)
+      );
+    });
+  }, [items, ownershipFilter, searchTerm]);
+
+  const stats = useMemo(() => {
+    return {
+      total: items.length,
+      company: items.filter((it) => it.ownershipType === 'COMPANY').length,
+      pawn: items.filter((it) => it.ownershipType === 'PAWN').length,
+      custody: items.filter((it) => it.ownershipType === 'CUSTODY').length,
+    };
+  }, [items]);
+
+  const columns = [
+    {
+      key: 'id',
+      header: 'Serial Number',
+      render: (it) => <span className="font-mono font-semibold text-slate-900">{it.id}</span>,
+    },
+    {
+      key: 'rfidTag',
+      header: 'EPC RFID',
+      render: (it) => (
+        <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700">
+          <Radio className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          {it.rfidTag || '-'}
+        </span>
+      ),
+    },
+    {
+      key: 'product',
+      header: 'Entitas Emas / SKU',
+      render: (it) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <GoldEntityBadge>Produk {it.productCode || '-'}</GoldEntityBadge>
+          <span className="text-xs font-medium text-slate-700">{it.skuCode || it.brand || '-'}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'ownershipType',
+      header: 'Kepemilikan',
+      render: (it) => <StatusBadge status={it.ownershipType} />,
+    },
+    {
+      key: 'location',
+      header: 'Lokasi / Bin',
+      render: (it) => (
+        <span className="font-mono text-xs text-slate-700">{it.drawer?.code || it.slotPosition || '-'}</span>
+      ),
+    },
+    {
+      key: 'currentStatus',
+      header: 'Status',
+      render: (it) => <StatusBadge status={it.currentStatus} />,
+    },
+  ];
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Package className="w-6 h-6 text-emerald-700" />
-            Inventori Emas Hub per Kepemilikan (RFID & QR)
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pemisahan stok Milik Perusahaan (COMPANY), Agunan Gadai (PAWN), dan Titipan Nasabah (CUSTODY)
-          </p>
+      <div className="space-y-5">
+        <PageHeader
+          title="Inventori Emas Hub per Kepemilikan"
+          subtitle="Pemisahan stok Milik Perusahaan (COMPANY), Agunan Gadai (PAWN), Titipan Nasabah (CUSTODY), dan Karantina."
+          breadcrumbs={[{ label: 'Hub Operasional' }, { label: 'Inventori Hub' }]}
+          actions={
+            <button
+              type="button"
+              onClick={reloadInventory}
+              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Muat Ulang
+            </button>
+          }
+        />
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <StatCard label="Total Unit Tersedia" value={stats.total} icon={Package} tone="default" />
+          <StatCard label="COMPANY (Perusahaan)" value={stats.company} icon={ShieldCheck} tone="green" />
+          <StatCard label="PAWN (Agunan Gadai)" value={stats.pawn} tone="gold" />
+          <StatCard label="CUSTODY (Titipan)" value={stats.custody} tone="default" />
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b flex gap-3">
-            <select value={ownershipFilter} onChange={(e) => setOwnershipFilter(e.target.value)} className="px-3 py-1.5 rounded-lg border text-xs">
-              <option value="">Semua Kepemilikan</option>
-              <option value="COMPANY">COMPANY (Milik Perusahaan)</option>
-              <option value="PAWN">PAWN (Agunan Gadai)</option>
-              <option value="CUSTODY">CUSTODY (Titipan Nasabah)</option>
-              <option value="VENDOR_DEFECT">VENDOR_DEFECT (Karantina)</option>
-            </select>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                <tr>
-                  <th className="px-4 py-3">Serial</th>
-                  <th className="px-4 py-3">EPC RFID</th>
-                  <th className="px-4 py-3">Produk / SKU</th>
-                  <th className="px-4 py-3">Kepemilikan</th>
-                  <th className="px-4 py-3">Lokasi</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((it) => (
-                  <tr key={it.id}>
-                    <td className="px-4 py-3 font-mono font-bold">{it.id}</td>
-                    <td className="px-4 py-3 font-mono text-[11px]">{it.rfidTag || '-'}</td>
-                    <td className="px-4 py-3">Produk {it.productCode} • {it.skuCode || it.brand}</td>
-                    <td className="px-4 py-3 font-semibold">{it.ownershipType}</td>
-                    <td className="px-4 py-3 font-mono">{it.drawer?.code || it.slotPosition || '-'}</td>
-                    <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold">{it.currentStatus}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <FilterBar
+          searchValue={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Cari serial, EPC RFID, SKU, brand, atau kode bin..."
+        >
+          <select
+            value={ownershipFilter}
+            onChange={(e) => setOwnershipFilter(e.target.value)}
+            className="h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+          >
+            <option value="">Semua Kepemilikan</option>
+            <option value="COMPANY">COMPANY (Milik Perusahaan)</option>
+            <option value="PAWN">PAWN (Agunan Gadai)</option>
+            <option value="CUSTODY">CUSTODY (Titipan Nasabah)</option>
+            <option value="VENDOR_DEFECT">VENDOR_DEFECT (Karantina)</option>
+          </select>
+        </FilterBar>
+
+        <DataTable
+          columns={columns}
+          rows={filtered}
+          rowKey="id"
+          loading={loading}
+          emptyState={
+            <EmptyState
+              icon={Package}
+              title="Belum ada stok tersedia"
+              description={
+                ownershipFilter || searchTerm
+                  ? 'Tidak ada unit emas yang cocok dengan filter pencarian saat ini.'
+                  : 'Inventori Hub untuk status tersedia belum tercatat.'
+              }
+            />
+          }
+        />
       </div>
     </DashboardLayout>
   );

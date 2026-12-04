@@ -2,86 +2,144 @@
 
 import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { PageHeader, FilterBar, DataTable, StatusBadge, GoldEntityBadge, EmptyState } from '@/components/ui';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { QrCode } from 'lucide-react';
 
 export default function VaultInventoryPage() {
   const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [productFilter, setProductFilter] = useState('');
 
   useEffect(() => {
+    let active = true;
     apiClient
       .get('/ho/inventory')
-      .then((res) => setItems(res.data?.items || res.data || []))
-      .catch(() => showToast.error('Gagal memuat inventori Vault'));
+      .then((res) => {
+        if (active) setItems(res.data?.items || res.data || []);
+      })
+      .catch(() => {
+        if (active) showToast.error('Gagal memuat inventori Vault');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filtered = items.filter((it) => {
     if (productFilter && it.productCode !== productFilter) return false;
-    if (search && !it.id.toLowerCase().includes(search.toLowerCase()) && !(it.skuCode || '').toLowerCase().includes(search.toLowerCase())) return false;
+    const q = search.toLowerCase().trim();
+    if (
+      q &&
+      !String(it.id || '').toLowerCase().includes(q) &&
+      !String(it.skuCode || '').toLowerCase().includes(q)
+    ) {
+      return false;
+    }
     return true;
   });
 
+  const columns = [
+    {
+      key: 'id',
+      label: 'Serial',
+      className: 'font-mono font-semibold text-slate-900 whitespace-nowrap',
+    },
+    {
+      key: 'skuCode',
+      label: 'Produk / SKU',
+      className: 'whitespace-nowrap',
+      render: (it) => (
+        <div className="inline-flex items-center gap-1.5">
+          <GoldEntityBadge>Produk {it.productCode || '-'}</GoldEntityBadge>
+          <span className="font-mono text-xs text-slate-700">{it.skuCode || it.brand}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'weight',
+      label: 'Berat / Kadar',
+      className: 'tabular-nums whitespace-nowrap',
+      render: (it) => (
+        <span className="font-medium text-slate-800">
+          {it.actualWeight || it.weight} g &bull; {it.actualPurity || it.purity}
+        </span>
+      ),
+    },
+    {
+      key: 'ownershipType',
+      label: 'Kepemilikan',
+      className: 'whitespace-nowrap',
+      render: (it) => <StatusBadge status={it.ownershipType || 'COMPANY'} />,
+    },
+    {
+      key: 'qcStatus',
+      label: 'QC',
+      className: 'whitespace-nowrap',
+      render: (it) => <StatusBadge status={it.qcStatus || 'PASSED'} />,
+    },
+    {
+      key: 'location',
+      label: 'Lokasi Unotek',
+      className: 'font-mono text-xs text-slate-700 whitespace-nowrap',
+      render: (it) => it.drawer?.code || it.slotPosition || '-',
+    },
+    {
+      key: 'currentStatus',
+      label: 'Status',
+      className: 'whitespace-nowrap',
+      render: (it) => <StatusBadge status={it.currentStatus} />,
+    },
+  ];
+
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <QrCode className="w-6 h-6 text-emerald-700" />
-            Inventori & Identitas QR Vault (Gudang 10)
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pelacakan per serial, Produk A/B/C, SKU, Kepemilikan, & Status QC (Mutasi wajib melalui Work Order Center)
-          </p>
-        </div>
+      <div className="space-y-4">
+        <PageHeader
+          title="Inventori &amp; Identitas QR Vault (Gudang 10)"
+          subtitle="Pelacakan per serial, Produk A/B/C, SKU, Kepemilikan, & Status QC (Mutasi wajib melalui Work Order Center)."
+          meta={
+            <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono tabular-nums">
+              {filtered.length} keping
+            </span>
+          }
+        />
 
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-          <div className="p-4 border-b flex flex-wrap gap-3">
-            <input
-              placeholder="Cari Serial / SKU..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-            />
-            <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari Serial Number atau Kode SKU..."
+          rightActions={
+            <select
+              value={productFilter}
+              onChange={(e) => setProductFilter(e.target.value)}
+              className="h-10 sm:h-9 px-3 rounded-md border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:border-[#006838]"
+            >
               <option value="">Semua Produk</option>
               <option value="A">Produk A</option>
               <option value="B">Produk B</option>
               <option value="C">Produk C</option>
             </select>
-          </div>
+          }
+        />
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                <tr>
-                  <th className="px-4 py-3">Serial</th>
-                  <th className="px-4 py-3">Produk / SKU</th>
-                  <th className="px-4 py-3">Berat / Kadar</th>
-                  <th className="px-4 py-3">Kepemilikan</th>
-                  <th className="px-4 py-3">QC</th>
-                  <th className="px-4 py-3">Lokasi Unotek</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((it) => (
-                  <tr key={it.id} className="hover:bg-slate-50/60">
-                    <td className="px-4 py-3 font-mono font-bold">{it.id}</td>
-                    <td className="px-4 py-3">Produk {it.productCode || '-'} • {it.skuCode || it.brand}</td>
-                    <td className="px-4 py-3">{it.actualWeight || it.weight}g • {it.actualPurity || it.purity}</td>
-                    <td className="px-4 py-3">{it.ownershipType || 'COMPANY'}</td>
-                    <td className="px-4 py-3">{it.qcStatus || 'PASSED'}</td>
-                    <td className="px-4 py-3 font-mono">{it.drawer?.code || it.slotPosition || '-'}</td>
-                    <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold">{it.currentStatus}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <DataTable
+          columns={columns}
+          rows={filtered}
+          loading={loading}
+          emptyState={
+            <EmptyState
+              title="Belum ada inventori"
+              description="Tidak ada keping emas yang sesuai dengan filter saat ini."
+              icon={QrCode}
+            />
+          }
+        />
       </div>
     </DashboardLayout>
   );

@@ -1,11 +1,23 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
-import { showToast } from '@/lib/alerts';
+import { showToast, confirmAction } from '@/lib/alerts';
 import { WO_TYPES, getWoTypeLabel } from '@/lib/woLabels';
+import WorkOrderLinesEditor from '@/components/wo/WorkOrderLinesEditor';
+import WorkOrderPrintModal from '@/components/wo/WorkOrderPrintModal';
+import {
+  PageHeader,
+  StatCard,
+  FilterBar,
+  DataTable,
+  StatusBadge,
+  GoldEntityBadge,
+  Modal,
+  EmptyState,
+} from '@/components/ui';
 import {
   ClipboardList,
   Plus,
@@ -16,11 +28,21 @@ import {
   XCircle,
   RotateCcw,
   Users,
-  Trash2,
 } from 'lucide-react';
 
-const PRODUCTS = ['A', 'B', 'C'];
 const OWNERSHIPS = ['COMPANY', 'PAWN', 'CUSTODY', 'VENDOR_DEFECT'];
+const WO_STATUSES = [
+  'DRAFT',
+  'SUBMITTED',
+  'VERIFIED',
+  'APPROVED',
+  'IN_EXECUTION',
+  'COMPLETED',
+  'REJECTED',
+  'CANCELLED',
+  'EXPIRED',
+  'SUSPENDED',
+];
 
 export default function WorkOrderCenterPage() {
   const { user, isReadOnly, warehouseCode: userWhCode } = useAuth();
@@ -33,6 +55,7 @@ export default function WorkOrderCenterPage() {
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
 
   // Create WO Modal
   const [showCreate, setShowCreate] = useState(false);
@@ -87,25 +110,29 @@ export default function WorkOrderCenterPage() {
     lines: [{ productCode: 'A', skuCode: '', nominalWeight: 100, qty: 1, destDrawerCode: '' }],
   });
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const urlTab = new URLSearchParams(window.location.search).get('tab');
-      if (urlTab && urlTab.toUpperCase() === 'EMERGENCY') {
-        setTab('EMERGENCY');
+  const effectiveWh = userWhCode || '10';
+  const effectiveUserId = user?.id || '';
+
+  const fetchLineRec = useCallback(
+    async (productCode, weight) => {
+      if (!productCode) return '';
+      const key = `${productCode}-${Number(weight || 100)}`;
+      if (recCache[key]) return recCache[key];
+      try {
+        const res = await apiClient.get(
+          `/ho/inbound/recommendations?productCode=${encodeURIComponent(productCode)}&weight=${Number(weight || 100)}`
+        );
+        const code = res.data?.bestMatch?.drawerCode || '';
+        setRecCache((prev) => ({ ...prev, [key]: code }));
+        return code;
+      } catch {
+        return '';
       }
-    }
-  }, []);
+    },
+    [recCache]
+  );
 
-  useEffect(() => {
-    if (userWhCode) {
-      setForm((prev) => ({ ...prev, warehouseCode: userWhCode }));
-      setWodForm((prev) => ({ ...prev, warehouseCode: userWhCode }));
-      setWodRegForm((prev) => ({ ...prev, warehouseCode: userWhCode }));
-    }
-    if (user?.id) setExec1Id(user.id);
-  }, [userWhCode, user?.id]);
-
-  const loadData = async () => {
+  const reloadData = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -118,47 +145,70 @@ export default function WorkOrderCenterPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filterType, filterStatus]);
 
-  const loadWod = async () => {
+  const reloadWod = useCallback(async () => {
     try {
       const res = await apiClient.get('/work-orders/emergency/register');
       setWodList(res.data || []);
     } catch {
       setWodList([]);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    const params = new URLSearchParams();
+    if (filterType) params.set('woType', filterType);
+    if (filterStatus) params.set('status', filterStatus);
+
+    apiClient
+      .get(`/work-orders?${params.toString()}`)
+      .then((res) => {
+        if (active) setWorkOrders(res.data || []);
+      })
+      .catch((err) => {
+        if (active) showToast.error(err.response?.data?.message || 'Gagal memuat Work Order');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [filterType, filterStatus]);
 
-  const fetchLineRec = async (productCode, weight) => {
-    if (!productCode) return '';
-    const key = `${productCode}-${Number(weight || 100)}`;
-    if (recCache[key]) return recCache[key];
-    try {
-      const res = await apiClient.get(
-        `/ho/inbound/recommendations?productCode=${encodeURIComponent(productCode)}&weight=${Number(weight || 100)}`
-      );
-      const code = res.data?.bestMatch?.drawerCode || '';
-      setRecCache((prev) => ({ ...prev, [key]: code }));
-      return code;
-    } catch {
-      return '';
-    }
-  };
-
   useEffect(() => {
+    let active = true;
+    if (typeof window !== 'undefined') {
+      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      if (urlTab && urlTab.toUpperCase() === 'EMERGENCY') {
+        Promise.resolve().then(() => {
+          if (active) setTab('EMERGENCY');
+        });
+      }
+    }
+
     apiClient
       .get('/master/products')
       .then(async (res) => {
+        if (!active) return;
         const list = res.data?.products || [];
         setProducts(list);
         if (list.length > 0) {
           const firstProd = list[0];
           const firstSku = firstProd.skus?.[0];
-          const recDrawer = await fetchLineRec(firstProd.code, firstSku?.nominalWeight || 100);
+          let recDrawer = '';
+          try {
+            const recRes = await apiClient.get(
+              `/ho/inbound/recommendations?productCode=${encodeURIComponent(firstProd.code)}&weight=${Number(firstSku?.nominalWeight || 100)}`
+            );
+            recDrawer = recRes.data?.bestMatch?.drawerCode || '';
+          } catch {
+            recDrawer = '';
+          }
+          if (!active) return;
           const defaultLine = {
             productCode: firstProd.code,
             skuCode: firstSku?.code || '',
@@ -168,6 +218,7 @@ export default function WorkOrderCenterPage() {
           };
           setForm((prev) => ({
             ...prev,
+            warehouseCode: userWhCode || prev.warehouseCode,
             productCode: firstProd.code,
             skuCode: firstSku?.code || '',
             estimatedWeightGrams: firstSku?.nominalWeight || 100,
@@ -175,17 +226,44 @@ export default function WorkOrderCenterPage() {
           }));
           setWodForm((prev) => ({
             ...prev,
+            warehouseCode: userWhCode || prev.warehouseCode,
             productCode: firstProd.code,
             lines: [defaultLine],
           }));
+          if (userWhCode) {
+            setWodRegForm((prev) => ({ ...prev, warehouseCode: userWhCode }));
+          }
         }
       })
-      .catch(() => setProducts([]));
-  }, []);
+      .catch(() => {
+        if (active) setProducts([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userWhCode]);
 
   useEffect(() => {
-    if (tab === 'EMERGENCY') loadWod();
+    let active = true;
+    if (tab !== 'EMERGENCY') return () => {};
+    apiClient
+      .get('/work-orders/emergency/register')
+      .then((res) => {
+        if (active) setWodList(res.data || []);
+      })
+      .catch(() => {
+        if (active) setWodList([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [tab]);
+
+  const handleOpenCreateModal = () => {
+    setForm((prev) => ({ ...prev, warehouseCode: effectiveWh }));
+    setShowCreate(true);
+  };
 
   const handleCreateWo = async (e) => {
     e.preventDefault();
@@ -211,7 +289,7 @@ export default function WorkOrderCenterPage() {
       const res = await apiClient.post('/work-orders', payload);
       showToast.success(res.message || 'Work Order berhasil dibuat');
       setShowCreate(false);
-      loadData();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal membuat Work Order');
     }
@@ -226,7 +304,7 @@ export default function WorkOrderCenterPage() {
       setSignModal(null);
       setPin('');
       setOtp('');
-      loadData();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'E-Sign gagal');
     }
@@ -234,13 +312,13 @@ export default function WorkOrderCenterPage() {
 
   const openExecModal = async (wo) => {
     setExecModal({ id: wo.id, woNumber: wo.woNumber, warehouseCode: wo.warehouseCode });
-    setExec1Id(user?.id || '');
+    setExec1Id(effectiveUserId);
     setExec2Id('');
     try {
       const res = await apiClient.get(`/work-orders/executors?warehouseCode=${encodeURIComponent(wo.warehouseCode || '')}`);
       const list = res.data || [];
       setExecutors(list);
-      if (!user?.id && list.length > 0) setExec1Id(list[0].id);
+      if (!effectiveUserId && list.length > 0) setExec1Id(list[0].id);
     } catch {
       setExecutors([]);
     }
@@ -262,18 +340,31 @@ export default function WorkOrderCenterPage() {
       showToast.success(res.message || 'WO selesai dieksekusi');
       setExecModal(null);
       setExec2Id('');
-      loadData();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Eksekusi WO gagal');
     }
   };
 
   const handleSimpleAction = async (id, action, body = {}) => {
+    if (action === 'cancel' || action === 'reject') {
+      const ok = await confirmAction({
+        title: action === 'cancel' ? 'Batalkan Work Order?' : 'Tolak Work Order?',
+        text:
+          action === 'cancel'
+            ? 'WO yang dibatalkan sebelum eksekusi tidak dapat dilanjutkan lagi.'
+            : 'WO akan dikembalikan ke pembuat untuk direvisi.',
+        confirmText: action === 'cancel' ? 'Ya, Batalkan' : 'Ya, Tolak',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+
     try {
       const method = action === 'revise' ? 'put' : 'post';
       const res = await apiClient[method](`/work-orders/${id}/${action}`, body);
       showToast.success(res.message || `Aksi ${action} berhasil`);
-      loadData();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || `Gagal ${action}`);
     }
@@ -283,7 +374,7 @@ export default function WorkOrderCenterPage() {
     try {
       const res = await apiClient.get(`/work-orders/${id}/print`);
       setPrintPreview(res.data);
-      loadData();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal memuat preview cetak');
     }
@@ -294,7 +385,7 @@ export default function WorkOrderCenterPage() {
     try {
       const res = await apiClient.post('/work-orders/emergency/register', wodRegForm);
       showToast.success(res.message);
-      loadWod();
+      reloadWod();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal registrasi seri WOD');
     }
@@ -305,9 +396,9 @@ export default function WorkOrderCenterPage() {
     try {
       const res = await apiClient.post('/work-orders/emergency/back-entry', wodForm);
       showToast.success(res.message || 'Back-entry WOD berhasil');
-      setWodForm({ ...wodForm, wodNumber: '', scanAttachmentUrl: '', lateReason: '' });
-      loadWod();
-      loadData();
+      setWodForm((prev) => ({ ...prev, wodNumber: '', scanAttachmentUrl: '', lateReason: '' }));
+      reloadWod();
+      reloadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Back-entry WOD gagal');
     }
@@ -327,641 +418,710 @@ export default function WorkOrderCenterPage() {
       .join(', ');
   };
 
-  const renderLinesEditor = (linesList, onChangeLines) => {
-    const updateRow = async (idx, patch) => {
-      const next = linesList.map((row, i) => (i === idx ? { ...row, ...patch } : row));
-      onChangeLines(next);
-      const updated = next[idx];
-      if (patch.productCode !== undefined || patch.nominalWeight !== undefined) {
-        const drawer = await fetchLineRec(updated.productCode, updated.nominalWeight);
-        onChangeLines(next.map((row, i) => (i === idx ? { ...row, destDrawerCode: drawer } : row)));
-      }
-    };
-
-    const addRow = async () => {
-      const firstProd = products[0] || { code: 'A', skus: [] };
-      const firstSku = firstProd.skus?.[0];
-      const drawer = await fetchLineRec(firstProd.code, firstSku?.nominalWeight || 100);
-      onChangeLines([
-        ...linesList,
-        {
-          productCode: firstProd.code,
-          skuCode: firstSku?.code || '',
-          nominalWeight: firstSku?.nominalWeight || 100,
-          qty: 1,
-          destDrawerCode: drawer,
-        },
-      ]);
-    };
-
-    const removeRow = (idx) => {
-      if (linesList.length <= 1) return;
-      onChangeLines(linesList.filter((_, i) => i !== idx));
-    };
-
-    const totalKinds = new Set(linesList.map((l) => l.productCode)).size;
-    const totalQty = linesList.reduce((s, l) => s + Number(l.qty || 0), 0);
-    const totalWeight = linesList.reduce((s, l) => s + Number(l.nominalWeight || 0) * Number(l.qty || 0), 0);
-
-    return (
-      <div className="col-span-2 space-y-2.5 pt-2 border-t border-slate-100">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-700 text-xs">Daftar Item / Produk Kebutuhan WO (Multi-Baris)</span>
-          <button
-            type="button"
-            onClick={addRow}
-            className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-emerald-100"
-          >
-            <Plus className="w-3 h-3" /> Tambah Baris Produk
-          </button>
-        </div>
-
-        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-          {linesList.map((row, idx) => {
-            const rowProd = products.find((p) => p.code === row.productCode);
-            const rowSkus = rowProd?.skus || [];
-            const rowSubtotal = Number(row.nominalWeight || 0) * Number(row.qty || 0);
-            return (
-              <div key={idx} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="grid grid-cols-12 gap-2 items-center">
-                  <div className="col-span-4">
-                    <label className="block text-[10px] text-slate-500 mb-0.5">Produk / Merek</label>
-                    <select
-                      value={row.productCode}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        const prod = products.find((p) => p.code === code);
-                        const firstSku = prod?.skus?.[0];
-                        updateRow(idx, {
-                          productCode: code,
-                          skuCode: firstSku?.code || '',
-                          nominalWeight: firstSku?.nominalWeight || row.nominalWeight,
-                        });
-                      }}
-                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
-                    >
-                      {products.length > 0 ? (
-                        products.map((p) => (
-                          <option key={p.code} value={p.code}>
-                            Produk {p.code} — {p.brandName || p.name}
-                          </option>
-                        ))
-                      ) : (
-                        PRODUCTS.map((p) => <option key={p} value={p}>Produk {p}</option>)
-                      )}
-                    </select>
-                  </div>
-
-                  <div className="col-span-4">
-                    <label className="block text-[10px] text-slate-500 mb-0.5">SKU / Pecahan</label>
-                    <select
-                      value={row.skuCode}
-                      onChange={(e) => {
-                        const sCode = e.target.value;
-                        const sku = rowSkus.find((s) => s.code === sCode);
-                        updateRow(idx, {
-                          skuCode: sCode,
-                          nominalWeight: sku?.nominalWeight || row.nominalWeight,
-                        });
-                      }}
-                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px]"
-                    >
-                      <option value="">-- Pilih SKU --</option>
-                      {rowSkus.map((s) => (
-                        <option key={s.code} value={s.code}>
-                          {s.code} ({s.nominalWeight}g)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="col-span-3">
-                    <label className="block text-[10px] text-slate-500 mb-0.5">Qty (Keping)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={row.qty}
-                      onChange={(e) => updateRow(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
-                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px]"
-                    />
-                  </div>
-
-                  <div className="col-span-1 flex justify-end pt-4">
-                    {linesList.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeRow(idx)}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                        title="Hapus Baris"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between text-[10px] text-slate-600 px-1">
-                  <span>Subtotal: <b>{rowSubtotal.toLocaleString('id-ID')} gram</b> ({row.qty} × {row.nominalWeight}g)</span>
-                  {row.destDrawerCode && (
-                    <span className="font-mono text-emerald-700 font-semibold">
-                      Rekomendasi Bin: {row.destDrawerCode}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between text-[11px] font-semibold text-emerald-900">
-          <span>Total Jenis Produk: <b>{totalKinds}</b></span>
-          <span>Total Qty: <b>{totalQty} keping</b></span>
-          <span>Total Berat: <b>{totalWeight.toLocaleString('id-ID')} gram</b></span>
-        </div>
-      </div>
+  const filteredWorkOrders = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return workOrders;
+    return workOrders.filter(
+      (wo) =>
+        String(wo.woNumber || '').toLowerCase().includes(q) ||
+        String(wo.referenceDoc || '').toLowerCase().includes(q) ||
+        String(wo.warehouseCode || '').toLowerCase().includes(q) ||
+        getWoTypeLabel(wo.woType).toLowerCase().includes(q)
     );
-  };
+  }, [workOrders, searchTerm]);
+
+  const woStats = useMemo(() => {
+    return {
+      total: workOrders.length,
+      pending: workOrders.filter((w) => ['SUBMITTED', 'VERIFIED'].includes(w.status)).length,
+      ready: workOrders.filter((w) => w.status === 'APPROVED').length,
+      emergency: workOrders.filter((w) => w.isEmergency).length,
+    };
+  }, [workOrders]);
+
+  const woColumns = [
+    {
+      key: 'woNumber',
+      header: 'No. WO',
+      render: (wo) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono font-semibold text-slate-900">{wo.woNumber}</span>
+          {wo.isEmergency && (
+            <span className="px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-800 text-[10px] font-semibold">
+              WOD
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'woType',
+      header: 'Jenis',
+      render: (wo) => <span className="block max-w-60 text-slate-700">{getWoTypeLabel(wo.woType)}</span>,
+    },
+    {
+      key: 'warehouseCode',
+      header: 'Gudang',
+      render: (wo) => <span className="font-mono font-semibold text-slate-700">{wo.warehouseCode}</span>,
+    },
+    {
+      key: 'product',
+      header: 'Produk & Gramasi',
+      render: (wo) => (
+        <div className="max-w-65 space-y-1">
+          <div className="font-medium text-slate-800">{formatWoLinesSummary(wo)}</div>
+          <GoldEntityBadge className="text-[10px]">
+            {wo.totalPieces || 0} keping • {Number(wo.totalWeightGrams || 0).toLocaleString('id-ID')} g
+          </GoldEntityBadge>
+        </div>
+      ),
+    },
+    {
+      key: 'ownershipType',
+      header: 'Kepemilikan',
+      render: (wo) => <StatusBadge status={wo.ownershipType} />,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (wo) => <StatusBadge status={wo.status} />,
+    },
+    {
+      key: 'rev',
+      header: 'Rev / Cetak',
+      render: (wo) => (
+        <span className="font-mono text-xs text-slate-500 tabular-nums">
+          v{wo.revisionNo} / {wo.printCount}x
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      className: 'text-right',
+      render: (wo) => {
+        const isMaker = effectiveUserId && effectiveUserId === wo.makerId;
+        const isVerifier = effectiveUserId && effectiveUserId === wo.verifierId;
+        const sodBlockedVerify = !isSuperAdmin && isMaker;
+        const sodBlockedApprove = !isSuperAdmin && (isMaker || isVerifier);
+
+        return (
+          <div className="flex flex-wrap justify-end gap-1.5 whitespace-nowrap">
+            {!isReadOnly && wo.status === 'SUBMITTED' && (
+              <button
+                type="button"
+                disabled={sodBlockedVerify}
+                title={sodBlockedVerify ? 'SoD: Pembuat tidak boleh memverifikasi WO sendiri (WO-004)' : 'Verifikasi E-Sign'}
+                onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'verify' })}
+                className="h-9 sm:h-7 px-2.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed text-[11px] font-semibold"
+              >
+                {sodBlockedVerify ? 'SoD Terkunci' : 'Verifikasi'}
+              </button>
+            )}
+            {!isReadOnly && ['SUBMITTED', 'VERIFIED'].includes(wo.status) && (
+              <>
+                <button
+                  type="button"
+                  disabled={sodBlockedApprove}
+                  title={sodBlockedApprove ? 'SoD: Pembuat/Verifikator tidak boleh menyetujui WO yang sama' : 'Setujui E-Sign'}
+                  onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'approve' })}
+                  className="h-9 sm:h-7 px-2.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed text-[11px] font-semibold"
+                >
+                  {sodBlockedApprove ? 'SoD Terkunci' : 'Setujui'}
+                </button>
+                {!sodBlockedApprove && (
+                  <button
+                    type="button"
+                    onClick={() => handleSimpleAction(wo.id, 'reject', { reason: 'Revisi diperlukan' })}
+                    className="h-9 sm:h-7 px-2.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold"
+                  >
+                    Tolak
+                  </button>
+                )}
+              </>
+            )}
+            {!isReadOnly && wo.status === 'REJECTED' && (isMaker || isSuperAdmin) && (
+              <button
+                type="button"
+                onClick={() => handleSimpleAction(wo.id, 'revise', { submitImmediately: true })}
+                className="h-9 sm:h-7 px-2.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" /> Revisi v{wo.revisionNo + 1}
+              </button>
+            )}
+            {!isReadOnly && wo.status === 'APPROVED' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openExecModal(wo)}
+                  className="h-9 sm:h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Play className="w-3 h-3" /> Eksekusi (2 Pelaksana)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSimpleAction(wo.id, 'cancel', { reason: 'Dibatalkan sebelum eksekusi' })}
+                  className="h-9 sm:h-7 px-2.5 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold inline-flex items-center gap-1"
+                >
+                  <XCircle className="w-3 h-3" /> Batal
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => handlePrint(wo.id)}
+              className="h-9 sm:h-7 px-2.5 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-semibold inline-flex items-center gap-1"
+            >
+              <Printer className="w-3 h-3" /> Cetak
+            </button>
+          </div>
+        );
+      },
+    },
+  ];
+
+  const inputCls =
+    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
 
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <ClipboardList className="w-6 h-6 text-emerald-700" />
-              Work Order Center & Mode Darurat (V2.1)
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              8 Jenis WO (1 WO = 1 Produk), SoD (Maker ≠ Verifier ≠ Approver), Dual Control, E-Sign MFA (PIN + OTP), & WOD
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setTab('LIST')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === 'LIST' ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
-            >
-              Daftar Work Order
-            </button>
-            <button
-              onClick={() => setTab('EMERGENCY')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${tab === 'EMERGENCY' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Mode Darurat (WOD)
-            </button>
-            {!isReadOnly && (
-              <button
-                onClick={() => setShowCreate(true)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs"
-              >
-                <Plus className="w-4 h-4" /> Buat WO Baru
-              </button>
-            )}
-          </div>
-        </div>
+      <div className="space-y-5">
+        <PageHeader
+          title="Work Order Center & Mode Darurat (WOD)"
+          subtitle="8 Jenis WO (1 WO = 1 Produk), Segregation of Duties (Maker ≠ Verifier ≠ Approver), Dual Control, E-Sign MFA, & Back-Entry WOD."
+          breadcrumbs={[{ label: 'Operasional' }, { label: 'Work Order Center' }]}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="bg-white border border-slate-200 rounded-lg p-1 flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('LIST')}
+                  className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors ${
+                    tab === 'LIST' ? 'bg-[#006838] text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Daftar Work Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('EMERGENCY')}
+                  className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    tab === 'EMERGENCY' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Mode Darurat (WOD)
+                </button>
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleOpenCreateModal}
+                  className="h-11 sm:h-9 px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-4 h-4" /> Buat WO Baru
+                </button>
+              )}
+            </div>
+          }
+        />
 
         {tab === 'LIST' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex flex-wrap gap-3">
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <StatCard label="Total Work Order" value={woStats.total} icon={ClipboardList} tone="default" />
+              <StatCard label="Menunggu Verify / Approve" value={woStats.pending} tone={woStats.pending > 0 ? 'warn' : 'default'} />
+              <StatCard label="Siap Eksekusi (APPROVED)" value={woStats.ready} tone="green" />
+              <StatCard label="WO Darurat (WOD)" value={woStats.emergency} tone={woStats.emergency > 0 ? 'gold' : 'default'} />
+            </div>
+
+            <FilterBar
+              searchValue={searchTerm}
+              onSearchChange={setSearchTerm}
+              searchPlaceholder="Cari nomor WO, dokumen referensi, atau gudang..."
+            >
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                className="h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
               >
                 <option value="">Semua Jenis WO</option>
-                {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
+                {WO_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {getWoTypeLabel(t)}
+                  </option>
+                ))}
               </select>
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                className="h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
               >
                 <option value="">Semua Status</option>
-                {['DRAFT', 'SUBMITTED', 'VERIFIED', 'APPROVED', 'IN_EXECUTION', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'SUSPENDED'].map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                {WO_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
                 ))}
               </select>
-            </div>
+            </FilterBar>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr>
-                    <th className="px-4 py-3">No. WO</th>
-                    <th className="px-4 py-3">Jenis</th>
-                    <th className="px-4 py-3">Gudang</th>
-                    <th className="px-4 py-3">Produk</th>
-                    <th className="px-4 py-3">Kepemilikan</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Rev / Cetak</th>
-                    <th className="px-4 py-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Memuat Work Order...</td></tr>
-                  ) : workOrders.length === 0 ? (
-                    <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">Belum ada Work Order</td></tr>
-                  ) : (
-                    workOrders.map((wo) => {
-                      const isMaker = user?.id && user.id === wo.makerId;
-                      const isVerifier = user?.id && user.id === wo.verifierId;
-                      const sodBlockedVerify = !isSuperAdmin && isMaker;
-                      const sodBlockedApprove = !isSuperAdmin && (isMaker || isVerifier);
-
-                      return (
-                        <tr key={wo.id} className="hover:bg-slate-50/60">
-                          <td className="px-4 py-3 font-mono font-semibold text-slate-900">
-                            {wo.woNumber}
-                            {wo.isEmergency && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">WOD</span>}
-                          </td>
-                          <td className="px-4 py-3 max-w-60">{getWoTypeLabel(wo.woType)}</td>
-                          <td className="px-4 py-3">{wo.warehouseCode}</td>
-                          <td className="px-4 py-3 font-semibold text-slate-800 max-w-65">
-                            <div>{formatWoLinesSummary(wo)}</div>
-                            <div className="text-[10px] text-slate-500 font-normal">
-                              Total: {wo.totalPieces || 0} keping / {Number(wo.totalWeightGrams || 0).toLocaleString('id-ID')} g
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">{wo.ownershipType}</td>
-                          <td className="px-4 py-3">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                              {wo.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-slate-500">v{wo.revisionNo} / {wo.printCount}x</td>
-                          <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
-                            {!isReadOnly && wo.status === 'SUBMITTED' && (
-                              <button
-                                disabled={sodBlockedVerify}
-                                title={sodBlockedVerify ? 'SoD: Pembuat tidak boleh memverifikasi WO sendiri (WO-004)' : 'Verifikasi E-Sign'}
-                                onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'verify' })}
-                                className="px-2.5 py-1 rounded-lg bg-sky-600 disabled:text-slate-400 text-[11px] font-semibold"
-                              >
-                                {sodBlockedVerify ? 'SoD Terkunci' : 'Verifikasi'}
-                              </button>
-                            )}
-                            {!isReadOnly && ['SUBMITTED', 'VERIFIED'].includes(wo.status) && (
-                              <>
-                                <button
-                                  disabled={sodBlockedApprove}
-                                  title={sodBlockedApprove ? 'SoD: Pembuat/Verifikator tidak boleh menyetujui WO yang sama' : 'Setujui E-Sign'}
-                                  onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'approve' })}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-700 disabled:text-slate-400 text-[11px] font-semibold"
-                                >
-                                  {sodBlockedApprove ? 'SoD Terkunci' : 'Setujui'}
-                                </button>
-                                {!sodBlockedApprove && (
-                                  <button
-                                    onClick={() => handleSimpleAction(wo.id, 'reject', { reason: 'Revisi diperlukan' })}
-                                    className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-semibold"
-                                  >
-                                    Tolak
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            {!isReadOnly && wo.status === 'REJECTED' && (isMaker || isSuperAdmin) && (
-                              <button
-                                onClick={() => handleSimpleAction(wo.id, 'revise', { submitImmediately: true })}
-                                className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                              >
-                                <RotateCcw className="w-3 h-3" /> Revisi v{wo.revisionNo + 1}
-                              </button>
-                            )}
-                            {!isReadOnly && wo.status === 'APPROVED' && (
-                              <>
-                                <button
-                                  onClick={() => openExecModal(wo)}
-                                  className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                                >
-                                  <Play className="w-3 h-3" /> Eksekusi (2 Pelaksana)
-                                </button>
-                                <button
-                                  onClick={() => handleSimpleAction(wo.id, 'cancel', { reason: 'Dibatalkan sebelum eksekusi' })}
-                                  className="px-2 py-1 rounded-lg border border-rose-200 text-rose-700 text-[11px] font-semibold inline-flex items-center gap-1"
-                                >
-                                  <XCircle className="w-3 h-3" /> Batal
-                                </button>
-                              </>
-                            )}
-                            <button
-                              onClick={() => handlePrint(wo.id)}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1"
-                            >
-                              <Printer className="w-3 h-3" /> Cetak
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+            <DataTable
+              columns={woColumns}
+              rows={filteredWorkOrders}
+              rowKey="id"
+              loading={loading}
+              emptyState={
+                <EmptyState
+                  icon={ClipboardList}
+                  title="Belum ada Work Order"
+                  description="Buat Work Order baru atau sesuaikan filter jenis/status di atas."
+                />
+              }
+            />
+          </>
         )}
 
         {tab === 'EMERGENCY' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            <div className="space-y-5">
               {!isReadOnly && (
-                <form onSubmit={handleWodBackEntry} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-4">
-                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-600" />
-                    Back-Entry WO Darurat (Maks 1x24 Jam)
-                  </h2>
-                  <div className="grid grid-cols-2 gap-3 text-xs">
+                <form onSubmit={handleWodBackEntry} className="bg-white p-5 rounded-lg border border-slate-200 space-y-4 text-xs">
+                  <div className="pb-2.5 border-b border-slate-100">
+                    <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      Back-Entry WO Darurat (Maks 1×24 Jam)
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-slate-600 font-medium mb-1">Nomor Seri WOD</label>
+                      <label className="block text-slate-700 font-semibold mb-1">Nomor Seri WOD</label>
                       <input
                         required
                         placeholder="WOD-10-0001"
                         value={wodForm.wodNumber}
                         onChange={(e) => setWodForm({ ...wodForm, wodNumber: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                        className={`${inputCls} font-mono`}
                       />
                     </div>
                     <div>
-                      <label className="block text-slate-600 font-medium mb-1">Jenis WO</label>
-                      <select value={wodForm.woType} onChange={(e) => setWodForm({ ...wodForm, woType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                        {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
+                      <label className="block text-slate-700 font-semibold mb-1">Jenis WO</label>
+                      <select
+                        value={wodForm.woType}
+                        onChange={(e) => setWodForm({ ...wodForm, woType: e.target.value })}
+                        className={inputCls}
+                      >
+                        {WO_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {getWoTypeLabel(t)}
+                          </option>
+                        ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-slate-600 font-medium mb-1">Gudang</label>
-                      <input value={wodForm.warehouseCode} onChange={(e) => setWodForm({ ...wodForm, warehouseCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                      <label className="block text-slate-700 font-semibold mb-1">Gudang</label>
+                      <input
+                        value={wodForm.warehouseCode}
+                        onChange={(e) => setWodForm({ ...wodForm, warehouseCode: e.target.value })}
+                        className={`${inputCls} font-mono`}
+                      />
                     </div>
-                    {renderLinesEditor(wodForm.lines, (newLines) => setWodForm((prev) => ({ ...prev, lines: newLines })))}
-                    <div className="col-span-2">
-                      <label className="block text-slate-600 font-medium mb-1">Waktu Eksekusi Aktual</label>
-                      <input required type="datetime-local" value={wodForm.actualExecutedAt} onChange={(e) => setWodForm({ ...wodForm, actualExecutedAt: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                    <div className="hidden sm:block" />
+
+                    <WorkOrderLinesEditor
+                      linesList={wodForm.lines}
+                      products={products}
+                      onFetchRecommendation={fetchLineRec}
+                      onChangeLines={(newLines) => setWodForm((prev) => ({ ...prev, lines: newLines }))}
+                    />
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-slate-700 font-semibold mb-1">Waktu Eksekusi Aktual</label>
+                      <input
+                        required
+                        type="datetime-local"
+                        value={wodForm.actualExecutedAt}
+                        onChange={(e) => setWodForm({ ...wodForm, actualExecutedAt: e.target.value })}
+                        className={inputCls}
+                      />
                     </div>
-                    <div className="col-span-2">
-                      <label className="block text-slate-600 font-medium mb-1">URL / Path Scan Form Bertanda Tangan Basah</label>
-                      <input required placeholder="/uploads/wod/WOD-10-0001.pdf" value={wodForm.scanAttachmentUrl} onChange={(e) => setWodForm({ ...wodForm, scanAttachmentUrl: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                    <div className="sm:col-span-2">
+                      <label className="block text-slate-700 font-semibold mb-1">
+                        URL / Path Scan Form Bertanda Tangan Basah
+                      </label>
+                      <input
+                        required
+                        placeholder="/uploads/wod/WOD-10-0001.pdf"
+                        value={wodForm.scanAttachmentUrl}
+                        onChange={(e) => setWodForm({ ...wodForm, scanAttachmentUrl: e.target.value })}
+                        className={inputCls}
+                      />
                     </div>
-                    <div className="col-span-2">
-                      <label className="block text-slate-600 font-medium mb-1">Alasan Keterlambatan (jika &gt; 24 jam)</label>
-                      <input placeholder="Opsional jika < 24 jam" value={wodForm.lateReason} onChange={(e) => setWodForm({ ...wodForm, lateReason: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                    <div className="sm:col-span-2">
+                      <label className="block text-slate-700 font-semibold mb-1">
+                        Alasan Keterlambatan (jika &gt; 24 jam)
+                      </label>
+                      <input
+                        placeholder="Opsional jika < 24 jam"
+                        value={wodForm.lateReason}
+                        onChange={(e) => setWodForm({ ...wodForm, lateReason: e.target.value })}
+                        className={inputCls}
+                      />
                     </div>
                   </div>
-                  <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+                  <button
+                    type="submit"
+                    className="w-full h-11 sm:h-9 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+                  >
                     Posting Back-Entry WOD
                   </button>
                 </form>
               )}
 
               {!isReadOnly && (
-                <form onSubmit={handleRegisterWod} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 text-xs">
-                  <h2 className="text-sm font-bold text-slate-900">Registrasi Buku Seri WOD Baru (MD-012)</h2>
+                <form onSubmit={handleRegisterWod} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3 text-xs">
+                  <h2 className="text-sm font-semibold text-slate-900">Registrasi Buku Seri WOD Baru (MD-012)</h2>
                   <div className="grid grid-cols-3 gap-2">
-                    <input value={wodRegForm.warehouseCode} onChange={(e) => setWodRegForm({ ...wodRegForm, warehouseCode: e.target.value })} placeholder="Gudang (10)" className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <input type="number" value={wodRegForm.startNumber} onChange={(e) => setWodRegForm({ ...wodRegForm, startNumber: e.target.value })} placeholder="Mulai" className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <input type="number" value={wodRegForm.endNumber} onChange={(e) => setWodRegForm({ ...wodRegForm, endNumber: e.target.value })} placeholder="Akhir" className="px-3 py-2 rounded-xl border border-slate-200" />
+                    <input
+                      value={wodRegForm.warehouseCode}
+                      onChange={(e) => setWodRegForm({ ...wodRegForm, warehouseCode: e.target.value })}
+                      placeholder="Gudang (10)"
+                      className={`${inputCls} font-mono`}
+                    />
+                    <input
+                      type="number"
+                      value={wodRegForm.startNumber}
+                      onChange={(e) => setWodRegForm({ ...wodRegForm, startNumber: e.target.value })}
+                      placeholder="Mulai"
+                      className={`${inputCls} font-mono tabular-nums`}
+                    />
+                    <input
+                      type="number"
+                      value={wodRegForm.endNumber}
+                      onChange={(e) => setWodRegForm({ ...wodRegForm, endNumber: e.target.value })}
+                      placeholder="Akhir"
+                      className={`${inputCls} font-mono tabular-nums`}
+                    />
                   </div>
-                  <button type="submit" className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold">Daftarkan Seri WOD</button>
+                  <button
+                    type="submit"
+                    className="h-11 sm:h-9 px-4 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                  >
+                    Daftarkan Seri WOD
+                  </button>
                 </form>
               )}
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200">
-              <h2 className="text-sm font-bold text-slate-900 mb-3">Register Nomor Seri WOD</h2>
-              <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
-                {wodList.slice(0, 40).map((w) => (
-                  <div key={w.id} className="py-2 flex items-center justify-between">
-                    <span className="font-mono font-semibold">{w.wodNumber}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${w.status === 'UNUSED' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {w.status} {w.isLateBackEntry ? '(LATE EXCEPTION)' : ''}
-                    </span>
-                  </div>
-                ))}
+            <div className="bg-white p-5 rounded-lg border border-slate-200">
+              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 mb-3">
+                <h2 className="text-sm font-semibold text-slate-900">Register Nomor Seri WOD</h2>
+                <span className="text-[11px] font-mono text-slate-500 tabular-nums">{wodList.length} seri</span>
               </div>
+              {wodList.length === 0 ? (
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="Belum ada seri WOD terdaftar"
+                  description="Daftarkan buku seri formulir WOD darurat terlebih dahulu."
+                />
+              ) : (
+                <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
+                  {wodList.slice(0, 40).map((w) => (
+                    <div key={w.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-slate-900">{w.wodNumber}</span>
+                      <div className="flex items-center gap-1.5">
+                        {w.isLateBackEntry && (
+                          <span className="px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-800 text-[10px] font-semibold">
+                            LATE EXCEPTION
+                          </span>
+                        )}
+                        <StatusBadge status={w.status} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {/* Modal Create WO */}
-        {showCreate && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleCreateWo} className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-              <h3 className="text-base font-bold text-slate-900">Buat Work Order Baru (Multi-Produk &amp; Qty)</h3>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jenis WO</label>
-                  <select value={form.woType} onChange={(e) => setForm({ ...form, woType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    {WO_TYPES.map((t) => <option key={t} value={t}>{getWoTypeLabel(t)}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kepemilikan</label>
-                  <select value={form.ownershipType} onChange={(e) => setForm({ ...form, ownershipType: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    {OWNERSHIPS.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kode Gudang</label>
-                  <input value={form.warehouseCode} onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Dokumen Referensi (PO/ASN/SBG/SO)</label>
-                  <input value={form.referenceDoc} onChange={(e) => setForm({ ...form, referenceDoc: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                </div>
-
-                {renderLinesEditor(form.lines, (newLines) => setForm((prev) => ({ ...prev, lines: newLines })))}
-
-                {form.woType === 'WO_DFR' && (
-                  <>
-                    <div className="col-span-2 pt-2 border-t font-bold text-slate-700">Informasi Surat & Petugas Produsen (Wajib WO-DFR)</div>
-                    <input required placeholder="No. Surat (PA/QA/112/2026)" value={form.letterNumber} onChange={(e) => setForm({ ...form, letterNumber: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <input required placeholder="Instansi (PT Produsen A)" value={form.externalOrg} onChange={(e) => setForm({ ...form, externalOrg: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <input required placeholder="Nama Pengambil" value={form.externalPartyName} onChange={(e) => setForm({ ...form, externalPartyName: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <input required placeholder="No. KTP / Identitas" value={form.externalPartyIdNo} onChange={(e) => setForm({ ...form, externalPartyIdNo: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-200" />
-                    <div>
-                      <label className="block text-[10px] text-slate-500">Surat Dikirim</label>
-                      <input required type="datetime-local" value={form.letterSentAt} onChange={(e) => setForm({ ...form, letterSentAt: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-500">Surat Diterima</label>
-                      <input required type="datetime-local" value={form.letterReceivedAt} onChange={(e) => setForm({ ...form, letterReceivedAt: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                    </div>
-                  </>
-                )}
+        <Modal
+          isOpen={showCreate}
+          onClose={() => setShowCreate(false)}
+          title="Buat Work Order Baru (Multi-Produk & Qty)"
+          subtitle="Setiap Work Order wajib memilih kepemilikan sesuai aturan segregasi zona dan produk."
+          size="lg"
+        >
+          <form onSubmit={handleCreateWo} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Jenis WO</label>
+                <select
+                  value={form.woType}
+                  onChange={(e) => setForm({ ...form, woType: e.target.value })}
+                  className={inputCls}
+                >
+                  {WO_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {getWoTypeLabel(t)}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Simpan & Ajukan</button>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Kepemilikan</label>
+                <select
+                  value={form.ownershipType}
+                  onChange={(e) => setForm({ ...form, ownershipType: e.target.value })}
+                  className={inputCls}
+                >
+                  {OWNERSHIPS.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </form>
-          </div>
-        )}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Kode Gudang</label>
+                <input
+                  value={form.warehouseCode}
+                  onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Dokumen Referensi (PO/ASN/SBG/SO)</label>
+                <input
+                  value={form.referenceDoc}
+                  onChange={(e) => setForm({ ...form, referenceDoc: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+
+              <WorkOrderLinesEditor
+                linesList={form.lines}
+                products={products}
+                onFetchRecommendation={fetchLineRec}
+                onChangeLines={(newLines) => setForm((prev) => ({ ...prev, lines: newLines }))}
+              />
+
+              {form.woType === 'WO_DFR' && (
+                <>
+                  <div className="sm:col-span-2 pt-2 border-t border-slate-200 font-semibold text-slate-800">
+                    Informasi Surat & Petugas Produsen (Wajib WO-DFR)
+                  </div>
+                  <input
+                    required
+                    placeholder="No. Surat (PA/QA/112/2026)"
+                    value={form.letterNumber}
+                    onChange={(e) => setForm({ ...form, letterNumber: e.target.value })}
+                    className={inputCls}
+                  />
+                  <input
+                    required
+                    placeholder="Instansi (PT Produsen A)"
+                    value={form.externalOrg}
+                    onChange={(e) => setForm({ ...form, externalOrg: e.target.value })}
+                    className={inputCls}
+                  />
+                  <input
+                    required
+                    placeholder="Nama Pengambil"
+                    value={form.externalPartyName}
+                    onChange={(e) => setForm({ ...form, externalPartyName: e.target.value })}
+                    className={inputCls}
+                  />
+                  <input
+                    required
+                    placeholder="No. KTP / Identitas"
+                    value={form.externalPartyIdNo}
+                    onChange={(e) => setForm({ ...form, externalPartyIdNo: e.target.value })}
+                    className={`${inputCls} font-mono`}
+                  />
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">Surat Dikirim</label>
+                    <input
+                      required
+                      type="datetime-local"
+                      value={form.letterSentAt}
+                      onChange={(e) => setForm({ ...form, letterSentAt: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">Surat Diterima</label>
+                    <input
+                      required
+                      type="datetime-local"
+                      value={form.letterReceivedAt}
+                      onChange={(e) => setForm({ ...form, letterReceivedAt: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              >
+                Simpan & Ajukan
+              </button>
+            </div>
+          </form>
+        </Modal>
 
         {/* Modal E-Sign MFA (PIN + OTP) */}
-        {signModal && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleESignSubmit} className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
-              <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-                <Lock className="w-5 h-5" />
-                E-Sign MFA: {signModal.woNumber}
-              </div>
-              <p className="text-xs text-slate-500">Masukkan PIN E-Sign dan kode OTP 6 digit untuk {signModal.action === 'verify' ? 'Verifikasi' : 'Persetujuan'}.</p>
-              <div className="space-y-3 text-xs">
-                <input required type="password" placeholder="PIN E-Sign (seed: 123456)" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-                <input required placeholder="Kode OTP 6 digit (contoh: 123456)" value={otp} onChange={(e) => setOtp(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSignModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Tanda Tangani</button>
-              </div>
-            </form>
-          </div>
-        )}
+        <Modal
+          isOpen={Boolean(signModal)}
+          onClose={() => setSignModal(null)}
+          title={signModal ? `E-Sign MFA: ${signModal.woNumber}` : ''}
+          subtitle={
+            signModal
+              ? `Masukkan PIN E-Sign dan kode OTP 6 digit untuk ${signModal.action === 'verify' ? 'Verifikasi' : 'Persetujuan'}.`
+              : ''
+          }
+          size="sm"
+        >
+          <form onSubmit={handleESignSubmit} className="space-y-3.5 text-xs">
+            <div className="flex items-center gap-2 text-[#006838] font-semibold bg-emerald-50/70 border border-[#b8dfc8] rounded-md px-3 py-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              Otorisasi Tanda Tangan Elektronik Berjenjang
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">PIN E-Sign (seed: 123456)</label>
+              <input
+                required
+                type="password"
+                placeholder="PIN E-Sign"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Kode OTP 6 Digit (contoh: 123456)</label>
+              <input
+                required
+                placeholder="123456"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                className={`${inputCls} font-mono`}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSignModal(null)}
+                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              >
+                Tanda Tangani
+              </button>
+            </div>
+          </form>
+        </Modal>
 
         {/* Modal Dual Control Eksekusi (2 Pelaksana Berbeda) */}
-        {execModal && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleExecuteDualControl} className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
-              <div className="flex items-center gap-2 text-indigo-700 font-bold text-sm">
-                <Users className="w-5 h-5" />
-                Eksekusi Dual Control: {execModal.woNumber}
-              </div>
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">
-                    Pelaksana 1 (Unit {execModal.warehouseCode || '-'})
-                  </label>
-                  <select
-                    required
-                    value={exec1Id}
-                    onChange={(e) => setExec1Id(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                  >
-                    <option value="">-- Pilih Pelaksana 1 --</option>
-                    {executors.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.fullName} ({u.userCode || u.username} • {u.role})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">
-                    Pelaksana 2 {isSuperAdmin ? '(Opsional untuk SUPER_ADMIN)' : '(Wajib Berbeda)'}
-                  </label>
-                  <select
-                    required={!isSuperAdmin}
-                    value={exec2Id}
-                    onChange={(e) => setExec2Id(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                  >
-                    <option value="">
-                      {isSuperAdmin ? '-- Gunakan 1 Akun SUPER_ADMIN --' : '-- Pilih Pelaksana 2 --'}
-                    </option>
-                    {executors
-                      .filter((u) => isSuperAdmin || u.id !== exec1Id)
-                      .map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.fullName} ({u.userCode || u.username} • {u.role})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Mode Tanda Tangan</label>
-                  <select value={signMode} onChange={(e) => setSignMode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    <option value="E_SIGN">E-Sign Aplikasi</option>
-                    <option value="WET_SIGN">Tanda Tangan Basah (Offline)</option>
-                  </select>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setExecModal(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Konfirmasi Selesai</button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Modal Print Preview Form WMS-F-01 Rev.1 */}
-        {printPreview && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b pb-3">
-                <div>
-                  <div className="text-[11px] font-bold text-slate-400">WORK ORDER MUTASI EMAS • {printPreview.formCode}</div>
-                  <div className="text-lg font-bold text-slate-900 font-mono">{printPreview.workOrder?.woNumber}</div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className={`px-3 py-1 rounded-full text-xs font-bold ${printPreview.isCopy ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                    {printPreview.watermark}
-                  </span>
-                  {printPreview.qrVerificationDataUrl && (
-                    <img src={printPreview.qrVerificationDataUrl} alt="QR Verifikasi WO" className="w-20 h-20 border rounded-xl" />
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border">
-                <div><b>Jenis WO:</b> {getWoTypeLabel(printPreview.workOrder?.woType)}</div>
-                <div><b>Gudang:</b> {printPreview.workOrder?.warehouseCode}</div>
-                <div><b>Produk:</b> {printPreview.workOrder?.productCode ? `Produk ${printPreview.workOrder.productCode}` : 'MULTI-PRODUK'}</div>
-                <div><b>Kepemilikan:</b> {printPreview.workOrder?.ownershipType}</div>
-                <div><b>Status:</b> {printPreview.workOrder?.status} (Rev {printPreview.workOrder?.revisionNo})</div>
-                <div><b>Total:</b> {printPreview.workOrder?.totalPieces} keping / {printPreview.workOrder?.totalWeightGrams} g</div>
-              </div>
-
-              {(printPreview.workOrder?.lines || []).length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-xs font-bold text-slate-700">Rincian Kebutuhan Produk / SKU:</div>
-                  <table className="w-full text-left text-[11px] border rounded-lg overflow-hidden">
-                    <thead className="bg-slate-100 text-slate-600">
-                      <tr>
-                        <th className="px-2.5 py-1.5">Produk / Merek</th>
-                        <th className="px-2.5 py-1.5">SKU</th>
-                        <th className="px-2.5 py-1.5">Qty</th>
-                        <th className="px-2.5 py-1.5">Total Berat</th>
-                        <th className="px-2.5 py-1.5">Bin Tujuan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {printPreview.workOrder.lines.map((l) => {
-                        const prod = products.find((p) => p.code === l.productCode);
-                        return (
-                          <tr key={l.id}>
-                            <td className="px-2.5 py-1.5 font-semibold">Produk {l.productCode} ({prod?.brandName || '-'})</td>
-                            <td className="px-2.5 py-1.5 font-mono">{l.skuCode || '-'}</td>
-                            <td className="px-2.5 py-1.5 font-bold">{l.qty} keping</td>
-                            <td className="px-2.5 py-1.5">{l.totalWeightGrams} g</td>
-                            <td className="px-2.5 py-1.5 font-mono text-emerald-700">{l.destDrawerCode || '-'}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-700">Blok Tanda Tangan (E-Sign / Basah):</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  {(printPreview.workOrder?.signatures || []).map((s) => (
-                    <div key={s.id} className="p-2 rounded-lg border bg-white">
-                      <div className="font-bold text-emerald-700">{s.signRole}</div>
-                      <div className="font-semibold text-slate-900 truncate">{s.userName}</div>
-                      <div className="text-slate-400">{s.signMode}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button onClick={() => window.print()} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold">Cetak Browser</button>
-                <button onClick={() => setPrintPreview(null)} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">Tutup</button>
-              </div>
+        <Modal
+          isOpen={Boolean(execModal)}
+          onClose={() => setExecModal(null)}
+          title={execModal ? `Eksekusi Dual Control: ${execModal.woNumber}` : ''}
+          subtitle="Wajib melibatkan 2 petugas pelaksana berbeda pada unit gudang terkait."
+          size="sm"
+        >
+          <form onSubmit={handleExecuteDualControl} className="space-y-3.5 text-xs">
+            <div className="flex items-center gap-2 text-slate-800 font-semibold bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+              <Users className="w-4 h-4 text-[#006838] shrink-0" />
+              Unit Gudang {execModal?.warehouseCode || '-'}
             </div>
-          </div>
-        )}
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Pelaksana 1</label>
+              <select
+                required
+                value={exec1Id}
+                onChange={(e) => setExec1Id(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">-- Pilih Pelaksana 1 --</option>
+                {executors.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} ({u.userCode || u.username} • {u.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Pelaksana 2 {isSuperAdmin ? '(Opsional untuk SUPER_ADMIN)' : '(Wajib Berbeda)'}
+              </label>
+              <select
+                required={!isSuperAdmin}
+                value={exec2Id}
+                onChange={(e) => setExec2Id(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">
+                  {isSuperAdmin ? '-- Gunakan 1 Akun SUPER_ADMIN --' : '-- Pilih Pelaksana 2 --'}
+                </option>
+                {executors
+                  .filter((u) => isSuperAdmin || u.id !== exec1Id)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} ({u.userCode || u.username} • {u.role})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Mode Tanda Tangan</label>
+              <select
+                value={signMode}
+                onChange={(e) => setSignMode(e.target.value)}
+                className={inputCls}
+              >
+                <option value="E_SIGN">E-Sign Aplikasi</option>
+                <option value="WET_SIGN">Tanda Tangan Basah (Offline)</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setExecModal(null)}
+                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="h-11 sm:h-9 px-4 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+              >
+                Konfirmasi Selesai
+              </button>
+            </div>
+          </form>
+        </Modal>
+
+        <WorkOrderPrintModal
+          printPreview={printPreview}
+          products={products}
+          onClose={() => setPrintPreview(null)}
+        />
       </div>
     </DashboardLayout>
   );

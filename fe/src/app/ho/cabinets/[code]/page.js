@@ -119,9 +119,24 @@ function CabinetDetailContent() {
   };
 
   useEffect(() => {
-    if (cabinetCode) {
-      loadCabinetDetail(cabinetCode);
-    }
+    if (!cabinetCode) return;
+    let active = true;
+    apiRequest(`/ho/cabinets/${cabinetCode}`)
+      .then((res) => {
+        if (!active) return;
+        const cab = res.data?.cabinet || res.data || null;
+        setCabinet(cab);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (active) showToast.error(`Gagal memuat detail lemari ${cabinetCode}`);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [cabinetCode]);
 
   // Open Edit Cabinet Modal
@@ -383,7 +398,7 @@ function CabinetDetailContent() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push('/ho/cabinets')}
-              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl border border-slate-200 transition-colors flex items-center gap-2 text-xs shadow-sm shrink-0"
+              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-md border border-slate-200 transition-colors flex items-center gap-2 text-xs shadow-sm shrink-0"
               title="Kembali ke Daftar Semua Lemari"
             >
               <ArrowLeft className="w-4 h-4 text-slate-500" />
@@ -407,7 +422,7 @@ function CabinetDetailContent() {
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={() => setCabinetQrModal({ isOpen: true, cabinet })}
-                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center gap-1.5 shadow-sm transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Cetak QR Lemari</span>
@@ -417,7 +432,7 @@ function CabinetDetailContent() {
                 <>
                   <button
                     onClick={openEditCabinetModal}
-                    className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+                    className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
                   >
                     <Edit2 className="w-3.5 h-3.5 text-slate-500" />
                     <span>Edit Lemari</span>
@@ -426,7 +441,7 @@ function CabinetDetailContent() {
                   <button
                     onClick={handleDeleteCabinet}
                     disabled={deletingCabinet}
-                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-rose-600" />
                     <span>Hapus Lemari</span>
@@ -439,16 +454,16 @@ function CabinetDetailContent() {
 
         {/* Content */}
         {loading || !cabinet ? (
-          <div className="py-24 text-center text-slate-500 bg-white border border-slate-200 rounded-2xl shadow-sm">
+          <div className="py-24 text-center text-slate-500 bg-white border border-slate-200 rounded-lg shadow-sm">
             <Loader2 className="w-9 h-9 animate-spin mx-auto text-emerald-700 mb-3" />
             <span className="text-xs font-medium text-slate-600">Memuat konfigurasi 8 slot modular lemari {cabinetCode}...</span>
           </div>
         ) : (
           <div className="space-y-6">
             {/* Cabinet Info Overview Banner */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
               <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800 font-bold text-xl shrink-0">
+                <div className="w-14 h-14 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800 font-bold text-xl shrink-0">
                   {cabinet.code.replace('HO-CAB-', '#')}
                 </div>
                 <div>
@@ -476,7 +491,7 @@ function CabinetDetailContent() {
               </div>
 
               {/* QR Preview & Quick Print */}
-              <div className="flex items-center gap-3 bg-slate-50 p-2.5 rounded-xl border border-slate-200 shrink-0">
+              <div className="flex items-center gap-3 bg-slate-50 p-2.5 rounded-md border border-slate-200 shrink-0">
                 {cabinet.qrDataUrl ? (
                   <img
                     src={cabinet.qrDataUrl}
@@ -532,7 +547,7 @@ function CabinetDetailContent() {
                   return (
                     <div
                       key={slot.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4 hover:border-slate-300 transition-all"
+                      className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm space-y-4 hover:border-slate-300 transition-all"
                     >
                       {/* Slot Header */}
                       <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
@@ -590,7 +605,7 @@ function CabinetDetailContent() {
                           return (
                             <div
                               key={drw.id}
-                              className="bg-slate-50/70 border border-slate-200 rounded-xl p-3.5 space-y-2.5"
+                              className="bg-slate-50/70 border border-slate-200 rounded-md p-3.5 space-y-2.5"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2.5">
@@ -715,7 +730,7 @@ function CabinetDetailContent() {
         {/* Modal: Cetak QR Code Lemari Besi */}
         {cabinetQrModal.isOpen && cabinetQrModal.cabinet && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Printer className="w-4 h-4" />
@@ -730,7 +745,7 @@ function CabinetDetailContent() {
               </div>
 
               {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-6 rounded-2xl border-2 border-dashed border-slate-200 inline-block w-full text-center">
+              <div className="bg-slate-50 text-slate-950 p-6 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
                 <div className="text-[10px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
                   PEGADAIAN SMART VAULT &bull; HO CENTRAL
                 </div>
@@ -739,10 +754,10 @@ function CabinetDetailContent() {
                   <img
                     src={cabinetQrModal.cabinet.qrDataUrl}
                     alt={cabinetQrModal.cabinet.qrCode}
-                    className="w-44 h-44 mx-auto mb-3 bg-white p-2 rounded-xl border border-slate-200"
+                    className="w-44 h-44 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
                   />
                 ) : (
-                  <div className="w-44 h-44 mx-auto bg-white border border-slate-200 rounded-xl flex items-center justify-center mb-3">
+                  <div className="w-44 h-44 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-20 h-20 text-slate-400" />
                   </div>
                 )}
@@ -767,7 +782,7 @@ function CabinetDetailContent() {
 
               <button
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Lemari</span>
@@ -779,7 +794,7 @@ function CabinetDetailContent() {
         {/* Modal: Edit Keping Emas (Update Item) */}
         {editItemModal.isOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Edit2 className="w-4 h-4 text-slate-700" />
@@ -794,7 +809,7 @@ function CabinetDetailContent() {
               </div>
 
               {editItemModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
+                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{editItemModal.error}</span>
                 </div>
@@ -807,7 +822,7 @@ function CabinetDetailContent() {
                     type="text"
                     disabled
                     value={editItemModal.formData.serialNumber}
-                    className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-500 font-mono cursor-not-allowed"
+                    className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-md text-slate-500 font-mono cursor-not-allowed"
                   />
                 </div>
 
@@ -824,7 +839,7 @@ function CabinetDetailContent() {
                           formData: { ...editItemModal.formData, goldType: e.target.value },
                         })
                       }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
 
@@ -841,7 +856,7 @@ function CabinetDetailContent() {
                           formData: { ...editItemModal.formData, weightGrams: e.target.value },
                         })
                       }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
@@ -858,7 +873,7 @@ function CabinetDetailContent() {
                           formData: { ...editItemModal.formData, purity: e.target.value },
                         })
                       }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
 
@@ -873,7 +888,7 @@ function CabinetDetailContent() {
                           formData: { ...editItemModal.formData, slotPosition: e.target.value },
                         })
                       }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
@@ -888,7 +903,7 @@ function CabinetDetailContent() {
                         formData: { ...editItemModal.formData, currentStatus: e.target.value },
                       })
                     }
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="IN_HO">IN_HO (Tersimpan di Vault HO)</option>
                     <option value="ALLOCATED_PO">ALLOCATED_PO (Terkunci PO Picking)</option>
@@ -906,7 +921,7 @@ function CabinetDetailContent() {
                         formData: { ...editItemModal.formData, notes: e.target.value },
                       })
                     }
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
@@ -914,14 +929,14 @@ function CabinetDetailContent() {
                   <button
                     type="button"
                     onClick={() => setEditItemModal({ ...editItemModal, isOpen: false })}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-colors"
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={editItemModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition-colors"
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md flex items-center gap-1.5 shadow-sm transition-colors"
                   >
                     {editItemModal.submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>Simpan Perubahan</span>
@@ -935,7 +950,7 @@ function CabinetDetailContent() {
         {/* Modal: Edit Data Lemari Besi */}
         {editCabinetModal.isOpen && cabinet && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Edit2 className="w-4 h-4 text-slate-700" />
@@ -950,7 +965,7 @@ function CabinetDetailContent() {
               </div>
 
               {editCabinetModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
+                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{editCabinetModal.error}</span>
                 </div>
@@ -963,7 +978,7 @@ function CabinetDetailContent() {
                     type="text"
                     disabled
                     value={cabinet.code}
-                    className="w-full bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-slate-500 font-mono cursor-not-allowed"
+                    className="w-full bg-slate-100 border border-slate-200 rounded-md px-3 py-2 text-slate-500 font-mono cursor-not-allowed"
                   />
                 </div>
 
@@ -979,7 +994,7 @@ function CabinetDetailContent() {
                         formData: { ...editCabinetModal.formData, name: e.target.value },
                       })
                     }
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
@@ -994,7 +1009,7 @@ function CabinetDetailContent() {
                         formData: { ...editCabinetModal.formData, description: e.target.value },
                       })
                     }
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                    className="w-full bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
                   />
                 </div>
 
@@ -1002,14 +1017,14 @@ function CabinetDetailContent() {
                   <button
                     type="button"
                     onClick={() => setEditCabinetModal({ ...editCabinetModal, isOpen: false })}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-colors"
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={editCabinetModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition-colors"
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md flex items-center gap-1.5 shadow-sm transition-colors"
                   >
                     {editCabinetModal.submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>Simpan Perubahan</span>
@@ -1023,7 +1038,7 @@ function CabinetDetailContent() {
         {/* Modal: Cetak QR Code Keping Emas */}
         {itemQrModal.isOpen && itemQrModal.item && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-xs w-full p-6 shadow-2xl text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-xs w-full p-6 shadow-2xl text-center">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Printer className="w-4 h-4" />
@@ -1038,7 +1053,7 @@ function CabinetDetailContent() {
               </div>
 
               {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-2xl border-2 border-dashed border-slate-200 inline-block w-full text-center">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
                 <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1 mb-2">
                   PEGADAIAN SMART VAULT &bull; HO CENTRAL
                 </div>
@@ -1047,10 +1062,10 @@ function CabinetDetailContent() {
                   <img
                     src={itemQrModal.item.qrDataUrl}
                     alt={itemQrModal.item.qrCode}
-                    className="w-36 h-36 mx-auto mb-2 bg-white p-2 rounded-xl border border-slate-200"
+                    className="w-36 h-36 mx-auto mb-2 bg-white p-2 rounded-md border border-slate-200"
                   />
                 ) : (
-                  <div className="w-36 h-36 mx-auto bg-white border border-slate-200 rounded-xl flex items-center justify-center mb-2">
+                  <div className="w-36 h-36 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-2">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1072,7 +1087,7 @@ function CabinetDetailContent() {
 
               <button
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Label Stiker QR Emas</span>
@@ -1084,7 +1099,7 @@ function CabinetDetailContent() {
         {/* Modal: Cetak QR Code Laci (Drawer) */}
         {drawerQrModal.isOpen && drawerQrModal.drawer && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Printer className="w-4 h-4" />
@@ -1099,7 +1114,7 @@ function CabinetDetailContent() {
               </div>
 
               {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-2xl border-2 border-dashed border-slate-200 inline-block w-full text-center">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
                 <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
                   PEGADAIAN SMART VAULT &bull; HO CENTRAL
                 </div>
@@ -1108,10 +1123,10 @@ function CabinetDetailContent() {
                   <img
                     src={drawerQrModal.drawer.qrDataUrl}
                     alt={drawerQrModal.drawer.code}
-                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-xl border border-slate-200"
+                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
                   />
                 ) : (
-                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-xl flex items-center justify-center mb-3">
+                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1139,7 +1154,7 @@ function CabinetDetailContent() {
 
               <button
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Laci</span>
@@ -1151,7 +1166,7 @@ function CabinetDetailContent() {
         {/* Modal: Cetak QR Code Slot Modular */}
         {slotQrModal.isOpen && slotQrModal.slot && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
                 <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
                   <Printer className="w-4 h-4" />
@@ -1166,7 +1181,7 @@ function CabinetDetailContent() {
               </div>
 
               {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-2xl border-2 border-dashed border-slate-200 inline-block w-full text-center">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
                 <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
                   PEGADAIAN SMART VAULT &bull; HO CENTRAL
                 </div>
@@ -1175,10 +1190,10 @@ function CabinetDetailContent() {
                   <img
                     src={slotQrModal.slot.qrDataUrl}
                     alt={slotQrModal.slot.qrCode}
-                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-xl border border-slate-200"
+                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
                   />
                 ) : (
-                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-xl flex items-center justify-center mb-3">
+                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1206,7 +1221,7 @@ function CabinetDetailContent() {
 
               <button
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Slot</span>
@@ -1218,7 +1233,7 @@ function CabinetDetailContent() {
         {/* Modal: Ubah Tipe Modular Slot (BIG_DRAWER <-> SMALL_CLUSTER) */}
         {slotModal.isOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Sliders className="w-4 h-4 text-emerald-700" />
@@ -1233,7 +1248,7 @@ function CabinetDetailContent() {
               </div>
 
               {slotModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
+                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{slotModal.error}</span>
                 </div>
@@ -1248,7 +1263,7 @@ function CabinetDetailContent() {
                   type="button"
                   onClick={() => handleModularSwitch('BIG_DRAWER')}
                   disabled={slotModal.submitting || slotModal.currentType === 'BIG_DRAWER'}
-                  className={`w-full p-4 rounded-xl border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'BIG_DRAWER'
+                  className={`w-full p-4 rounded-md border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'BIG_DRAWER'
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900 opacity-80 cursor-not-allowed'
                       : 'bg-white border-slate-200 hover:border-emerald-600 text-slate-800'
                     }`}
@@ -1266,7 +1281,7 @@ function CabinetDetailContent() {
                   type="button"
                   onClick={() => handleModularSwitch('SMALL_CLUSTER')}
                   disabled={slotModal.submitting || slotModal.currentType === 'SMALL_CLUSTER'}
-                  className={`w-full p-4 rounded-xl border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'SMALL_CLUSTER'
+                  className={`w-full p-4 rounded-md border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'SMALL_CLUSTER'
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-900 opacity-80 cursor-not-allowed'
                       : 'bg-white border-slate-200 hover:border-emerald-600 text-slate-800'
                     }`}
@@ -1285,7 +1300,7 @@ function CabinetDetailContent() {
                 <button
                   type="button"
                   onClick={() => setSlotModal({ ...slotModal, isOpen: false })}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition-colors"
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-medium transition-colors"
                 >
                   Tutup
                 </button>

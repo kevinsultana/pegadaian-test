@@ -1,39 +1,84 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { ShoppingCart, Radio, CheckCircle2, Layers, Plus } from 'lucide-react';
+import {
+  PageHeader,
+  DataTable,
+  StatusBadge,
+  GoldEntityBadge,
+  EmptyState,
+} from '@/components/ui';
+import { ShoppingCart, Radio, CheckCircle2, Layers, Plus, RefreshCw } from 'lucide-react';
 
 export default function HubOrdersPage() {
   const { isReadOnly } = useAuth();
   const [tab, setTab] = useState('ORDERS'); // ORDERS | RECEIVE_RFID | QC_PUTAWAY
   const [orders, setOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
   const [newReq, setNewReq] = useState({ productCode: 'A', weightGrams: 10, qtyRequested: 30, notes: '' });
 
-  const [rcvForm, setRcvForm] = useState({ orderId: '', sealNo: 'SL-900101', sealBroken: false, executor1Id: '', executor2Id: '' });
-  const [rfidForm, setRfidForm] = useState({ orderId: '', itemId: '', epc: 'E28011606000020A1B000001' });
+  const [rcvForm, setRcvForm] = useState({
+    orderId: '',
+    sealNo: 'SL-900101',
+    sealBroken: false,
+    executor1Id: '',
+    executor2Id: '',
+  });
+  const [rfidForm, setRfidForm] = useState({
+    orderId: '',
+    itemId: '',
+    epc: 'E28011606000020A1B000001',
+  });
   const [qcForm, setQcForm] = useState({ itemId: '', actualWeight: '', actualPurity: '999.9' });
-  const [putawayForm, setPutawayForm] = useState({ itemId: '', drawerCode: '20-H1A-01-1-A1', woNumber: '' });
+  const [putawayForm, setPutawayForm] = useState({
+    itemId: '',
+    drawerCode: '20-H1A-01-1-A1',
+    woNumber: '',
+  });
 
-  const loadOrders = async () => {
+  const reloadOrders = useCallback(async () => {
+    setLoadingOrders(true);
     try {
       const res = await apiClient.get('/outlet/orders');
       const list = res.data?.orders || [];
       setOrders(list);
-      if (list.length > 0 && !rcvForm.orderId) {
-        setRcvForm((p) => ({ ...p, orderId: list[0].id }));
-        setRfidForm((p) => ({ ...p, orderId: list[0].id }));
+      if (list.length > 0) {
+        setRcvForm((p) => (p.orderId ? p : { ...p, orderId: list[0].id }));
+        setRfidForm((p) => (p.orderId ? p : { ...p, orderId: list[0].id }));
       }
     } catch {
       setOrders([]);
+    } finally {
+      setLoadingOrders(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadOrders();
+    let active = true;
+    apiClient
+      .get('/outlet/orders')
+      .then((res) => {
+        if (!active) return;
+        const list = res.data?.orders || [];
+        setOrders(list);
+        if (list.length > 0) {
+          setRcvForm((p) => (p.orderId ? p : { ...p, orderId: list[0].id }));
+          setRfidForm((p) => (p.orderId ? p : { ...p, orderId: list[0].id }));
+        }
+      })
+      .catch(() => {
+        if (active) setOrders([]);
+      })
+      .finally(() => {
+        if (active) setLoadingOrders(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleCreateDraft = async (e) => {
@@ -50,7 +95,7 @@ export default function HubOrdersPage() {
         ],
       });
       showToast.success(res.message);
-      loadOrders();
+      reloadOrders();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal membuat permintaan stok');
     }
@@ -60,7 +105,7 @@ export default function HubOrdersPage() {
     try {
       const res = await apiClient.patch(`/outlet/orders/${id}/${action}`);
       showToast.success(res.message);
-      loadOrders();
+      reloadOrders();
     } catch (err) {
       showToast.error(err.response?.data?.message || `Gagal ${action}`);
     }
@@ -71,7 +116,7 @@ export default function HubOrdersPage() {
     try {
       const res = await apiClient.patch(`/outlet/orders/${rcvForm.orderId}/receive`, rcvForm);
       showToast.success(res.message);
-      loadOrders();
+      reloadOrders();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal menerima barang di Hub');
     }
@@ -114,128 +159,388 @@ export default function HubOrdersPage() {
     }
   };
 
+  const orderColumns = [
+    {
+      key: 'id',
+      header: 'No. Order / WO-TRF',
+      render: (o) => <span className="font-mono font-semibold text-slate-900">{o.id}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (o) => <StatusBadge status={o.status} />,
+    },
+    {
+      key: 'actions',
+      header: 'Aksi',
+      className: 'text-right',
+      render: (o) => (
+        <div className="flex justify-end gap-2">
+          {!isReadOnly && o.status === 'DRAFT' && (
+            <button
+              type="button"
+              onClick={() => handleAction(o.id, 'submit-to-spv')}
+              className="h-9 sm:h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+            >
+              Ajukan ke Kepala Hub
+            </button>
+          )}
+          {!isReadOnly && o.status === 'PENDING_OUTLET_SPV' && (
+            <button
+              type="button"
+              onClick={() => handleAction(o.id, 'approve-outlet')}
+              className="h-9 sm:h-8 px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+            >
+              Sahkan & Kirim ke Vault
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const inputCls =
+    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <ShoppingCart className="w-6 h-6 text-emerald-700" />
-            Transfer dari Vault (WO-TRF), Pairing RFID & QC Hub (TVH / TQH)
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Permintaan stok ke Vault → Receiving Hub (20-R1x) → Pairing RFID 1:1:1 (20-T1x) → QC Hub → Putaway Brankas (20-H1x)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'ORDERS', label: '1. Permintaan WO-TRF ke Vault' },
-            { id: 'RECEIVE_RFID', label: '2. Receiving (20-R1x) & Pairing RFID' },
-            { id: 'QC_PUTAWAY', label: '3. QC Hub (20-T1x) & Putaway (20-H1x)' },
-          ].map((t) => (
+      <div className="space-y-5">
+        <PageHeader
+          title="Transfer dari Vault (WO-TRF), Pairing RFID & QC Hub"
+          subtitle="Permintaan stok ke Vault → Receiving Hub (20-R1x) → Pairing RFID 1:1:1 (20-T1x) → QC Hub → Putaway Brankas (20-H1x)."
+          breadcrumbs={[{ label: 'Hub Operasional' }, { label: 'Order Transfer & QC Hub' }]}
+          actions={
             <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border border-slate-200'}`}
+              type="button"
+              onClick={reloadOrders}
+              className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              {t.label}
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
+              Muat Ulang
             </button>
-          ))}
+          }
+        />
+
+        <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap gap-1.5">
+          {[
+            { id: 'ORDERS', label: '1. Permintaan WO-TRF ke Vault', icon: ShoppingCart },
+            { id: 'RECEIVE_RFID', label: '2. Receiving (20-R1x) & Pairing RFID', icon: Radio },
+            { id: 'QC_PUTAWAY', label: '3. QC Hub (20-T1x) & Putaway (20-H1x)', icon: CheckCircle2 },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`h-11 sm:h-9 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  active ? 'bg-[#006838] text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
         </div>
 
         {tab === 'ORDERS' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
             {!isReadOnly && (
-              <form onSubmit={handleCreateDraft} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3 text-xs">
-                <h2 className="text-sm font-bold flex items-center gap-1.5"><Plus className="w-4 h-4 text-emerald-700" /> Buat Permintaan Stok (1 WO = 1 Produk)</h2>
-                <select value={newReq.productCode} onChange={(e) => setNewReq({ ...newReq, productCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                  <option value="A">Produk A</option>
-                  <option value="B">Produk B</option>
-                  <option value="C">Produk C</option>
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="number" value={newReq.weightGrams} onChange={(e) => setNewReq({ ...newReq, weightGrams: e.target.value })} placeholder="Gram" className="px-3 py-2 rounded-xl border" />
-                  <input type="number" value={newReq.qtyRequested} onChange={(e) => setNewReq({ ...newReq, qtyRequested: e.target.value })} placeholder="Qty" className="px-3 py-2 rounded-xl border" />
+              <form onSubmit={handleCreateDraft} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                  <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Plus className="w-4 h-4 text-[#006838]" /> Buat Permintaan Stok
+                  </h2>
+                  <GoldEntityBadge>1 WO = 1 Produk</GoldEntityBadge>
                 </div>
-                <input placeholder="Catatan" value={newReq.notes} onChange={(e) => setNewReq({ ...newReq, notes: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-semibold">Buat Draft WO-TRF</button>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Produk Logam Mulia</label>
+                  <select
+                    value={newReq.productCode}
+                    onChange={(e) => setNewReq({ ...newReq, productCode: e.target.value })}
+                    className={inputCls}
+                  >
+                    <option value="A">Produk A</option>
+                    <option value="B">Produk B</option>
+                    <option value="C">Produk C</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Gramasi (g)</label>
+                    <input
+                      type="number"
+                      value={newReq.weightGrams}
+                      onChange={(e) => setNewReq({ ...newReq, weightGrams: e.target.value })}
+                      placeholder="10"
+                      className={`${inputCls} font-mono tabular-nums`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Qty Unit</label>
+                    <input
+                      type="number"
+                      value={newReq.qtyRequested}
+                      onChange={(e) => setNewReq({ ...newReq, qtyRequested: e.target.value })}
+                      placeholder="30"
+                      className={`${inputCls} font-mono tabular-nums`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Catatan</label>
+                  <input
+                    placeholder="Kebutuhan stok harian / display"
+                    value={newReq.notes}
+                    onChange={(e) => setNewReq({ ...newReq, notes: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold transition-colors"
+                >
+                  Buat Draft WO-TRF
+                </button>
               </form>
             )}
 
-            <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr>
-                    <th className="px-4 py-3">No. Order</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {orders.map((o) => (
-                    <tr key={o.id}>
-                      <td className="px-4 py-3 font-mono font-bold">{o.id}</td>
-                      <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold">{o.status}</span></td>
-                      <td className="px-4 py-3 text-right space-x-2">
-                        {!isReadOnly && o.status === 'DRAFT' && (
-                          <button onClick={() => handleAction(o.id, 'submit-to-spv')} className="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-[11px] font-semibold">Ajukan ke Kepala Hub</button>
-                        )}
-                        {!isReadOnly && o.status === 'PENDING_OUTLET_SPV' && (
-                          <button onClick={() => handleAction(o.id, 'approve-outlet')} className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold">Sahkan & Kirim ke Vault</button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className={isReadOnly ? 'lg:col-span-3' : 'lg:col-span-2'}>
+              <DataTable
+                columns={orderColumns}
+                rows={orders}
+                rowKey="id"
+                loading={loadingOrders}
+                emptyState={
+                  <EmptyState
+                    icon={ShoppingCart}
+                    title="Belum ada order WO-TRF"
+                    description="Buat permintaan stok draft ke Vault Pusat melalui formulir di samping."
+                  />
+                }
+              />
             </div>
           </div>
         )}
 
         {tab === 'RECEIVE_RFID' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-            <form onSubmit={handleReceive} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h2 className="text-sm font-bold">Receiving Hub (20-R1x) — Dual Control & Verifikasi Seal</h2>
-              <input required placeholder="No. Order / WO-TRF" value={rcvForm.orderId} onChange={(e) => setRcvForm({ ...rcvForm, orderId: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              <input required placeholder="No. Seal (SL-900101)" value={rcvForm.sealNo} onChange={(e) => setRcvForm({ ...rcvForm, sealNo: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-              <div className="grid grid-cols-2 gap-2">
-                <input placeholder="ID Pelaksana 1" value={rcvForm.executor1Id} onChange={(e) => setRcvForm({ ...rcvForm, executor1Id: e.target.value })} className="px-3 py-2 rounded-xl border" />
-                <input placeholder="ID Pelaksana 2" value={rcvForm.executor2Id} onChange={(e) => setRcvForm({ ...rcvForm, executor2Id: e.target.value })} className="px-3 py-2 rounded-xl border" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+            <form onSubmit={handleReceive} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+              <div className="pb-2.5 border-b border-slate-100">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Receiving Hub (20-R1x) — Dual Control & Verifikasi Seal
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Verifikasi integritas seal security bag sebelum membuka isi pengiriman Vault.
+                </p>
               </div>
-              <label className="flex items-center gap-2 text-rose-700 font-semibold">
-                <input type="checkbox" checked={rcvForm.sealBroken} onChange={(e) => setRcvForm({ ...rcvForm, sealBroken: e.target.checked })} />
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">No. Order / WO-TRF</label>
+                <input
+                  required
+                  placeholder="No. Order / WO-TRF"
+                  value={rcvForm.orderId}
+                  onChange={(e) => setRcvForm({ ...rcvForm, orderId: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nomor Seal</label>
+                <input
+                  required
+                  placeholder="SL-900101"
+                  value={rcvForm.sealNo}
+                  onChange={(e) => setRcvForm({ ...rcvForm, sealNo: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">ID Pelaksana 1</label>
+                  <input
+                    placeholder="Pelaksana 1"
+                    value={rcvForm.executor1Id}
+                    onChange={(e) => setRcvForm({ ...rcvForm, executor1Id: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">ID Pelaksana 2</label>
+                  <input
+                    placeholder="Pelaksana 2"
+                    value={rcvForm.executor2Id}
+                    onChange={(e) => setRcvForm({ ...rcvForm, executor2Id: e.target.value })}
+                    className={inputCls}
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-rose-700 font-semibold py-1">
+                <input
+                  type="checkbox"
+                  checked={rcvForm.sealBroken}
+                  onChange={(e) => setRcvForm({ ...rcvForm, sealBroken: e.target.checked })}
+                  className="w-4 h-4 rounded border-slate-300"
+                />
                 Laporkan Seal Rusak / Insiden (TVH-010)
               </label>
-              {!isReadOnly && <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Terima di 20-R1x</button>}
+              {!isReadOnly && (
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                >
+                  Terima di 20-R1x
+                </button>
+              )}
             </form>
 
-            <form onSubmit={handlePairRfid} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h2 className="text-sm font-bold flex items-center gap-1.5"><Radio className="w-4 h-4 text-emerald-700" /> Pairing Tag RFID (1 Serial : 1 QR : 1 EPC)</h2>
-              <input required placeholder="Serial Number" value={rfidForm.itemId} onChange={(e) => setRfidForm({ ...rfidForm, itemId: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              <input required placeholder="EPC Tag RFID (dari RfidTagPool Hub)" value={rfidForm.epc} onChange={(e) => setRfidForm({ ...rfidForm, epc: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              {!isReadOnly && <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Pair RFID & Pindah ke 20-T1x</button>}
+            <form onSubmit={handlePairRfid} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+              <div className="pb-2.5 border-b border-slate-100">
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Radio className="w-4 h-4 text-[#006838]" /> Pairing Tag RFID (1 Serial : 1 QR : 1 EPC)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Hubungkan serial emas fisik dengan tag EPC dari pool Hub sebelum dipindahkan ke 20-T1x.
+                </p>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <input
+                  required
+                  placeholder="Serial Number"
+                  value={rfidForm.itemId}
+                  onChange={(e) => setRfidForm({ ...rfidForm, itemId: e.target.value.toUpperCase() })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">EPC Tag RFID (RfidTagPool Hub)</label>
+                <input
+                  required
+                  placeholder="E28011606000020A1B000001"
+                  value={rfidForm.epc}
+                  onChange={(e) => setRfidForm({ ...rfidForm, epc: e.target.value.toUpperCase() })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                >
+                  Pair RFID & Pindah ke 20-T1x
+                </button>
+              )}
             </form>
           </div>
         )}
 
         {tab === 'QC_PUTAWAY' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-            <form onSubmit={handleHubQc} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h2 className="text-sm font-bold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" /> Quality Check Hub (20-T1x)</h2>
-              <input required placeholder="Serial Number" value={qcForm.itemId} onChange={(e) => setQcForm({ ...qcForm, itemId: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              <div className="grid grid-cols-2 gap-2">
-                <input required type="number" step="0.001" placeholder="Berat Aktual (g)" value={qcForm.actualWeight} onChange={(e) => setQcForm({ ...qcForm, actualWeight: e.target.value })} className="px-3 py-2 rounded-xl border" />
-                <input required placeholder="Kadar (999.9)" value={qcForm.actualPurity} onChange={(e) => setQcForm({ ...qcForm, actualPurity: e.target.value })} className="px-3 py-2 rounded-xl border" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+            <form onSubmit={handleHubQc} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+              <div className="pb-2.5 border-b border-slate-100">
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#006838]" /> Quality Check Hub (20-T1x)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  PASSED diteruskan ke Staging 20-S1x, DEFECT otomatis dipindahkan ke Karantina 20-Q1x.
+                </p>
               </div>
-              {!isReadOnly && <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Submit QC Hub (PASSED → 20-S1x / DEFECT → 20-Q1x)</button>}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <input
+                  required
+                  placeholder="Serial Number"
+                  value={qcForm.itemId}
+                  onChange={(e) => setQcForm({ ...qcForm, itemId: e.target.value.toUpperCase() })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Berat Aktual (g)</label>
+                  <input
+                    required
+                    type="number"
+                    step="0.001"
+                    placeholder="10.000"
+                    value={qcForm.actualWeight}
+                    onChange={(e) => setQcForm({ ...qcForm, actualWeight: e.target.value })}
+                    className={`${inputCls} font-mono tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Kadar (‰)</label>
+                  <input
+                    required
+                    placeholder="999.9"
+                    value={qcForm.actualPurity}
+                    onChange={(e) => setQcForm({ ...qcForm, actualPurity: e.target.value })}
+                    className={`${inputCls} font-mono tabular-nums`}
+                  />
+                </div>
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                >
+                  Submit QC Hub (PASSED → 20-S1x / DEFECT → 20-Q1x)
+                </button>
+              )}
             </form>
 
-            <form onSubmit={handleHubPutaway} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h2 className="text-sm font-bold flex items-center gap-1.5"><Layers className="w-4 h-4 text-indigo-700" /> Putaway Hub (20-S1x → Brankas 20-H1x)</h2>
-              <input required placeholder="Serial Number" value={putawayForm.itemId} onChange={(e) => setPutawayForm({ ...putawayForm, itemId: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              <input required placeholder="Bin Tujuan (20-H1A-01-1-A1)" value={putawayForm.drawerCode} onChange={(e) => setPutawayForm({ ...putawayForm, drawerCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              <input placeholder="No. WO-PTW (opsional)" value={putawayForm.woNumber} onChange={(e) => setPutawayForm({ ...putawayForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-              {!isReadOnly && <button type="submit" className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold">Simpan ke Brankas Hub</button>}
+            <form onSubmit={handleHubPutaway} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+              <div className="pb-2.5 border-b border-slate-100">
+                <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-[#006838]" /> Putaway Hub (20-S1x → Brankas 20-H1x)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Tempatkan item lolos QC ke bin brankas Hub sesuai produk dan kepemilikan zona.
+                </p>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <input
+                  required
+                  placeholder="Serial Number"
+                  value={putawayForm.itemId}
+                  onChange={(e) => setPutawayForm({ ...putawayForm, itemId: e.target.value.toUpperCase() })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Bin Tujuan</label>
+                <input
+                  required
+                  placeholder="20-H1A-01-1-A1"
+                  value={putawayForm.drawerCode}
+                  onChange={(e) => setPutawayForm({ ...putawayForm, drawerCode: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">No. WO-PTW (opsional)</label>
+                <input
+                  placeholder="WO-PTW-..."
+                  value={putawayForm.woNumber}
+                  onChange={(e) => setPutawayForm({ ...putawayForm, woNumber: e.target.value })}
+                  className={`${inputCls} font-mono`}
+                />
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="submit"
+                  className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                >
+                  Simpan ke Brankas Hub
+                </button>
+              )}
             </form>
           </div>
         )}

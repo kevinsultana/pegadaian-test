@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Radio,
   Sliders,
-  Sparkles,
   QrCode,
   Box,
   CheckCircle2,
@@ -24,8 +23,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import Link from 'next/link';
-import toast from 'react-hot-toast';
-import Swal from 'sweetalert2';
+import { showToast } from '@/lib/alerts';
+import { GoldEntityBadge } from '@/components/ui';
 
 export default function OutletCabinetDetailPage({ params }) {
   const unwrappedParams = use(params);
@@ -70,21 +69,39 @@ export default function OutletCabinetDetailPage({ params }) {
       const cab = res.data?.cabinet;
       setCabinet(cab);
 
-      // Default pilih laci pertama jika belum ada yang dipilih
       if (cab?.drawers?.length > 0 && !selectedDrawerId) {
         setSelectedDrawerId(cab.drawers[0].id);
       }
     } catch (err) {
       console.error(err);
-      toast.error('Gagal memuat detail lemari RFID');
+      showToast.error('Gagal memuat detail lemari RFID');
     } finally {
       setLoading(false);
     }
   }, [code, selectedDrawerId]);
 
   useEffect(() => {
-    loadCabinetDetail();
-  }, [loadCabinetDetail]);
+    let active = true;
+    apiRequest(`/outlet/cabinets/${code}`)
+      .then((res) => {
+        if (!active) return;
+        const cab = res.data?.cabinet;
+        setCabinet(cab);
+        if (cab?.drawers?.length > 0) {
+          setSelectedDrawerId((prev) => prev || cab.drawers[0].id);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (active) showToast.error('Gagal memuat detail lemari RFID');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [code]);
 
   const activeDrawer = cabinet?.drawers?.find((d) => d.id === selectedDrawerId) || cabinet?.drawers?.[0];
 
@@ -115,12 +132,12 @@ export default function OutletCabinetDetailPage({ params }) {
         body: JSON.stringify(formData),
       });
 
-      toast.success(`Konfigurasi Laci ${drawer.code} berhasil diperbarui`);
+      showToast.success(`Konfigurasi Laci ${drawer.code} berhasil diperbarui`);
       setEditDrawerModal({ isOpen: false, drawer: null, submitting: false, formData: {} });
       loadCabinetDetail();
     } catch (err) {
       console.error(err);
-      toast.error(err.message || 'Gagal mengubah konfigurasi laci');
+      showToast.error(err.message || 'Gagal mengubah konfigurasi laci');
       setEditDrawerModal((prev) => ({ ...prev, submitting: false }));
     }
   };
@@ -135,10 +152,10 @@ export default function OutletCabinetDetailPage({ params }) {
         body: JSON.stringify({ drawerId: drw.id, drawerCode: drw.code }),
       });
       setPingModal({ isOpen: true, scanning: false, result: res.data });
-      toast.success(`Antena ${drw.rfidAntenna} berhasil memindai seluruh slot baki!`);
+      showToast.success(`Antena ${drw.rfidAntenna} berhasil memindai seluruh slot baki!`);
     } catch (err) {
       console.error(err);
-      toast.error('Gagal memindai sensor antena');
+      showToast.error('Gagal memindai sensor antena');
       setPingModal((prev) => ({ ...prev, scanning: false }));
     }
   };
@@ -249,7 +266,7 @@ export default function OutletCabinetDetailPage({ params }) {
           <div className="flex items-center gap-3">
             <Link
               href="/outlet/cabinets"
-              className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 shadow-sm transition-colors"
+              className="p-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 shadow-sm transition-colors"
               title="Kembali ke Daftar Lemari"
             >
               <ArrowLeft size={16} />
@@ -270,7 +287,7 @@ export default function OutletCabinetDetailPage({ params }) {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setQrModal(true)}
-              className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition-colors"
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold rounded-md flex items-center gap-1.5 shadow-sm transition-colors"
             >
               <QrCode size={14} className="text-emerald-700" />
               <span>Label QR Lemari</span>
@@ -279,7 +296,7 @@ export default function OutletCabinetDetailPage({ params }) {
         </div>
 
         {/* Overview Stats Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm text-xs">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-4 rounded-lg border border-slate-200 shadow-sm text-xs">
           <div>
             <span className="text-slate-400 text-[10px] block font-medium">Total Laci Modular</span>
             <span className="text-base font-bold text-slate-900">{cabinet.slots?.length || 10} Laci RFID</span>
@@ -303,7 +320,7 @@ export default function OutletCabinetDetailPage({ params }) {
         </div>
 
         {/* 10 Drawers Tabs Bar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-3">
+        <div className="bg-white rounded-lg border border-slate-200 p-3 shadow-sm space-y-3">
           <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
             <span className="font-bold text-slate-800 flex items-center gap-1.5">
               <Layers size={14} className="text-emerald-700" />
@@ -323,7 +340,7 @@ export default function OutletCabinetDetailPage({ params }) {
                   type="button"
                   key={drw.id}
                   onClick={() => setSelectedDrawerId(drw.id)}
-                  className={`px-3.5 py-2.5 rounded-xl border text-left whitespace-nowrap transition-all flex flex-col gap-0.5 min-w-32.5 ${isSelected
+                  className={`px-3.5 py-2.5 rounded-md border text-left whitespace-nowrap transition-all flex flex-col gap-0.5 min-w-32.5 ${isSelected
                       ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm font-semibold'
                       : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
                     }`}
@@ -348,7 +365,7 @@ export default function OutletCabinetDetailPage({ params }) {
 
         {/* Selected Drawer Header & Configuration Panel */}
         {activeDrawer && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2">
@@ -379,16 +396,16 @@ export default function OutletCabinetDetailPage({ params }) {
                 <button
                   type="button"
                   onClick={() => handlePingAntenna(activeDrawer)}
-                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
-                  <Radio size={13} className="animate-pulse text-emerald-700" />
+                  <Radio size={13} className="text-[#006838]" />
                   <span>Ping Antena RFID</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleOpenEditDrawer(activeDrawer)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
                   <Edit2 size={12} />
                   <span>Ubah Konfigurasi Baki</span>
@@ -405,7 +422,7 @@ export default function OutletCabinetDetailPage({ params }) {
                   placeholder="Cari No. Seri / Brand pada grid..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
@@ -420,7 +437,7 @@ export default function OutletCabinetDetailPage({ params }) {
             </div>
 
             {/* THE CORE: 6 Rows x 55 Items Grid Visualizer */}
-            <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 overflow-x-auto space-y-3">
+            <div className="border border-slate-200 rounded-md p-4 bg-slate-50/70 overflow-x-auto space-y-3">
               <div className="text-[11px] text-slate-500 font-medium">
                 Peta Fisik Grid ({rowsCount} Baris x {colsCount} Kolom = {drawerCapacity} Slot Baki):
               </div>
@@ -496,15 +513,15 @@ export default function OutletCabinetDetailPage({ params }) {
         {/* MODAL: Item Detail Pop-up */}
         {selectedItem && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 text-xs space-y-4">
+            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-5 text-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
+                  <div className="p-2 rounded-md bg-emerald-100 text-emerald-800">
                     <Box size={16} />
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900 text-sm">{selectedItem.id}</h3>
-                    <span className="text-[11px] text-emerald-700 font-semibold">{selectedItem.brand} {selectedItem.weight}g</span>
+                    <GoldEntityBadge>{selectedItem.brand} {selectedItem.weight}g</GoldEntityBadge>
                   </div>
                 </div>
                 <button
@@ -515,7 +532,7 @@ export default function OutletCabinetDetailPage({ params }) {
                 </button>
               </div>
 
-              <div className="space-y-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div className="space-y-2.5 bg-slate-50 p-3 rounded-md border border-slate-200">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Nomor Seri:</span>
                   <span className="font-mono font-bold text-slate-900">{selectedItem.id}</span>
@@ -542,7 +559,7 @@ export default function OutletCabinetDetailPage({ params }) {
                 <button
                   type="button"
                   onClick={() => setSelectedItem(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs"
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold text-xs"
                 >
                   Tutup
                 </button>
@@ -554,7 +571,7 @@ export default function OutletCabinetDetailPage({ params }) {
         {/* MODAL: Edit Konfigurasi Laci */}
         {editDrawerModal.isOpen && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 text-xs space-y-4">
+            <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 text-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <h3 className="font-bold text-slate-900 text-sm">
                   Ubah Konfigurasi Baki: {editDrawerModal.drawer?.code}
@@ -656,14 +673,14 @@ export default function OutletCabinetDetailPage({ params }) {
                   <button
                     type="button"
                     onClick={() => setEditDrawerModal({ ...editDrawerModal, isOpen: false })}
-                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl"
+                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-md"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={editDrawerModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-semibold flex items-center gap-1.5"
+                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-semibold flex items-center gap-1.5"
                   >
                     {editDrawerModal.submitting && <Loader2 size={13} className="animate-spin" />}
                     <span>Simpan Perubahan</span>
@@ -677,15 +694,15 @@ export default function OutletCabinetDetailPage({ params }) {
         {/* MODAL: QR Code Lemari Print */}
         {qrModal && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
+            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <span className="font-bold text-slate-800">Label QR Lemari RFID</span>
                 <button onClick={() => setQrModal(false)} className="text-slate-400 font-bold text-lg">×</button>
               </div>
 
-              <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-200 rounded-xl">
+              <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-200 rounded-md">
                 {cabinet.qrDataUrl && (
-                  <img src={cabinet.qrDataUrl} alt={cabinet.code} className="w-40 h-40 mx-auto mb-2 bg-white p-2 rounded-xl border border-slate-200" />
+                  <img src={cabinet.qrDataUrl} alt={cabinet.code} className="w-40 h-40 mx-auto mb-2 bg-white p-2 rounded-md border border-slate-200" />
                 )}
                 <div className="font-mono font-bold text-sm text-slate-900">{cabinet.code}</div>
                 <div className="text-slate-600 font-semibold mt-0.5">{cabinet.name}</div>
@@ -696,14 +713,14 @@ export default function OutletCabinetDetailPage({ params }) {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl"
+                  className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md"
                 >
                   Cetak Stiker
                 </button>
                 <button
                   type="button"
                   onClick={() => setQrModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl"
+                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-md"
                 >
                   Tutup
                 </button>
@@ -715,7 +732,7 @@ export default function OutletCabinetDetailPage({ params }) {
         {/* MODAL: Ping Antena Sensor Result */}
         {pingModal.isOpen && (
           <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
+            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <span className="font-bold text-slate-800">Hasil Pemindaian Antena RFID</span>
                 <button onClick={() => setPingModal({ isOpen: false, scanning: false, result: null })} className="text-slate-400 font-bold text-lg">×</button>
@@ -728,7 +745,7 @@ export default function OutletCabinetDetailPage({ params }) {
                 </div>
               ) : pingModal.result ? (
                 <div className="space-y-3 text-left">
-                  <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 space-y-1">
+                  <div className="p-3 bg-emerald-50 rounded-md border border-emerald-200 space-y-1">
                     <div className="font-bold text-emerald-950">{pingModal.result.drawerName}</div>
                     <div className="text-emerald-800 text-[11px]">
                       Antena: <strong>{pingModal.result.antenna}</strong> • Frekuensi: {pingModal.result.frequency}
@@ -748,7 +765,7 @@ export default function OutletCabinetDetailPage({ params }) {
                 <button
                   type="button"
                   onClick={() => setPingModal({ isOpen: false, scanning: false, result: null })}
-                  className="px-4 py-2 bg-emerald-700 text-white font-semibold rounded-xl"
+                  className="px-4 py-2 bg-emerald-700 text-white font-semibold rounded-md"
                 >
                   Selesai
                 </button>

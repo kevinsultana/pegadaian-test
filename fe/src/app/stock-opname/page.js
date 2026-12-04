@@ -1,15 +1,32 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
-import { showToast } from '@/lib/alerts';
-import { ClipboardCheck, Plus, Snowflake, ScanLine, FileCheck2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { showToast, confirmAction } from '@/lib/alerts';
+import {
+  PageHeader,
+  StatCard,
+  StatusBadge,
+  Modal,
+  EmptyState,
+} from '@/components/ui';
+import {
+  ClipboardCheck,
+  Plus,
+  Snowflake,
+  ScanLine,
+  AlertTriangle,
+  CheckCircle2,
+  FileCheck2,
+  RefreshCw,
+} from 'lucide-react';
 
 export default function StockOpnamePage() {
   const { user, isReadOnly } = useAuth();
   const [plans, setPlans] = useState([]);
+  const [loadingPlans, setLoadingPlans] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [variance, setVariance] = useState(null);
   const [showNew, setShowNew] = useState(false);
@@ -38,28 +55,47 @@ export default function StockOpnamePage() {
     evidenceUrl: '',
   });
 
-  const loadPlans = async () => {
+  const reloadPlans = useCallback(async () => {
+    setLoadingPlans(true);
     try {
       const res = await apiClient.get('/stock-opname');
       setPlans(res.data || []);
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal memuat rencana Stock Opname');
+    } finally {
+      setLoadingPlans(false);
     }
-  };
+  }, []);
 
-  const loadPlanDetail = async (id) => {
+  const loadPlanDetail = useCallback(async (id) => {
     try {
-      const res = await apiClient.get(`/stock-opname/${id}`);
+      const [res, vRes] = await Promise.all([
+        apiClient.get(`/stock-opname/${id}`),
+        apiClient.get(`/stock-opname/${id}/variance`),
+      ]);
       setSelectedPlan(res.data);
-      const vRes = await apiClient.get(`/stock-opname/${id}/variance`);
       setVariance(vRes.data);
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal memuat detail opname');
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadPlans();
+    let active = true;
+    apiClient
+      .get('/stock-opname')
+      .then((res) => {
+        if (active) setPlans(res.data || []);
+      })
+      .catch((err) => {
+        if (active) showToast.error(err.response?.data?.message || 'Gagal memuat rencana Stock Opname');
+      })
+      .finally(() => {
+        if (active) setLoadingPlans(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleCreatePlan = async (e) => {
@@ -68,17 +104,35 @@ export default function StockOpnamePage() {
       const res = await apiClient.post('/stock-opname', newForm);
       showToast.success(res.message);
       setShowNew(false);
-      loadPlans();
+      reloadPlans();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal membuat rencana opname');
     }
   };
 
   const handleAction = async (id, action) => {
+    if (action === 'freeze') {
+      const ok = await confirmAction({
+        title: 'Freeze & Ambil Snapshot Opname?',
+        text: 'Mutasi pada lemari ruang lingkup opname akan dibekukan sementara hingga opname selesai.',
+        confirmText: 'Freeze & Snapshot',
+        tone: 'warn',
+      });
+      if (!ok) return;
+    } else if (action === 'close') {
+      const ok = await confirmAction({
+        title: 'Tutup Opname & Terbitkan BASO?',
+        text: 'Pastikan seluruh selisih/adjustment telah disetujui sebelum menerbitkan BASO.',
+        confirmText: 'Close & Terbitkan BASO',
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+
     try {
       const res = await apiClient.post(`/stock-opname/${id}/${action}`);
       showToast.success(res.message);
-      loadPlans();
+      reloadPlans();
       loadPlanDetail(id);
     } catch (err) {
       showToast.error(err.response?.data?.message || `Gagal ${action}`);
@@ -95,7 +149,7 @@ export default function StockOpnamePage() {
     try {
       const res = await apiClient.post(`/stock-opname/${selectedPlan.id}/count`, countForm);
       showToast.success(res.message);
-      setCountForm({ ...countForm, itemId: '', photoUrl: '' });
+      setCountForm((prev) => ({ ...prev, itemId: '', photoUrl: '' }));
       loadPlanDetail(selectedPlan.id);
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal mencatat count');
@@ -111,10 +165,10 @@ export default function StockOpnamePage() {
         amountIdr: Number(adjForm.amountIdr),
       });
       showToast.success(res.message);
-      setAdjForm({ ...adjForm, itemId: '', rootCauseDetails: '' });
+      setAdjForm((prev) => ({ ...prev, itemId: '', rootCauseDetails: '' }));
       loadPlanDetail(selectedPlan.id);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal membuat adjustment');
+      showToast.error(err.response?.data?.message || 'Gagal mengajukan adjustment');
     }
   };
 
@@ -122,80 +176,141 @@ export default function StockOpnamePage() {
     try {
       const res = await apiClient.post(`/stock-opname/adjustments/${adjId}/approve`);
       showToast.success(res.message);
-      loadPlanDetail(selectedPlan.id);
+      if (selectedPlan) loadPlanDetail(selectedPlan.id);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal menyetujui adjustment');
+      showToast.error(err.response?.data?.message || 'Gagal approve adjustment');
     }
   };
 
+  const inputCls =
+    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <ClipboardCheck className="w-6 h-6 text-emerald-700" />
-              Stock Opname, Freeze & BASO (UAT-02)
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              4 Metode (FULL, CYCLE_ABC, SURPRISE, EXCEPTION), Freeze & Suspend WO, Blind Count (QR/RFID/Manual+Foto), Recount, Adjustment Berjenjang, & BASO
-            </p>
-          </div>
-          {!isReadOnly && (
-            <button
-              onClick={() => setShowNew(true)}
-              className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Buat Rencana Opname
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900">Daftar Rencana Opname</h2>
-            <div className="space-y-2">
-              {plans.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => loadPlanDetail(p.id)}
-                  className={`p-3 rounded-xl border cursor-pointer text-xs transition ${selectedPlan?.id === p.id ? 'border-emerald-600 bg-emerald-50/50' : 'border-slate-200 hover:bg-slate-50'}`}
+      <div className="space-y-5">
+        <PageHeader
+          title="Stock Opname, Blind Count, Adjustment & BASO"
+          subtitle="4 Metode (FULL, CYCLE_ABC, SURPRISE, EXCEPTION), Freeze & Suspend WO, Blind Count (QR/RFID/Manual+Foto), Recount, Adjustment Berjenjang, & BASO."
+          breadcrumbs={[{ label: 'Kontrol & Audit' }, { label: 'Stock Opname' }]}
+          actions={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={reloadPlans}
+                className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingPlans ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => setShowNew(true)}
+                  className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold transition-colors"
                 >
-                  <div className="flex items-center justify-between font-bold text-slate-900">
-                    <span>{p.planNumber}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px]">{p.status}</span>
-                  </div>
-                  <div className="text-slate-500 mt-1">
-                    Metode: {p.method} • Blind: {p.isBlindCount ? 'Ya' : 'Tidak'}
-                  </div>
-                  {p.basoNumber && <div className="text-emerald-700 font-semibold mt-1">BASO: {p.basoNumber}</div>}
-                </div>
-              ))}
+                  <Plus className="w-4 h-4" /> Buat Rencana Opname
+                </button>
+              )}
             </div>
+          }
+        />
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          {/* Daftar Rencana Opname */}
+          <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                <ClipboardCheck className="w-4 h-4 text-[#006838]" /> Daftar Rencana Opname
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500 tabular-nums">{plans.length} rencana</span>
+            </div>
+
+            {loadingPlans ? (
+              <div className="py-8 text-center text-xs text-slate-500">Memuat daftar opname...</div>
+            ) : plans.length === 0 ? (
+              <EmptyState
+                icon={ClipboardCheck}
+                title="Belum ada rencana opname"
+                description="Buat rencana opname baru untuk memulai siklus pencacahan fisik."
+              />
+            ) : (
+              <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-0.5">
+                {plans.map((p) => {
+                  const selected = selectedPlan?.id === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => loadPlanDetail(p.id)}
+                      className={`w-full text-left p-3 rounded-md border text-xs transition-colors ${
+                        selected
+                          ? 'border-[#006838] bg-emerald-50/40 ring-1 ring-[#006838]/30'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-slate-900">{p.planNumber}</span>
+                        <StatusBadge status={p.status} />
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-1">
+                        Metode: <span className="font-medium text-slate-700">{p.method}</span> • Blind:{' '}
+                        <span className="font-medium text-slate-700">{p.isBlindCount ? 'Ya' : 'Tidak'}</span>
+                      </div>
+                      {p.basoNumber && (
+                        <div className="text-[11px] font-mono text-[#006838] font-semibold mt-1">
+                          BASO: {p.basoNumber}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
+          {/* Detail & Eksekusi Plan */}
           <div className="lg:col-span-2 space-y-4">
             {selectedPlan ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-                  <div>
-                    <div className="text-base font-bold text-slate-900">{selectedPlan.planNumber}</div>
+              <div className="bg-white rounded-lg border border-slate-200 p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-base font-bold text-slate-900">{selectedPlan.planNumber}</span>
+                      <StatusBadge status={selectedPlan.status} />
+                    </div>
                     <div className="text-xs text-slate-500">
-                      Status: <b>{selectedPlan.status}</b> • Gudang {selectedPlan.warehouseCode} • Blind Count: {selectedPlan.blindCountActive ? 'AKTIF (Saldo Disembunyikan)' : 'Terbuka'}
+                      Gudang <span className="font-mono font-semibold text-slate-700">{selectedPlan.warehouseCode}</span> • Blind Count:{' '}
+                      <span className="font-semibold text-slate-700">
+                        {selectedPlan.blindCountActive ? 'AKTIF (Saldo Sistem Disembunyikan)' : 'Terbuka'}
+                      </span>
                     </div>
                   </div>
                   {!isReadOnly && (
                     <div className="flex flex-wrap gap-2">
                       {selectedPlan.status === 'DRAFT' && (
-                        <button onClick={() => handleAction(selectedPlan.id, 'approve')} className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold">Approve</button>
+                        <button
+                          type="button"
+                          onClick={() => handleAction(selectedPlan.id, 'approve')}
+                          className="h-10 sm:h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+                        >
+                          Approve
+                        </button>
                       )}
                       {['DRAFT', 'APPROVED'].includes(selectedPlan.status) && (
-                        <button onClick={() => handleAction(selectedPlan.id, 'freeze')} className="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAction(selectedPlan.id, 'freeze')}
+                          className="h-10 sm:h-8 px-3 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
                           <Snowflake className="w-3.5 h-3.5" /> Freeze & Snapshot
                         </button>
                       )}
                       {['IN_PROGRESS', 'RECOUNTING', 'COUNTING_DONE'].includes(selectedPlan.status) && (
-                        <button onClick={() => handleAction(selectedPlan.id, 'close')} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAction(selectedPlan.id, 'close')}
+                          className="h-10 sm:h-8 px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
                           <FileCheck2 className="w-3.5 h-3.5" /> Close & Terbitkan BASO
                         </button>
                       )}
@@ -205,66 +320,125 @@ export default function StockOpnamePage() {
 
                 {/* Form Blind Count / Recount */}
                 {!isReadOnly && ['IN_PROGRESS', 'RECOUNTING'].includes(selectedPlan.status) && (
-                  <form onSubmit={handleRecordCount} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <ScanLine className="w-4 h-4 text-emerald-700" />
+                  <form onSubmit={handleRecordCount} className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                      <ScanLine className="w-4 h-4 text-[#006838]" />
                       Input Counting (Blind Count / Recount / Fallback Manual)
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      <input required placeholder="Lokasi Bin (10-V1A-02-3-B2)" value={countForm.drawerCode} onChange={(e) => setCountForm({ ...countForm, drawerCode: e.target.value })} className="px-3 py-2 rounded-lg border bg-white" />
-                      <input required placeholder="Serial Emas" value={countForm.itemId} onChange={(e) => setCountForm({ ...countForm, itemId: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-lg border bg-white font-mono" />
-                      <select value={countForm.countRound} onChange={(e) => setCountForm({ ...countForm, countRound: Number(e.target.value) })} className="px-3 py-2 rounded-lg border bg-white">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                      <input
+                        required
+                        placeholder="Lokasi Bin (10-V1A-02-3-B2)"
+                        value={countForm.drawerCode}
+                        onChange={(e) => setCountForm({ ...countForm, drawerCode: e.target.value })}
+                        className={`${inputCls} font-mono`}
+                      />
+                      <input
+                        required
+                        placeholder="Serial Emas"
+                        value={countForm.itemId}
+                        onChange={(e) => setCountForm({ ...countForm, itemId: e.target.value.toUpperCase() })}
+                        className={`${inputCls} font-mono`}
+                      />
+                      <select
+                        value={countForm.countRound}
+                        onChange={(e) => setCountForm({ ...countForm, countRound: Number(e.target.value) })}
+                        className={inputCls}
+                      >
                         <option value={1}>Hitung Awal (Round 1)</option>
                         <option value={2}>Recount (Tim Berbeda)</option>
                       </select>
-                      <select value={countForm.scanMethod} onChange={(e) => setCountForm({ ...countForm, scanMethod: e.target.value })} className="px-3 py-2 rounded-lg border bg-white">
+                      <select
+                        value={countForm.scanMethod}
+                        onChange={(e) => setCountForm({ ...countForm, scanMethod: e.target.value })}
+                        className={inputCls}
+                      >
                         <option value="QR">Scan QR (Vault)</option>
                         <option value="RFID">Bulk RFID (Hub)</option>
                         <option value="MANUAL">Manual Fallback (+Foto)</option>
                       </select>
                       {countForm.scanMethod === 'MANUAL' && (
-                        <input required placeholder="URL Foto Bukti Label Rusak" value={countForm.photoUrl} onChange={(e) => setCountForm({ ...countForm, photoUrl: e.target.value })} className="col-span-2 sm:col-span-3 px-3 py-2 rounded-lg border bg-white" />
+                        <input
+                          required
+                          placeholder="URL Foto Bukti Label Rusak"
+                          value={countForm.photoUrl}
+                          onChange={(e) => setCountForm({ ...countForm, photoUrl: e.target.value })}
+                          className={`sm:col-span-2 lg:col-span-3 ${inputCls}`}
+                        />
                       )}
-                      <button type="submit" className="px-3 py-2 rounded-lg bg-emerald-700 text-white font-semibold">Simpan Scan</button>
+                      <button
+                        type="submit"
+                        className="h-11 sm:h-9 px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                      >
+                        Simpan Scan
+                      </button>
                     </div>
                   </form>
                 )}
 
                 {/* Ringkasan Variance */}
                 {variance && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-slate-50 border">
-                      <div className="text-slate-500">Terhitung</div>
-                      <div className="text-lg font-bold text-slate-900">{variance.totalCountedUnique}</div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                      <div className="text-amber-700">Misplaced</div>
-                      <div className="text-lg font-bold text-amber-900">{variance.misplaced?.length || 0}</div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                      <div className="text-rose-700">Pelanggaran Segregasi</div>
-                      <div className="text-lg font-bold text-rose-900">{variance.segregationBreaches?.length || 0}</div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200">
-                      <div className="text-red-700">Missing (Selisih)</div>
-                      <div className="text-lg font-bold text-red-900">{variance.missing?.length || 0}</div>
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <StatCard label="Terhitung Unik" value={variance.totalCountedUnique ?? 0} tone="default" />
+                    <StatCard
+                      label="Misplaced"
+                      value={variance.misplaced?.length || 0}
+                      tone={(variance.misplaced?.length || 0) > 0 ? 'warn' : 'default'}
+                    />
+                    <StatCard
+                      label="Pelanggaran Segregasi"
+                      value={variance.segregationBreaches?.length || 0}
+                      tone={(variance.segregationBreaches?.length || 0) > 0 ? 'danger' : 'default'}
+                    />
+                    <StatCard
+                      label="Missing (Selisih)"
+                      value={variance.missing?.length || 0}
+                      tone={(variance.missing?.length || 0) > 0 ? 'danger' : 'green'}
+                    />
                   </div>
                 )}
 
                 {/* Adjustment & Root Cause (SOV-004 & SOA-001) */}
                 {!isReadOnly && selectedPlan.status !== 'CLOSED' && (
-                  <form onSubmit={handleCreateAdjustment} className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3 text-xs">
-                    <div className="font-bold text-amber-900 flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4" />
+                  <form onSubmit={handleCreateAdjustment} className="p-4 rounded-md bg-amber-50/70 border border-amber-200 space-y-3 text-xs">
+                    <div className="font-semibold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
                       Usulan Adjustment Berjenjang (Wajib Root Cause Analysis • &gt; Rp 50 Jt ke Direktur)
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      <input placeholder="Serial Terdampak" value={adjForm.itemId} onChange={(e) => setAdjForm({ ...adjForm, itemId: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-lg border bg-white font-mono" />
-                      <input type="number" placeholder="Nilai Selisih (Rp)" value={adjForm.amountIdr} onChange={(e) => setAdjForm({ ...adjForm, amountIdr: e.target.value })} className="px-3 py-2 rounded-lg border bg-white" />
-                      <input required placeholder="Kategori Root Cause" value={adjForm.rootCauseCategory} onChange={(e) => setAdjForm({ ...adjForm, rootCauseCategory: e.target.value })} className="px-3 py-2 rounded-lg border bg-white" />
-                      <input required placeholder="Kronologi & Bukti (CCTV / Log WO)" value={adjForm.rootCauseDetails} onChange={(e) => setAdjForm({ ...adjForm, rootCauseDetails: e.target.value })} className="col-span-2 px-3 py-2 rounded-lg border bg-white" />
-                      <button type="submit" className="px-3 py-2 rounded-lg bg-amber-600 text-white font-semibold">Ajukan Adjustment</button>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        placeholder="Serial Terdampak"
+                        value={adjForm.itemId}
+                        onChange={(e) => setAdjForm({ ...adjForm, itemId: e.target.value.toUpperCase() })}
+                        className={`${inputCls} font-mono`}
+                      />
+                      <input
+                        type="number"
+                        placeholder="Nilai Selisih (Rp)"
+                        value={adjForm.amountIdr}
+                        onChange={(e) => setAdjForm({ ...adjForm, amountIdr: e.target.value })}
+                        className={`${inputCls} font-mono tabular-nums`}
+                      />
+                      <input
+                        required
+                        placeholder="Kategori Root Cause"
+                        value={adjForm.rootCauseCategory}
+                        onChange={(e) => setAdjForm({ ...adjForm, rootCauseCategory: e.target.value })}
+                        className={inputCls}
+                      />
+                      <input
+                        required
+                        placeholder="Kronologi & Bukti (CCTV / Log WO)"
+                        value={adjForm.rootCauseDetails}
+                        onChange={(e) => setAdjForm({ ...adjForm, rootCauseDetails: e.target.value })}
+                        className={`sm:col-span-2 ${inputCls}`}
+                      />
+                      <button
+                        type="submit"
+                        className="h-11 sm:h-9 px-3 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                      >
+                        Ajukan Adjustment
+                      </button>
                     </div>
                   </form>
                 )}
@@ -272,18 +446,26 @@ export default function StockOpnamePage() {
                 {/* Daftar Adjustment */}
                 {(selectedPlan.adjustments || []).length > 0 && (
                   <div className="space-y-2 text-xs">
-                    <div className="font-bold text-slate-800">Daftar Adjustment Opname:</div>
+                    <div className="font-semibold text-slate-900">Daftar Adjustment Opname</div>
                     {selectedPlan.adjustments.map((a) => (
-                      <div key={a.id} className="p-3 rounded-xl border flex items-center justify-between">
+                      <div key={a.id} className="p-3 rounded-md border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <div className="font-mono font-bold">{a.adjustmentNumber} • Rp {Number(a.amountIdr).toLocaleString('id-ID')}</div>
-                          <div className="text-slate-500">{a.rootCauseCategory}: {a.rootCauseDetails}</div>
+                          <div className="font-mono font-bold text-slate-900 tabular-nums">
+                            {a.adjustmentNumber} • Rp {Number(a.amountIdr).toLocaleString('id-ID')}
+                          </div>
+                          <div className="text-slate-600 mt-0.5">
+                            <span className="font-medium">{a.rootCauseCategory}:</span> {a.rootCauseDetails}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold">{a.status}</span>
+                          <StatusBadge status={a.status} />
                           {!isReadOnly && a.status === 'PENDING' && user?.id !== a.makerId && (
-                            <button onClick={() => handleApproveAdjustment(a.id)} className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" /> Approve
+                            <button
+                              type="button"
+                              onClick={() => handleApproveAdjustment(a.id)}
+                              className="h-9 sm:h-8 px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Approve
                             </button>
                           )}
                         </div>
@@ -293,39 +475,64 @@ export default function StockOpnamePage() {
                 )}
               </div>
             ) : (
-              <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">
-                Pilih rencana Stock Opname di sebelah kiri untuk melihat detail, melakukan Freeze, Blind Count, Adjustment, atau menerbitkan BASO.
+              <div className="bg-white rounded-lg border border-slate-200">
+                <EmptyState
+                  icon={ClipboardCheck}
+                  title="Pilih Rencana Stock Opname"
+                  description="Klik salah satu rencana opname di panel kiri untuk melihat ringkasan variance, melakukan Freeze, Blind Count, Adjustment, atau menerbitkan BASO."
+                />
               </div>
             )}
           </div>
         </div>
 
-        {showNew && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleCreatePlan} className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
-              <h3 className="text-base font-bold text-slate-900">Buat Rencana Stock Opname</h3>
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Metode Opname</label>
-                  <select value={newForm.method} onChange={(e) => setNewForm({ ...newForm, method: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200">
-                    <option value="FULL">FULL (Full Count)</option>
-                    <option value="CYCLE_ABC">CYCLE_ABC (Cycle Count ABC)</option>
-                    <option value="SURPRISE">SURPRISE (Surprise Count tanpa notif dini)</option>
-                    <option value="EXCEPTION">EXCEPTION (Spot Check Insiden)</option>
-                  </select>
-                </div>
-                <label className="flex items-center gap-2 font-medium text-slate-700">
-                  <input type="checkbox" checked={newForm.isBlindCount} onChange={(e) => setNewForm({ ...newForm, isBlindCount: e.target.checked })} />
-                  Aktifkan Blind Count (Sembunyikan Saldo Sistem)
-                </label>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowNew(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Simpan</button>
-              </div>
-            </form>
-          </div>
-        )}
+        <Modal
+          isOpen={showNew}
+          onClose={() => setShowNew(false)}
+          title="Buat Rencana Stock Opname"
+          subtitle="Tentukan metode pencacahan dan mode Blind Count untuk menjaga integritas opname."
+          size="sm"
+        >
+          <form onSubmit={handleCreatePlan} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Metode Opname</label>
+              <select
+                value={newForm.method}
+                onChange={(e) => setNewForm({ ...newForm, method: e.target.value })}
+                className={inputCls}
+              >
+                <option value="FULL">FULL (Full Count)</option>
+                <option value="CYCLE_ABC">CYCLE_ABC (Cycle Count ABC)</option>
+                <option value="SURPRISE">SURPRISE (Surprise Count tanpa notif dini)</option>
+                <option value="EXCEPTION">EXCEPTION (Spot Check Insiden)</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 font-medium text-slate-700 py-1">
+              <input
+                type="checkbox"
+                checked={newForm.isBlindCount}
+                onChange={(e) => setNewForm({ ...newForm, isBlindCount: e.target.checked })}
+                className="w-4 h-4 rounded border-slate-300"
+              />
+              Aktifkan Blind Count (Sembunyikan Saldo Sistem)
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowNew(false)}
+                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              >
+                Simpan
+              </button>
+            </div>
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );
