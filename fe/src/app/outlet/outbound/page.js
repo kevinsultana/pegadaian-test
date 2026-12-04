@@ -21,7 +21,7 @@ export default function HubOutboundAndCustomerPage() {
     epc: '',
     actualWeight: '',
     actualPurity: '999.9',
-    cifNumber: '0012345',
+    cifNumber: '',
     sbgNumber: '',
     custodyNumber: '',
     qcPassed: true,
@@ -40,16 +40,16 @@ export default function HubOutboundAndCustomerPage() {
   });
 
   // WO-INT & EOD Display
-  const [intForm, setIntForm] = useState({ itemId: '', destDrawerCode: '20-D1A-01-1-A1', woNumber: '' });
+  const [intForm, setIntForm] = useState({ itemId: '', destDrawerCode: '', woNumber: '' });
   const [eodEpcs, setEodEpcs] = useState('');
 
   // WO-RTV (Retur Hub ke Vault)
   const [rtvForm, setRtvForm] = useState({
     itemIdsText: '',
     productCode: 'A',
-    sealNo: 'SL-H01-3301',
-    securityBagNo: 'SB-H01-2612-005',
-    reason: 'Stok berlebih / Buyback / Defect Hub',
+    sealNo: '',
+    securityBagNo: '',
+    reason: '',
   });
 
   const handleRchSubmit = async (e) => {
@@ -61,7 +61,7 @@ export default function HubOutboundAndCustomerPage() {
       });
       showToast.success(res.message);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal memproses WO-RCH');
+      showToast.error(err.response?.data?.message || 'Gagal memproses penerimaan nasabah');
     }
   };
 
@@ -74,7 +74,7 @@ export default function HubOutboundAndCustomerPage() {
       });
       showToast.success(res.message);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal memproses WO-ISH');
+      showToast.error(err.response?.data?.message || 'Gagal memproses penyerahan ke nasabah');
     }
   };
 
@@ -95,7 +95,7 @@ export default function HubOutboundAndCustomerPage() {
       const res = await apiClient.post('/outlet/outbound/eod-reconcile', { scannedEpcs });
       showToast.success(res.message);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'EOD Variance terdeteksi');
+      showToast.error(err.response?.data?.message || 'Selisih EOD Display terdeteksi');
     }
   };
 
@@ -112,28 +112,28 @@ export default function HubOutboundAndCustomerPage() {
       });
       showToast.success(res.message);
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal memproses WO-RTV');
+      showToast.error(err.response?.data?.message || 'Gagal memproses retur ke Vault');
     }
   };
 
   const inputCls =
-    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+    'w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
 
   return (
     <DashboardLayout>
       <div className="space-y-5">
         <PageHeader
-          title="Layanan Nasabah, Opening/EOD Display & Retur ke Vault"
-          subtitle="WO-RCH (Buyback/Gadai/Titipan), WO-ISH (Penjualan/Tebus/Ambil), WO-INT Opening/EOD (20-H1x ↔ 20-D1x), & WO-RTV (Hanya COMPANY)."
+          title="Layanan Nasabah, Opening/EOD Display &amp; Retur Vault"
+          subtitle="Pengelolaan transaksi buyback, gadai, titipan, penjualan ke nasabah, rekonsiliasi etalase harian, dan pengembalian stok ke Vault Pusat."
           breadcrumbs={[{ label: 'Hub Operasional' }, { label: 'Layanan Nasabah & Outbound' }]}
         />
 
-        <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap gap-1.5">
+        <div className="bg-white border border-[#e2e5e9] rounded-md p-1.5 flex flex-wrap gap-1.5">
           {[
-            { id: 'RCH', label: 'WO-RCH: Terima Nasabah (CIH)', icon: UserPlus },
-            { id: 'ISH', label: 'WO-ISH: Serah Nasabah (OBH)', icon: ShoppingBag },
-            { id: 'INT_EOD', label: 'WO-INT: Opening & EOD Display (IMH)', icon: RefreshCw },
-            { id: 'RTV', label: 'WO-RTV: Retur ke Vault (THV)', icon: Undo2 },
+            { id: 'RCH', label: 'Terima Nasabah (WO-RCH)', icon: UserPlus },
+            { id: 'ISH', label: 'Serah Nasabah (WO-ISH)', icon: ShoppingBag },
+            { id: 'INT_EOD', label: 'Opening & EOD Display (WO-INT)', icon: RefreshCw },
+            { id: 'RTV', label: 'Retur ke Vault (WO-RTV)', icon: Undo2 },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -141,7 +141,7 @@ export default function HubOutboundAndCustomerPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`h-11 sm:h-9 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   tab === t.id
                     ? 'bg-[#006838] text-white'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -154,14 +154,14 @@ export default function HubOutboundAndCustomerPage() {
         </div>
 
         {tab === 'RCH' && (
-          <form onSubmit={handleRchSubmit} className="bg-white p-5 rounded-lg border border-slate-200 max-w-2xl space-y-4 text-xs">
+          <form onSubmit={handleRchSubmit} className="bg-white p-5 rounded-md border border-[#e2e5e9] max-w-2xl space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  WO-RCH: Penerimaan dari Nasabah
+                  Penerimaan dari Nasabah (WO-RCH)
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Validasi konflik serial dan segregasi otomatis ke zona Staging, Gadai (20-G1x), atau Titipan (20-N1x).
+                  Pemeriksaan konflik serial dan pemisahan otomatis ke zona Staging, Gadai (20-G1x), atau Titipan (20-N1x).
                 </p>
               </div>
               <GoldEntityBadge>Produk {rchForm.productCode}</GoldEntityBadge>
@@ -169,20 +169,26 @@ export default function HubOutboundAndCustomerPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Jenis Transaksi</label>
+                <label htmlFor="rch-tx-type" className="block font-semibold text-slate-700 mb-1">
+                  Jenis Transaksi
+                </label>
                 <select
+                  id="rch-tx-type"
                   value={rchForm.transactionType}
                   onChange={(e) => setRchForm({ ...rchForm, transactionType: e.target.value })}
                   className={inputCls}
                 >
-                  <option value="BUYBACK">Buyback (→ Staging 20-S1x, Cek Konflik Serial)</option>
-                  <option value="PAWN">Agunan Gadai (→ Zona 20-G1x)</option>
-                  <option value="CUSTODY">Titipan Nasabah (→ Zona 20-N1x)</option>
+                  <option value="BUYBACK">Buyback (Staging 20-S1x, Cek Konflik Serial)</option>
+                  <option value="PAWN">Agunan Gadai (Zona 20-G1x)</option>
+                  <option value="CUSTODY">Titipan Nasabah (Zona 20-N1x)</option>
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Produk Logam Mulia</label>
+                <label htmlFor="rch-product" className="block font-semibold text-slate-700 mb-1">
+                  Produk Logam Mulia
+                </label>
                 <select
+                  id="rch-product"
                   value={rchForm.productCode}
                   onChange={(e) => setRchForm({ ...rchForm, productCode: e.target.value })}
                   className={inputCls}
@@ -193,39 +199,51 @@ export default function HubOutboundAndCustomerPage() {
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="rch-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="rch-serial"
                   required
-                  placeholder="PB050-25-0420"
+                  placeholder="Misal: PB050-25-0420"
                   value={rchForm.serialNumber}
                   onChange={(e) => setRchForm({ ...rchForm, serialNumber: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Kode SKU</label>
+                <label htmlFor="rch-sku" className="block font-semibold text-slate-700 mb-1">
+                  Kode SKU
+                </label>
                 <input
+                  id="rch-sku"
                   required
-                  placeholder="PA-010G / PB-050G"
+                  placeholder="Misal: PA-010G / PB-050G"
                   value={rchForm.skuCode}
                   onChange={(e) => setRchForm({ ...rchForm, skuCode: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">CIF Nasabah</label>
+                <label htmlFor="rch-cif" className="block font-semibold text-slate-700 mb-1">
+                  CIF Nasabah
+                </label>
                 <input
+                  id="rch-cif"
                   required
-                  placeholder="0012345"
+                  placeholder="Nomor CIF Nasabah"
                   value={rchForm.cifNumber}
                   onChange={(e) => setRchForm({ ...rchForm, cifNumber: e.target.value })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">EPC Tag RFID (opsional)</label>
+                <label htmlFor="rch-epc" className="block font-semibold text-slate-700 mb-1">
+                  EPC Tag RFID (opsional)
+                </label>
                 <input
-                  placeholder="E280..."
+                  id="rch-epc"
+                  placeholder="Misal: E280..."
                   value={rchForm.epc}
                   onChange={(e) => setRchForm({ ...rchForm, epc: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
@@ -233,10 +251,13 @@ export default function HubOutboundAndCustomerPage() {
               </div>
               {rchForm.transactionType === 'PAWN' && (
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Nomor SBG</label>
+                  <label htmlFor="rch-sbg" className="block font-semibold text-slate-700 mb-1">
+                    Nomor SBG
+                  </label>
                   <input
+                    id="rch-sbg"
                     required
-                    placeholder="20-2612-00088"
+                    placeholder="Misal: 20-2612-00088"
                     value={rchForm.sbgNumber}
                     onChange={(e) => setRchForm({ ...rchForm, sbgNumber: e.target.value })}
                     className={`${inputCls} font-mono`}
@@ -245,30 +266,34 @@ export default function HubOutboundAndCustomerPage() {
               )}
               {rchForm.transactionType === 'CUSTODY' && (
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Nomor Akad Titipan</label>
+                  <label htmlFor="rch-custody" className="block font-semibold text-slate-700 mb-1">
+                    Nomor Akad Titipan
+                  </label>
                   <input
+                    id="rch-custody"
                     required
-                    placeholder="TTP-20-2612-0015"
+                    placeholder="Misal: TTP-20-2612-0015"
                     value={rchForm.custodyNumber}
                     onChange={(e) => setRchForm({ ...rchForm, custodyNumber: e.target.value })}
                     className={`${inputCls} font-mono`}
                   />
                 </div>
               )}
-              <label className="sm:col-span-2 flex items-center gap-2 font-semibold text-slate-800 py-1">
+              <label htmlFor="rch-qc-passed" className="sm:col-span-2 flex items-center gap-2 font-semibold text-slate-800 py-1">
                 <input
+                  id="rch-qc-passed"
                   type="checkbox"
                   checked={rchForm.qcPassed}
                   onChange={(e) => setRchForm({ ...rchForm, qcPassed: e.target.checked })}
                   className="w-4 h-4 rounded border-slate-300"
                 />
-                Lolos Uji Penaksir (jika tidak dicentang, barang ditolak & langsung dikembalikan ke nasabah)
+                Lolos Uji Penaksir (jika tidak dicentang, barang ditolak &amp; langsung dikembalikan ke nasabah)
               </label>
             </div>
             {!isReadOnly && (
               <button
                 type="submit"
-                className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
               >
                 Proses Penerimaan Nasabah (WO-RCH)
               </button>
@@ -277,31 +302,37 @@ export default function HubOutboundAndCustomerPage() {
         )}
 
         {tab === 'ISH' && (
-          <form onSubmit={handleIshSubmit} className="bg-white p-5 rounded-lg border border-slate-200 max-w-2xl space-y-4 text-xs">
+          <form onSubmit={handleIshSubmit} className="bg-white p-5 rounded-md border border-[#e2e5e9] max-w-2xl space-y-4 text-xs">
             <div className="pb-2.5 border-b border-slate-100">
               <h2 className="text-sm font-semibold text-slate-900">
-                WO-ISH: Penyerahan ke Nasabah
+                Penyerahan ke Nasabah (WO-ISH)
               </h2>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Blokir otomatis penjualan untuk kepemilikan PAWN, CUSTODY, dan status QUARANTINE.
+                Blokir otomatis untuk transaksi penjualan pada barang kepemilikan Gadai, Titipan, dan Karantina.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Tipe Penyerahan</label>
+                <label htmlFor="ish-type" className="block font-semibold text-slate-700 mb-1">
+                  Tipe Penyerahan
+                </label>
                 <select
+                  id="ish-type"
                   value={ishForm.handoverType}
                   onChange={(e) => setIshForm({ ...ishForm, handoverType: e.target.value })}
                   className={inputCls}
                 >
-                  <option value="SALE">Penjualan (Hanya COMPANY & PASSED)</option>
+                  <option value="SALE">Penjualan (Khusus COMPANY &amp; Lolos QC)</option>
                   <option value="PAWN_REDEMPTION">Tebus Gadai (Wajib SBG Lunas)</option>
                   <option value="CUSTODY_RELEASE">Ambil Titipan Nasabah</option>
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="ish-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="ish-serial"
                   required
                   placeholder="Serial Number"
                   value={ishForm.itemId}
@@ -310,8 +341,11 @@ export default function HubOutboundAndCustomerPage() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Nama Nasabah</label>
+                <label htmlFor="ish-cust-name" className="block font-semibold text-slate-700 mb-1">
+                  Nama Nasabah
+                </label>
                 <input
+                  id="ish-cust-name"
                   required
                   placeholder="Nama lengkap nasabah"
                   value={ishForm.customerName}
@@ -320,9 +354,12 @@ export default function HubOutboundAndCustomerPage() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">NIK Nasabah</label>
+                <label htmlFor="ish-cust-nik" className="block font-semibold text-slate-700 mb-1">
+                  NIK Nasabah
+                </label>
                 <input
-                  placeholder="NIK KTP"
+                  id="ish-cust-nik"
+                  placeholder="Nomor Induk Kependudukan"
                   value={ishForm.customerNik}
                   onChange={(e) => setIshForm({ ...ishForm, customerNik: e.target.value })}
                   className={`${inputCls} font-mono`}
@@ -330,8 +367,11 @@ export default function HubOutboundAndCustomerPage() {
               </div>
               {ishForm.handoverType === 'SALE' && (
                 <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Harga Jual (Rp)</label>
+                  <label htmlFor="ish-sale-price" className="block font-semibold text-slate-700 mb-1">
+                    Harga Jual (Rp)
+                  </label>
                   <input
+                    id="ish-sale-price"
                     type="number"
                     placeholder="0"
                     value={ishForm.salePrice}
@@ -341,21 +381,22 @@ export default function HubOutboundAndCustomerPage() {
                 </div>
               )}
               {ishForm.handoverType === 'PAWN_REDEMPTION' && (
-                <label className="sm:col-span-2 flex items-center gap-2 font-semibold text-[#006838] py-1">
+                <label htmlFor="ish-sbg-paid" className="sm:col-span-2 flex items-center gap-2 font-semibold text-[#006838] py-1">
                   <input
+                    id="ish-sbg-paid"
                     type="checkbox"
                     checked={ishForm.sbgPaid}
                     onChange={(e) => setIshForm({ ...ishForm, sbgPaid: e.target.checked })}
                     className="w-4 h-4 rounded border-slate-300"
                   />
-                  Status SBG Lunas di Sistem Gadai (OBH-002)
+                  Status SBG Telah Lunas di Sistem Gadai
                 </label>
               )}
             </div>
             {!isReadOnly && (
               <button
                 type="submit"
-                className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
               >
                 Konfirmasi Penyerahan (WO-ISH)
               </button>
@@ -365,15 +406,18 @@ export default function HubOutboundAndCustomerPage() {
 
         {tab === 'INT_EOD' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-            <form onSubmit={handleIntSubmit} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handleIntSubmit} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Opening / EOD Display (20-H1x ↔ 20-D1x via WO-INT)
+                  Opening &amp; Closing Display (Brankas 20-H1x &harr; Etalase 20-D1x)
                 </h2>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="int-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="int-serial"
                   required
                   placeholder="Serial Number"
                   value={intForm.itemId}
@@ -382,10 +426,13 @@ export default function HubOutboundAndCustomerPage() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Bin Tujuan</label>
+                <label htmlFor="int-drawer" className="block font-semibold text-slate-700 mb-1">
+                  Bin Tujuan
+                </label>
                 <input
+                  id="int-drawer"
                   required
-                  placeholder="20-D1A-01-1-A1 / 20-H1A-01-1-A1"
+                  placeholder="Misal: 20-D1A-01-1-A1 atau 20-H1A-01-1-A1"
                   value={intForm.destDrawerCode}
                   onChange={(e) => setIntForm({ ...intForm, destDrawerCode: e.target.value })}
                   className={`${inputCls} font-mono`}
@@ -394,33 +441,36 @@ export default function HubOutboundAndCustomerPage() {
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
                 >
-                  Pindahkan (WO-INT)
+                  Pindahkan Unit (WO-INT)
                 </button>
               )}
             </form>
 
-            <form onSubmit={handleEodReconcile} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handleEodReconcile} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Rekonsiliasi Bulk Read RFID EOD (IMH-002 / IMH-003)
+                  Rekonsiliasi Bulk Read RFID Akhir Hari (EOD)
                 </h2>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Daftar EPC Terbaca (pisahkan koma)</label>
+                <label htmlFor="eod-epcs" className="block font-semibold text-slate-700 mb-1">
+                  Daftar EPC Terbaca (pisahkan koma)
+                </label>
                 <textarea
+                  id="eod-epcs"
                   rows={4}
-                  placeholder="E280..., E280..."
+                  placeholder="Masukkan daftar kode EPC terbaca..."
                   value={eodEpcs}
                   onChange={(e) => setEodEpcs(e.target.value)}
-                  className="w-full p-3 rounded-md border border-slate-200 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                  className="w-full p-3 rounded-md border border-slate-300 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
                 />
               </div>
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
                 >
                   Jalankan Rekonsiliasi EOD
                 </button>
@@ -430,21 +480,24 @@ export default function HubOutboundAndCustomerPage() {
         )}
 
         {tab === 'RTV' && (
-          <form onSubmit={handleRtvSubmit} className="bg-white p-5 rounded-lg border border-slate-200 max-w-2xl space-y-3.5 text-xs">
+          <form onSubmit={handleRtvSubmit} className="bg-white p-5 rounded-md border border-[#e2e5e9] max-w-2xl space-y-3.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">WO-RTV: Retur Hub ke Vault</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Retur Stok Hub ke Vault Pusat (WO-RTV)</h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Khusus kepemilikan COMPANY. Tag RFID otomatis dilepas (RELEASED) saat retur dikirim.
+                  Khusus kepemilikan COMPANY. Tag RFID otomatis dilepas saat pengiriman retur dikonfirmasi.
                 </p>
               </div>
               <GoldEntityBadge>Produk {rtvForm.productCode}</GoldEntityBadge>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Serial Number (pisahkan koma)</label>
+              <label htmlFor="rtv-items" className="block font-semibold text-slate-700 mb-1">
+                Serial Number (pisahkan koma)
+              </label>
               <input
+                id="rtv-items"
                 required
-                placeholder="ANTAM-..., ..."
+                placeholder="Masukkan daftar serial yang dikembalikan..."
                 value={rtvForm.itemIdsText}
                 onChange={(e) => setRtvForm({ ...rtvForm, itemIdsText: e.target.value.toUpperCase() })}
                 className={`${inputCls} font-mono`}
@@ -452,8 +505,11 @@ export default function HubOutboundAndCustomerPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Produk</label>
+                <label htmlFor="rtv-product" className="block font-semibold text-slate-700 mb-1">
+                  Produk
+                </label>
                 <select
+                  id="rtv-product"
                   value={rtvForm.productCode}
                   onChange={(e) => setRtvForm({ ...rtvForm, productCode: e.target.value })}
                   className={inputCls}
@@ -464,30 +520,39 @@ export default function HubOutboundAndCustomerPage() {
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">No. Security Bag</label>
+                <label htmlFor="rtv-bag" className="block font-semibold text-slate-700 mb-1">
+                  No. Security Bag
+                </label>
                 <input
+                  id="rtv-bag"
                   required
-                  placeholder="SB-H01-2612-005"
+                  placeholder="Nomor Security Bag"
                   value={rtvForm.securityBagNo}
-                  onChange={(e) => setRtvForm({ ...rtvForm, securityBagNo: e.target.value })}
+                  onChange={(e) => setRtvForm({ ...rtvForm, securityBagNo: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">No. Seal</label>
+                <label htmlFor="rtv-seal" className="block font-semibold text-slate-700 mb-1">
+                  No. Seal
+                </label>
                 <input
+                  id="rtv-seal"
                   required
-                  placeholder="SL-H01-3301"
+                  placeholder="Nomor Seal"
                   value={rtvForm.sealNo}
-                  onChange={(e) => setRtvForm({ ...rtvForm, sealNo: e.target.value })}
+                  onChange={(e) => setRtvForm({ ...rtvForm, sealNo: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Alasan Retur</label>
+              <label htmlFor="rtv-reason" className="block font-semibold text-slate-700 mb-1">
+                Alasan Retur
+              </label>
               <input
-                placeholder="Alasan retur ke Vault"
+                id="rtv-reason"
+                placeholder="Misal: Kelebihan stok / barang buyback / barang defect"
                 value={rtvForm.reason}
                 onChange={(e) => setRtvForm({ ...rtvForm, reason: e.target.value })}
                 className={inputCls}
@@ -496,9 +561,9 @@ export default function HubOutboundAndCustomerPage() {
             {!isReadOnly && (
               <button
                 type="submit"
-                className="w-full h-11 sm:h-9 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold"
               >
-                Kirim Retur ke Vault (TRANSIT-20-10)
+                Kirim Retur ke Vault Pusat
               </button>
             )}
           </form>

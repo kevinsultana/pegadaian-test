@@ -442,7 +442,7 @@ export default function WorkOrderCenterPage() {
   const woColumns = [
     {
       key: 'woNumber',
-      header: 'No. WO',
+      label: 'No. WO',
       render: (wo) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono font-semibold text-slate-900">{wo.woNumber}</span>
@@ -456,17 +456,17 @@ export default function WorkOrderCenterPage() {
     },
     {
       key: 'woType',
-      header: 'Jenis',
+      label: 'Jenis',
       render: (wo) => <span className="block max-w-60 text-slate-700">{getWoTypeLabel(wo.woType)}</span>,
     },
     {
       key: 'warehouseCode',
-      header: 'Gudang',
+      label: 'Gudang',
       render: (wo) => <span className="font-mono font-semibold text-slate-700">{wo.warehouseCode}</span>,
     },
     {
       key: 'product',
-      header: 'Produk & Gramasi',
+      label: 'Produk & Gramasi',
       render: (wo) => (
         <div className="max-w-65 space-y-1">
           <div className="font-medium text-slate-800">{formatWoLinesSummary(wo)}</div>
@@ -478,17 +478,17 @@ export default function WorkOrderCenterPage() {
     },
     {
       key: 'ownershipType',
-      header: 'Kepemilikan',
+      label: 'Kepemilikan',
       render: (wo) => <StatusBadge status={wo.ownershipType} />,
     },
     {
       key: 'status',
-      header: 'Status',
+      label: 'Status',
       render: (wo) => <StatusBadge status={wo.status} />,
     },
     {
       key: 'rev',
-      header: 'Rev / Cetak',
+      label: 'Rev / Cetak',
       render: (wo) => (
         <span className="font-mono text-xs text-slate-500 tabular-nums">
           v{wo.revisionNo} / {wo.printCount}x
@@ -497,8 +497,8 @@ export default function WorkOrderCenterPage() {
     },
     {
       key: 'actions',
-      header: 'Aksi',
-      className: 'text-right',
+      label: 'Aksi',
+      align: 'right',
       render: (wo) => {
         const isMaker = effectiveUserId && effectiveUserId === wo.makerId;
         const isVerifier = effectiveUserId && effectiveUserId === wo.verifierId;
@@ -511,9 +511,9 @@ export default function WorkOrderCenterPage() {
               <button
                 type="button"
                 disabled={sodBlockedVerify}
-                title={sodBlockedVerify ? 'SoD: Pembuat tidak boleh memverifikasi WO sendiri (WO-004)' : 'Verifikasi E-Sign'}
+                title={sodBlockedVerify ? 'Pembuat tidak boleh memverifikasi WO yang sama' : 'Verifikasi Tanda Tangan Elektronik'}
                 onClick={() => setSignModal({ id: wo.id, woNumber: wo.woNumber, action: 'verify' })}
-                className="h-9 sm:h-7 px-2.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed text-[11px] font-semibold"
+                className="min-h-[34px] sm:min-h-[28px] px-2.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed text-[11px] font-semibold"
               >
                 {sodBlockedVerify ? 'SoD Terkunci' : 'Verifikasi'}
               </button>
@@ -587,16 +587,16 @@ export default function WorkOrderCenterPage() {
     <DashboardLayout>
       <div className="space-y-5">
         <PageHeader
-          title="Work Order Center & Mode Darurat (WOD)"
-          subtitle="8 Jenis WO (1 WO = 1 Produk), Segregation of Duties (Maker ≠ Verifier ≠ Approver), Dual Control, E-Sign MFA, & Back-Entry WOD."
+          title="Work Order Center &amp; Mode Darurat"
+          subtitle="Pembuatan perintah kerja mutasi emas, verifikasi dan persetujuan berjenjang, eksekusi dual control, serta pencatatan WOD."
           breadcrumbs={[{ label: 'Operasional' }, { label: 'Work Order Center' }]}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <div className="bg-white border border-slate-200 rounded-lg p-1 flex gap-1">
+              <div className="bg-white border border-[#e2e5e9] rounded-md p-1 flex gap-1">
                 <button
                   type="button"
                   onClick={() => setTab('LIST')}
-                  className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors ${
+                  className={`min-h-[36px] sm:min-h-[32px] px-3 rounded-md text-xs font-semibold transition-colors ${
                     tab === 'LIST' ? 'bg-[#006838] text-white' : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -605,7 +605,7 @@ export default function WorkOrderCenterPage() {
                 <button
                   type="button"
                   onClick={() => setTab('EMERGENCY')}
-                  className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[36px] sm:min-h-[32px] px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                     tab === 'EMERGENCY' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:bg-slate-50'
                   }`}
                 >
@@ -617,7 +617,7 @@ export default function WorkOrderCenterPage() {
                 <button
                   type="button"
                   onClick={handleOpenCreateModal}
-                  className="h-11 sm:h-9 px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Plus className="w-4 h-4" /> Buat WO Baru
                 </button>
@@ -779,16 +779,18 @@ export default function WorkOrderCenterPage() {
               )}
 
               {!isReadOnly && (
-                <form onSubmit={handleRegisterWod} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3 text-xs">
-                  <h2 className="text-sm font-semibold text-slate-900">Registrasi Buku Seri WOD Baru (MD-012)</h2>
+                <form onSubmit={handleRegisterWod} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3 text-xs">
+                  <h2 className="text-sm font-semibold text-slate-900">Registrasi Buku Seri WOD Baru</h2>
                   <div className="grid grid-cols-3 gap-2">
                     <input
+                      aria-label="Kode gudang WOD"
                       value={wodRegForm.warehouseCode}
                       onChange={(e) => setWodRegForm({ ...wodRegForm, warehouseCode: e.target.value })}
                       placeholder="Gudang (10)"
                       className={`${inputCls} font-mono`}
                     />
                     <input
+                      aria-label="Nomor seri awal WOD"
                       type="number"
                       value={wodRegForm.startNumber}
                       onChange={(e) => setWodRegForm({ ...wodRegForm, startNumber: e.target.value })}
@@ -796,6 +798,7 @@ export default function WorkOrderCenterPage() {
                       className={`${inputCls} font-mono tabular-nums`}
                     />
                     <input
+                      aria-label="Nomor seri akhir WOD"
                       type="number"
                       value={wodRegForm.endNumber}
                       onChange={(e) => setWodRegForm({ ...wodRegForm, endNumber: e.target.value })}
@@ -805,7 +808,7 @@ export default function WorkOrderCenterPage() {
                   </div>
                   <button
                     type="submit"
-                    className="h-11 sm:h-9 px-4 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                    className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
                   >
                     Daftarkan Seri WOD
                   </button>
@@ -999,21 +1002,32 @@ export default function WorkOrderCenterPage() {
               Otorisasi Tanda Tangan Elektronik Berjenjang
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">PIN E-Sign (seed: 123456)</label>
+              <label htmlFor="wo-esign-pin" className="block font-semibold text-slate-700 mb-1">
+                PIN Tanda Tangan Elektronik
+              </label>
               <input
+                id="wo-esign-pin"
+                name="pin"
                 required
                 type="password"
-                placeholder="PIN E-Sign"
+                autoComplete="off"
+                placeholder="Masukkan PIN pribadi"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 className={`${inputCls} font-mono`}
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Kode OTP 6 Digit (contoh: 123456)</label>
+              <label htmlFor="wo-esign-otp" className="block font-semibold text-slate-700 mb-1">
+                Kode OTP (6 Digit)
+              </label>
               <input
+                id="wo-esign-otp"
+                name="otp"
                 required
-                placeholder="123456"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="6 digit kode OTP"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 className={`${inputCls} font-mono`}
@@ -1023,13 +1037,13 @@ export default function WorkOrderCenterPage() {
               <button
                 type="button"
                 onClick={() => setSignModal(null)}
-                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
               >
                 Tanda Tangani
               </button>

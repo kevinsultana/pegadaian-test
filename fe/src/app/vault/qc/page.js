@@ -52,8 +52,8 @@ export default function VaultTaggingQcPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Tagging QR &amp; Quality Control Vault (10-T1x)"
-          subtitle="Alur: Receiving (10-R1x) → Tagging QR (10-T1x) → Timbang &amp; Uji Kadar → Staging (10-S1x) atau Quarantine (10-Q1x)."
+          title="Tagging QR &amp; Quality Control Vault"
+          subtitle="Registrasi label QR dan pengujian berat serta kadar XRF untuk penentuan status Staging atau Quarantine."
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -73,22 +73,24 @@ export default function VaultTaggingQcPage() {
             </div>
 
             <div className="text-xs">
-              <label className="block font-medium text-slate-700 mb-1">
+              <label htmlFor="qc-tag-serial" className="block font-medium text-slate-700 mb-1">
                 Serial Number Keping Emas
               </label>
               <input
+                id="qc-tag-serial"
+                name="itemId"
                 required
-                placeholder="Contoh: PA100-26-0001"
+                placeholder="Misal: PA100-26-0001"
                 value={itemId}
                 onChange={(e) => setItemId(e.target.value.toUpperCase())}
-                className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+                className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
               />
             </div>
 
             <button
               type="submit"
               disabled={submittingTag}
-              className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold transition-colors disabled:opacity-50"
             >
               {submittingTag ? 'Memproses...' : 'Generate & Registrasi QR Code'}
             </button>
@@ -130,34 +132,46 @@ export default function VaultTaggingQcPage() {
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="col-span-2">
-                <label className="block font-medium text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="qc-inspect-serial" className="block font-medium text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="qc-inspect-serial"
+                  name="inspectItemId"
                   required
-                  placeholder="PA100-26-0001"
+                  placeholder="Misal: PA100-26-0001"
                   value={itemId}
                   onChange={(e) => setItemId(e.target.value.toUpperCase())}
-                  className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+                  className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Berat Aktual (gram)</label>
+                <label htmlFor="qc-actual-weight" className="block font-medium text-slate-700 mb-1">
+                  Berat Aktual (gram)
+                </label>
                 <input
+                  id="qc-actual-weight"
+                  name="actualWeight"
                   required
                   type="number"
                   step="0.001"
-                  placeholder="100.004"
+                  placeholder="0.000"
                   value={actualWeight}
                   onChange={(e) => setActualWeight(e.target.value)}
-                  className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-300 tabular-nums focus:outline-none focus:border-[#006838]"
+                  className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 tabular-nums focus:outline-none focus:border-[#006838]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-700 mb-1">Kadar Karat</label>
+                <label htmlFor="qc-actual-purity" className="block font-medium text-slate-700 mb-1">
+                  Kadar Karat
+                </label>
                 <input
+                  id="qc-actual-purity"
+                  name="actualPurity"
                   required
                   value={actualPurity}
                   onChange={(e) => setActualPurity(e.target.value)}
-                  className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-300 tabular-nums focus:outline-none focus:border-[#006838]"
+                  className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 tabular-nums focus:outline-none focus:border-[#006838]"
                 />
               </div>
             </div>
@@ -165,7 +179,7 @@ export default function VaultTaggingQcPage() {
             <button
               type="submit"
               disabled={submittingQc}
-              className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors disabled:opacity-50"
             >
               {submittingQc ? 'Memproses...' : 'Submit Hasil Quality Check'}
             </button>

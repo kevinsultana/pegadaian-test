@@ -14,27 +14,58 @@ export const VaultSwal = Swal.mixin({
     title: 'text-base font-semibold text-slate-900',
     htmlContainer: 'text-sm text-slate-600',
     confirmButton:
-      'px-4 py-2 rounded-md font-semibold text-xs text-white bg-[#006838] hover:bg-[#00522c] focus:outline-none focus:ring-2 focus:ring-[#006838]/30',
+      'px-4 py-2 rounded-md font-semibold text-xs text-white bg-[#006838] hover:bg-[#00522c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006838]/40',
     cancelButton:
       'px-4 py-2 rounded-md font-medium text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300',
   },
   buttonsStyling: false,
 });
 
+const TONE_CONFIRM_CLASSES = {
+  primary:
+    'px-4 py-2 rounded-md font-semibold text-xs text-white bg-[#006838] hover:bg-[#00522c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#006838]/40',
+  warn:
+    'px-4 py-2 rounded-md font-semibold text-xs text-white bg-amber-600 hover:bg-amber-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/40',
+  danger:
+    'px-4 py-2 rounded-md font-semibold text-xs text-white bg-rose-600 hover:bg-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-600/40',
+};
+
+/**
+ * Konfirmasi aksi terstandar — mendukung argumen posisional `(title, text, confirmText)`
+ * maupun objek konfigurasi `{ title, text, confirmText, tone }`.
+ */
 export const confirmAction = async (
-  title = 'Konfirmasi Tindakan',
-  text = 'Apakah Anda yakin ingin melanjutkan proses ini?',
-  confirmText = 'Ya, Lanjutkan'
+  titleOrOptions = 'Konfirmasi Tindakan',
+  textArg = 'Apakah Anda yakin ingin melanjutkan proses ini?',
+  confirmTextArg = 'Ya, Lanjutkan'
 ) => {
+  const opts =
+    titleOrOptions && typeof titleOrOptions === 'object'
+      ? titleOrOptions
+      : { title: titleOrOptions, text: textArg, confirmText: confirmTextArg };
+
+  const title = opts.title || 'Konfirmasi Tindakan';
+  const text = opts.text ?? 'Apakah Anda yakin ingin melanjutkan proses ini?';
+  const confirmButtonText = opts.confirmText || 'Ya, Lanjutkan';
+  const tone = opts.tone || 'primary';
+
   const result = await VaultSwal.fire({
     title,
     text,
-    icon: 'warning',
-    iconColor: '#b45309',
+    icon: tone === 'danger' ? 'error' : 'warning',
+    iconColor: tone === 'danger' ? '#dc2626' : '#b45309',
     showCancelButton: true,
-    confirmButtonText: confirmText,
+    confirmButtonText,
     cancelButtonText: 'Batal',
     reverseButtons: true,
+    customClass: {
+      popup: 'border border-slate-300 rounded-lg shadow-lg font-sans',
+      title: 'text-base font-semibold text-slate-900',
+      htmlContainer: 'text-sm text-slate-600',
+      confirmButton: TONE_CONFIRM_CLASSES[tone] || TONE_CONFIRM_CLASSES.primary,
+      cancelButton:
+        'px-4 py-2 rounded-md font-medium text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300',
+    },
   });
 
   return result.isConfirmed;

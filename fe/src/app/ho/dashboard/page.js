@@ -91,13 +91,13 @@ export default function HODashboardPage() {
           }
         />
 
-        {/* Monitoring Work Order V2.1 (DSB-U-009) */}
+        {/* Monitoring Work Order */}
         {wo && (
           <div className="bg-white border border-[#e2e5e9] rounded-md p-3.5">
             <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-100">
               <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
                 <ClipboardList className="w-4 h-4 text-[#006838]" />
-                <span>Antrean Work Order (DSB-U-009)</span>
+                <span>Antrean Work Order</span>
               </div>
               <Link
                 href="/work-orders"
@@ -130,7 +130,7 @@ export default function HODashboardPage() {
           <StatCard
             label="Total Lemari Besi"
             value={`${stats?.totalCabinets || 32} Unit`}
-            subtext="Lemari per Produk (A/B/C)"
+            subtext="Zonasi Produk A, B & C"
             icon={Layers}
             href="/ho/cabinets"
             loading={loading}
@@ -240,7 +240,7 @@ export default function HODashboardPage() {
                     <div className="mt-2 flex items-baseline justify-between text-[11px] tabular-nums">
                       <span className="text-slate-400">Isi</span>
                       <span className={`font-semibold ${hasGold ? 'text-[#7c530e]' : 'text-slate-600'}`}>
-                        {occ} pcs
+                        {occ} keping
                       </span>
                     </div>
                   </Link>

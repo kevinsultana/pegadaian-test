@@ -23,7 +23,7 @@ export default function HubOrdersPage() {
 
   const [rcvForm, setRcvForm] = useState({
     orderId: '',
-    sealNo: 'SL-900101',
+    sealNo: '',
     sealBroken: false,
     executor1Id: '',
     executor2Id: '',
@@ -31,12 +31,12 @@ export default function HubOrdersPage() {
   const [rfidForm, setRfidForm] = useState({
     orderId: '',
     itemId: '',
-    epc: 'E28011606000020A1B000001',
+    epc: '',
   });
   const [qcForm, setQcForm] = useState({ itemId: '', actualWeight: '', actualPurity: '999.9' });
   const [putawayForm, setPutawayForm] = useState({
     itemId: '',
-    drawerCode: '20-H1A-01-1-A1',
+    drawerCode: '',
     woNumber: '',
   });
 
@@ -162,25 +162,25 @@ export default function HubOrdersPage() {
   const orderColumns = [
     {
       key: 'id',
-      header: 'No. Order / WO-TRF',
+      label: 'No. Order / WO-TRF',
       render: (o) => <span className="font-mono font-semibold text-slate-900">{o.id}</span>,
     },
     {
       key: 'status',
-      header: 'Status',
+      label: 'Status',
       render: (o) => <StatusBadge status={o.status} />,
     },
     {
       key: 'actions',
-      header: 'Aksi',
-      className: 'text-right',
+      label: 'Aksi',
+      align: 'right',
       render: (o) => (
         <div className="flex justify-end gap-2">
           {!isReadOnly && o.status === 'DRAFT' && (
             <button
               type="button"
               onClick={() => handleAction(o.id, 'submit-to-spv')}
-              className="h-9 sm:h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+              className="min-h-[36px] sm:min-h-[32px] px-3 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
             >
               Ajukan ke Kepala Hub
             </button>
@@ -189,7 +189,7 @@ export default function HubOrdersPage() {
             <button
               type="button"
               onClick={() => handleAction(o.id, 'approve-outlet')}
-              className="h-9 sm:h-8 px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              className="min-h-[36px] sm:min-h-[32px] px-3 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
             >
               Sahkan & Kirim ke Vault
             </button>
@@ -200,28 +200,28 @@ export default function HubOrdersPage() {
   ];
 
   const inputCls =
-    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+    'w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
 
   return (
     <DashboardLayout>
       <div className="space-y-5">
         <PageHeader
-          title="Transfer dari Vault (WO-TRF), Pairing RFID & QC Hub"
-          subtitle="Permintaan stok ke Vault → Receiving Hub (20-R1x) → Pairing RFID 1:1:1 (20-T1x) → QC Hub → Putaway Brankas (20-H1x)."
+          title="Transfer Vault, Pairing RFID &amp; QC Hub"
+          subtitle="Pengelolaan permintaan stok ke Vault Pusat, penerimaan kiriman, pemasangan tag RFID, dan penyimpanan ke brankas Hub."
           breadcrumbs={[{ label: 'Hub Operasional' }, { label: 'Order Transfer & QC Hub' }]}
           actions={
             <button
               type="button"
               onClick={reloadOrders}
-              className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingOrders ? 'animate-spin' : ''}`} />
-              Muat Ulang
+              <span>Muat Ulang</span>
             </button>
           }
         />
 
-        <div className="bg-white border border-slate-200 rounded-lg p-1.5 flex flex-wrap gap-1.5">
+        <div className="bg-white border border-[#e2e5e9] rounded-md p-1.5 flex flex-wrap gap-1.5">
           {[
             { id: 'ORDERS', label: '1. Permintaan WO-TRF ke Vault', icon: ShoppingCart },
             { id: 'RECEIVE_RFID', label: '2. Receiving (20-R1x) & Pairing RFID', icon: Radio },
@@ -234,7 +234,7 @@ export default function HubOrdersPage() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`h-11 sm:h-9 px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   active ? 'bg-[#006838] text-white' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
@@ -248,7 +248,7 @@ export default function HubOrdersPage() {
         {tab === 'ORDERS' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
             {!isReadOnly && (
-              <form onSubmit={handleCreateDraft} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5 text-xs">
+              <form onSubmit={handleCreateDraft} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                   <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                     <Plus className="w-4 h-4 text-[#006838]" /> Buat Permintaan Stok
@@ -257,8 +257,11 @@ export default function HubOrdersPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Produk Logam Mulia</label>
+                  <label htmlFor="hub-req-product" className="block font-semibold text-slate-700 mb-1">
+                    Produk Logam Mulia
+                  </label>
                   <select
+                    id="hub-req-product"
                     value={newReq.productCode}
                     onChange={(e) => setNewReq({ ...newReq, productCode: e.target.value })}
                     className={inputCls}
@@ -271,9 +274,13 @@ export default function HubOrdersPage() {
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Gramasi (g)</label>
+                    <label htmlFor="hub-req-weight" className="block font-semibold text-slate-700 mb-1">
+                      Gramasi (g)
+                    </label>
                     <input
+                      id="hub-req-weight"
                       type="number"
+                      min={1}
                       value={newReq.weightGrams}
                       onChange={(e) => setNewReq({ ...newReq, weightGrams: e.target.value })}
                       placeholder="10"
@@ -281,9 +288,13 @@ export default function HubOrdersPage() {
                     />
                   </div>
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Qty Unit</label>
+                    <label htmlFor="hub-req-qty" className="block font-semibold text-slate-700 mb-1">
+                      Qty Unit
+                    </label>
                     <input
+                      id="hub-req-qty"
                       type="number"
+                      min={1}
                       value={newReq.qtyRequested}
                       onChange={(e) => setNewReq({ ...newReq, qtyRequested: e.target.value })}
                       placeholder="30"
@@ -293,8 +304,11 @@ export default function HubOrdersPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Catatan</label>
+                  <label htmlFor="hub-req-notes" className="block font-semibold text-slate-700 mb-1">
+                    Catatan
+                  </label>
                   <input
+                    id="hub-req-notes"
                     placeholder="Kebutuhan stok harian / display"
                     value={newReq.notes}
                     onChange={(e) => setNewReq({ ...newReq, notes: e.target.value })}
@@ -304,7 +318,7 @@ export default function HubOrdersPage() {
 
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold transition-colors"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold transition-colors"
                 >
                   Buat Draft WO-TRF
                 </button>
@@ -331,75 +345,88 @@ export default function HubOrdersPage() {
 
         {tab === 'RECEIVE_RFID' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-            <form onSubmit={handleReceive} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handleReceive} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Receiving Hub (20-R1x) — Dual Control & Verifikasi Seal
+                  Receiving Hub (20-R1x) &mdash; Verifikasi Seal &amp; Dual Control
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Verifikasi integritas seal security bag sebelum membuka isi pengiriman Vault.
                 </p>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">No. Order / WO-TRF</label>
+                <label htmlFor="hub-rcv-order" className="block font-semibold text-slate-700 mb-1">
+                  No. Order / WO-TRF
+                </label>
                 <input
+                  id="hub-rcv-order"
                   required
-                  placeholder="No. Order / WO-TRF"
+                  placeholder="Pilih atau masukkan No. Order"
                   value={rcvForm.orderId}
                   onChange={(e) => setRcvForm({ ...rcvForm, orderId: e.target.value })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Nomor Seal</label>
+                <label htmlFor="hub-rcv-seal" className="block font-semibold text-slate-700 mb-1">
+                  Nomor Seal Security Bag
+                </label>
                 <input
+                  id="hub-rcv-seal"
                   required
-                  placeholder="SL-900101"
+                  placeholder="Misal: SL-900101"
                   value={rcvForm.sealNo}
-                  onChange={(e) => setRcvForm({ ...rcvForm, sealNo: e.target.value })}
+                  onChange={(e) => setRcvForm({ ...rcvForm, sealNo: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ID Pelaksana 1</label>
+                  <label htmlFor="hub-rcv-exec1" className="block font-semibold text-slate-700 mb-1">
+                    ID Petugas Penerima 1
+                  </label>
                   <input
-                    placeholder="Pelaksana 1"
+                    id="hub-rcv-exec1"
+                    placeholder="Kode / ID Petugas 1"
                     value={rcvForm.executor1Id}
                     onChange={(e) => setRcvForm({ ...rcvForm, executor1Id: e.target.value })}
                     className={inputCls}
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ID Pelaksana 2</label>
+                  <label htmlFor="hub-rcv-exec2" className="block font-semibold text-slate-700 mb-1">
+                    ID Petugas Penerima 2
+                  </label>
                   <input
-                    placeholder="Pelaksana 2"
+                    id="hub-rcv-exec2"
+                    placeholder="Kode / ID Petugas 2"
                     value={rcvForm.executor2Id}
                     onChange={(e) => setRcvForm({ ...rcvForm, executor2Id: e.target.value })}
                     className={inputCls}
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-rose-700 font-semibold py-1">
+              <label htmlFor="hub-rcv-broken" className="flex items-center gap-2 text-rose-700 font-semibold py-1">
                 <input
+                  id="hub-rcv-broken"
                   type="checkbox"
                   checked={rcvForm.sealBroken}
                   onChange={(e) => setRcvForm({ ...rcvForm, sealBroken: e.target.checked })}
                   className="w-4 h-4 rounded border-slate-300"
                 />
-                Laporkan Seal Rusak / Insiden (TVH-010)
+                Laporkan Seal Rusak / Indikasi Insiden Transit
               </label>
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
                 >
-                  Terima di 20-R1x
+                  Konfirmasi Terima di 20-R1x
                 </button>
               )}
             </form>
 
-            <form onSubmit={handlePairRfid} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handlePairRfid} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                   <Radio className="w-4 h-4 text-[#006838]" /> Pairing Tag RFID (1 Serial : 1 QR : 1 EPC)
@@ -409,20 +436,26 @@ export default function HubOrdersPage() {
                 </p>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="hub-pair-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="hub-pair-serial"
                   required
-                  placeholder="Serial Number"
+                  placeholder="Scan atau masukkan Serial Number"
                   value={rfidForm.itemId}
                   onChange={(e) => setRfidForm({ ...rfidForm, itemId: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">EPC Tag RFID (RfidTagPool Hub)</label>
+                <label htmlFor="hub-pair-epc" className="block font-semibold text-slate-700 mb-1">
+                  EPC Tag RFID (Pool Hub)
+                </label>
                 <input
+                  id="hub-pair-epc"
                   required
-                  placeholder="E28011606000020A1B000001"
+                  placeholder="Misal: E28011606000020A1B000001"
                   value={rfidForm.epc}
                   onChange={(e) => setRfidForm({ ...rfidForm, epc: e.target.value.toUpperCase() })}
                   className={`${inputCls} font-mono`}
@@ -431,9 +464,9 @@ export default function HubOrdersPage() {
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
                 >
-                  Pair RFID & Pindah ke 20-T1x
+                  Pair RFID &amp; Pindah ke 20-T1x
                 </button>
               )}
             </form>
@@ -442,18 +475,21 @@ export default function HubOrdersPage() {
 
         {tab === 'QC_PUTAWAY' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-            <form onSubmit={handleHubQc} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handleHubQc} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#006838]" /> Quality Check Hub (20-T1x)
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  PASSED diteruskan ke Staging 20-S1x, DEFECT otomatis dipindahkan ke Karantina 20-Q1x.
+                  Lolos QC diteruskan ke Staging 20-S1x; item cacat dipindahkan ke Karantina 20-Q1x.
                 </p>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="hub-qc-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="hub-qc-serial"
                   required
                   placeholder="Serial Number"
                   value={qcForm.itemId}
@@ -463,20 +499,26 @@ export default function HubOrdersPage() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Berat Aktual (g)</label>
+                  <label htmlFor="hub-qc-weight" className="block font-semibold text-slate-700 mb-1">
+                    Berat Aktual (g)
+                  </label>
                   <input
+                    id="hub-qc-weight"
                     required
                     type="number"
                     step="0.001"
-                    placeholder="10.000"
+                    placeholder="0.000"
                     value={qcForm.actualWeight}
                     onChange={(e) => setQcForm({ ...qcForm, actualWeight: e.target.value })}
                     className={`${inputCls} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Kadar (‰)</label>
+                  <label htmlFor="hub-qc-purity" className="block font-semibold text-slate-700 mb-1">
+                    Kadar (‰)
+                  </label>
                   <input
+                    id="hub-qc-purity"
                     required
                     placeholder="999.9"
                     value={qcForm.actualPurity}
@@ -488,25 +530,28 @@ export default function HubOrdersPage() {
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-[#006838] hover:bg-[#00522c] text-white font-semibold"
                 >
-                  Submit QC Hub (PASSED → 20-S1x / DEFECT → 20-Q1x)
+                  Simpan Hasil Quality Check Hub
                 </button>
               )}
             </form>
 
-            <form onSubmit={handleHubPutaway} className="bg-white p-5 rounded-lg border border-slate-200 space-y-3.5">
+            <form onSubmit={handleHubPutaway} className="bg-white p-5 rounded-md border border-[#e2e5e9] space-y-3.5">
               <div className="pb-2.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-[#006838]" /> Putaway Hub (20-S1x → Brankas 20-H1x)
+                  <Layers className="w-4 h-4 text-[#006838]" /> Putaway Hub (20-S1x ke Brankas 20-H1x)
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Tempatkan item lolos QC ke bin brankas Hub sesuai produk dan kepemilikan zona.
                 </p>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Serial Number</label>
+                <label htmlFor="hub-ptw-serial" className="block font-semibold text-slate-700 mb-1">
+                  Serial Number
+                </label>
                 <input
+                  id="hub-ptw-serial"
                   required
                   placeholder="Serial Number"
                   value={putawayForm.itemId}
@@ -515,19 +560,25 @@ export default function HubOrdersPage() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Bin Tujuan</label>
+                <label htmlFor="hub-ptw-drawer" className="block font-semibold text-slate-700 mb-1">
+                  Bin Tujuan
+                </label>
                 <input
+                  id="hub-ptw-drawer"
                   required
-                  placeholder="20-H1A-01-1-A1"
+                  placeholder="Misal: 20-H1A-01-1-A1"
                   value={putawayForm.drawerCode}
                   onChange={(e) => setPutawayForm({ ...putawayForm, drawerCode: e.target.value })}
                   className={`${inputCls} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">No. WO-PTW (opsional)</label>
+                <label htmlFor="hub-ptw-wo" className="block font-semibold text-slate-700 mb-1">
+                  No. WO-PTW (opsional)
+                </label>
                 <input
-                  placeholder="WO-PTW-..."
+                  id="hub-ptw-wo"
+                  placeholder="Nomor Work Order Putaway"
                   value={putawayForm.woNumber}
                   onChange={(e) => setPutawayForm({ ...putawayForm, woNumber: e.target.value })}
                   className={`${inputCls} font-mono`}
@@ -536,7 +587,7 @@ export default function HubOrdersPage() {
               {!isReadOnly && (
                 <button
                   type="submit"
-                  className="w-full h-11 sm:h-9 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                  className="w-full min-h-[40px] sm:min-h-[36px] rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold"
                 >
                   Simpan ke Brankas Hub
                 </button>

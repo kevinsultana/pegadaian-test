@@ -18,7 +18,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: 'Pegadaian Smart Vault — WMS Gold Vault & Hub V2.1',
+  title: 'Pegadaian Smart Vault — Sistem Manajemen Khazanah Emas',
   description: 'Sistem Manajemen Khazanah Emas Terintegrasi Vault Pusat & Hub Cabang PT Pegadaian',
 };
 

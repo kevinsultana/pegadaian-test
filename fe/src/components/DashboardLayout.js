@@ -98,6 +98,7 @@ export default function DashboardLayout({ children }) {
   const dashboardHref = getHomeRouteForUser(user);
   const cabinetHref = isHubOnly ? '/outlet/cabinets' : '/ho/cabinets';
   const inventoryHref = isHubOnly ? '/outlet/inventory' : '/ho/inventory';
+  const historyHref = isHubOnly ? '/outlet/history' : '/ho/history';
 
   const menuSections = [
     {
@@ -128,10 +129,13 @@ export default function DashboardLayout({ children }) {
       title: 'INVENTORI & LEMARI',
       items: [
         ...(hasPerm('MENU_HO_CABINETS', 'HO_CABINETS') || hasPerm('MENU_OUTLET_CABINETS', 'OUTLET_CABINETS')
-          ? [{ name: 'Lemari per Produk (A/B/C)', href: cabinetHref, icon: Layers }]
+          ? [{ name: 'Zonasi & Lemari', href: cabinetHref, icon: Layers }]
           : []),
         ...(hasPerm('MENU_HO_INVENTORY', 'HO_INVENTORY') || hasPerm('MENU_OUTLET_INVENTORY', 'OUTLET_INVENTORY')
-          ? [{ name: 'Inventori & Lacak Emas', href: inventoryHref, icon: QrCode }]
+          ? [
+              { name: 'Inventori Unit', href: inventoryHref, icon: QrCode },
+              { name: 'Jejak Riwayat Emas', href: historyHref, icon: FileText },
+            ]
           : []),
         ...(hasPerm('MENU_STOCK_OPNAME')
           ? [{ name: 'Stock Opname & BASO', href: '/stock-opname', icon: ClipboardCheck }]
@@ -196,7 +200,7 @@ export default function DashboardLayout({ children }) {
                 Pegadaian Vault
               </div>
               <div className="text-[11px] text-slate-500 truncate">
-                Gold Vault &amp; Hub V2.1
+                Sistem Khazanah Emas
               </div>
             </div>
           </div>
@@ -211,7 +215,7 @@ export default function DashboardLayout({ children }) {
           </button>
         </div>
 
-        <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto">
+        <nav className="flex-1 px-2.5 py-3 space-y-4 overflow-y-auto scroll-stable">
           {menuSections.map((section) => (
             <div key={section.title}>
               <div className="px-2.5 pb-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
@@ -307,15 +311,15 @@ export default function DashboardLayout({ children }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-5 lg:p-6">
+        <main className="flex-1 overflow-y-auto scroll-stable p-4 sm:p-5 lg:p-6">
           <div className="max-w-7xl mx-auto">
             {isReadOnly && (
               <div className="mb-4 px-3.5 py-2.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
                 <span>
-                  <strong>Mode Read-Only (INTERNAL_AUDITOR):</strong> Akses baca laporan &amp; audit trail aktif; seluruh aksi mutasi (POST/PUT/PATCH/DELETE) dinonaktifkan.
+                  <strong>Mode Akses Baca (Auditor Internal):</strong> Seluruh data operasional, laporan, dan jejak audit dapat ditinjau tanpa izin perubahan data.
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 font-mono text-[10px] font-semibold shrink-0">
-                  SEC-004
+                  AKSES BACA
                 </span>
               </div>
             )}

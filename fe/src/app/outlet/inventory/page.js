@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
@@ -13,7 +14,7 @@ import {
   GoldEntityBadge,
   EmptyState,
 } from '@/components/ui';
-import { Package, RefreshCw, ShieldCheck, Radio } from 'lucide-react';
+import { Package, RefreshCw, ShieldCheck, Radio, History } from 'lucide-react';
 
 export default function HubInventoryPage() {
   const [items, setItems] = useState([]);
@@ -78,12 +79,12 @@ export default function HubInventoryPage() {
   const columns = [
     {
       key: 'id',
-      header: 'Serial Number',
+      label: 'Serial Number',
       render: (it) => <span className="font-mono font-semibold text-slate-900">{it.id}</span>,
     },
     {
       key: 'rfidTag',
-      header: 'EPC RFID',
+      label: 'EPC RFID',
       render: (it) => (
         <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700">
           <Radio className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -93,7 +94,7 @@ export default function HubInventoryPage() {
     },
     {
       key: 'product',
-      header: 'Entitas Emas / SKU',
+      label: 'Entitas Emas / SKU',
       render: (it) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <GoldEntityBadge>Produk {it.productCode || '-'}</GoldEntityBadge>
@@ -103,19 +104,19 @@ export default function HubInventoryPage() {
     },
     {
       key: 'ownershipType',
-      header: 'Kepemilikan',
+      label: 'Kepemilikan',
       render: (it) => <StatusBadge status={it.ownershipType} />,
     },
     {
       key: 'location',
-      header: 'Lokasi / Bin',
+      label: 'Lokasi / Bin',
       render: (it) => (
         <span className="font-mono text-xs text-slate-700">{it.drawer?.code || it.slotPosition || '-'}</span>
       ),
     },
     {
       key: 'currentStatus',
-      header: 'Status',
+      label: 'Status',
       render: (it) => <StatusBadge status={it.currentStatus} />,
     },
   ];
@@ -125,17 +126,26 @@ export default function HubInventoryPage() {
       <div className="space-y-5">
         <PageHeader
           title="Inventori Emas Hub per Kepemilikan"
-          subtitle="Pemisahan stok Milik Perusahaan (COMPANY), Agunan Gadai (PAWN), Titipan Nasabah (CUSTODY), dan Karantina."
+          subtitle="Pemisahan stok Milik Perusahaan, Agunan Gadai, Titipan Nasabah, dan Karantina."
           breadcrumbs={[{ label: 'Hub Operasional' }, { label: 'Inventori Hub' }]}
           actions={
-            <button
-              type="button"
-              onClick={reloadInventory}
-              className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Muat Ulang
-            </button>
+            <>
+              <Link
+                href="/outlet/history"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <History className="w-3.5 h-3.5 text-[#006838]" />
+                <span>Jejak Riwayat Emas</span>
+              </Link>
+              <button
+                type="button"
+                onClick={reloadInventory}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Muat Ulang</span>
+              </button>
+            </>
           }
         />
 
@@ -152,9 +162,10 @@ export default function HubInventoryPage() {
           searchPlaceholder="Cari serial, EPC RFID, SKU, brand, atau kode bin..."
         >
           <select
+            aria-label="Filter kepemilikan emas"
             value={ownershipFilter}
             onChange={(e) => setOwnershipFilter(e.target.value)}
-            className="h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+            className="min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
           >
             <option value="">Semua Kepemilikan</option>
             <option value="COMPANY">COMPANY (Milik Perusahaan)</option>

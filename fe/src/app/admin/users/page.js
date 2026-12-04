@@ -466,8 +466,8 @@ export default function MasterUsersPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Master Pengguna (RBAC)"
-          subtitle="Kelola akun petugas, penetapan 16 peran V2.1, dan unit penugasan Vault Pusat atau Hub Cabang."
+          title="Master Pengguna Sistem"
+          subtitle="Kelola akun petugas, penetapan peran akses, dan unit penugasan Vault Pusat atau Hub Cabang."
           meta={
             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono tabular-nums">
               {users.length} akun

@@ -266,8 +266,8 @@ export default function MasterZonesPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Master Kode Zonasi (MD-001)"
-          subtitle="Pengelolaan zona 3 karakter per Lokasi Unit (Vault 10 / Hub 20+) dengan segregasi Produk (A/B/C) dan Kepemilikan."
+          title="Master Kode Zonasi"
+          subtitle="Pengelolaan zona 3 karakter per Unit Vault/Hub dengan segregasi Produk (A/B/C) dan Kepemilikan."
           meta={
             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono tabular-nums">
               {filteredZones.length} zona

@@ -15,6 +15,35 @@ import {
 } from '@/components/ui';
 import { BarChart3, Download, Snowflake, AlertTriangle, Layers, ExternalLink } from 'lucide-react';
 
+const REPORT_COLUMN_LABELS = {
+  cabinetCode: 'Kode Lemari',
+  cabinetName: 'Nama Lemari',
+  warehouseCode: 'Gudang',
+  zoneCode: 'Zona',
+  utilizationPct: 'Okupansi (%)',
+  currentWeightKg: 'Beban (kg)',
+  maxCabinetWeightKg: 'Batas (kg)',
+  woNumber: 'No. WO',
+  woType: 'Jenis WO',
+  status: 'Status',
+  ownershipType: 'Kepemilikan',
+  productCode: 'Produk',
+  totalPieces: 'Qty Keping',
+  totalWeightGrams: 'Berat (g)',
+  wodNumber: 'No. WOD',
+  serialNumber: 'Serial Number',
+  itemId: 'Serial Number',
+  createdAt: 'Tanggal Dibuat',
+};
+
+function formatReportHeader(col) {
+  if (REPORT_COLUMN_LABELS[col]) return REPORT_COLUMN_LABELS[col];
+  return col
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/_/g, ' ')
+    .replace(/^\w/, (c) => c.toUpperCase());
+}
+
 const REPORT_ENDPOINTS = [
   { key: 'cabinet-load', label: 'Distribusi Beban Lemari' },
   { key: 'work-orders', label: 'Register WO' },
@@ -144,11 +173,11 @@ export default function ReportsAndDigitalTwinPage() {
               <button
                 type="button"
                 onClick={() => setTab('REPORTS')}
-                className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                   tab === 'REPORTS' ? 'bg-[#006838] text-white' : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                <BarChart3 className="w-3.5 h-3.5" /> Pusat Laporan (UAT-03)
+                <BarChart3 className="w-3.5 h-3.5" /> Pusat Laporan
               </button>
               {isCentralOversight && (
                 <button
@@ -388,8 +417,8 @@ export default function ReportsAndDigitalTwinPage() {
             {reportSummaryEntries.length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {reportSummaryEntries.slice(0, 8).map(([k, v]) => (
-                  <div key={k} className="p-3 rounded-md border border-slate-200 bg-slate-50/60">
-                    <div className="text-[11px] text-slate-500 truncate">{k}</div>
+                  <div key={k} className="p-3 rounded-md border border-[#e2e5e9] bg-slate-50/60">
+                    <div className="text-[11px] text-slate-500 truncate">{formatReportHeader(k)}</div>
                     <div className="font-mono text-xs font-semibold text-slate-900 mt-0.5 truncate tabular-nums">
                       {String(v)}
                     </div>
@@ -399,19 +428,19 @@ export default function ReportsAndDigitalTwinPage() {
             )}
 
             {reportArrayDataset && (
-              <div className="border border-slate-200 rounded-md overflow-hidden">
-                <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Tabel Data ({reportArrayDataset.name} — {reportArrayDataset.rows.length} baris)
+              <div className="border border-[#e2e5e9] rounded-md overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50 border-b border-[#e2e5e9] text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Ringkasan Tabel Laporan ({reportArrayDataset.rows.length} baris)
                 </div>
-                <div className="overflow-x-auto max-h-96">
+                <div className="overflow-x-auto scroll-stable max-h-96">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[11px] text-slate-500 uppercase border-b border-slate-200">
+                    <thead className="bg-slate-50 text-[11px] text-slate-600 uppercase border-b border-[#e2e5e9]">
                       <tr>
                         {Object.keys(reportArrayDataset.rows[0])
                           .slice(0, 7)
                           .map((col) => (
-                            <th key={col} className="px-3 py-2 font-semibold whitespace-nowrap">
-                              {col}
+                            <th key={col} scope="col" className="px-3 py-2 font-semibold whitespace-nowrap">
+                              {formatReportHeader(col)}
                             </th>
                           ))}
                       </tr>
@@ -430,7 +459,7 @@ export default function ReportsAndDigitalTwinPage() {
                                     ? JSON.stringify(cell)
                                     : String(cell);
                               return (
-                                <td key={col} className="px-3 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap max-w-xs truncate">
+                                <td key={col} className="px-3 py-2 font-mono text-[11px] text-slate-700 whitespace-nowrap max-w-xs truncate tabular-nums">
                                   {display}
                                 </td>
                               );
@@ -443,14 +472,11 @@ export default function ReportsAndDigitalTwinPage() {
               </div>
             )}
 
-            <details className="border border-slate-200 rounded-md bg-slate-50/50">
-              <summary className="px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
-                Inspect Payload JSON Laporan
-              </summary>
-              <pre className="p-3.5 bg-white border-t border-slate-200 text-[11px] font-mono text-slate-700 overflow-x-auto max-h-80">
-                {JSON.stringify(reportData, null, 2)}
-              </pre>
-            </details>
+            {!reportArrayDataset && reportData && (
+              <div className="p-4 rounded-md border border-[#e2e5e9] bg-slate-50 text-xs text-slate-600">
+                Laporan ini berisikan ringkasan metrik di atas tanpa rincian baris tabular.
+              </div>
+            )}
           </div>
         )}
 

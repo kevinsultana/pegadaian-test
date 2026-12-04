@@ -198,7 +198,7 @@ export default function MasterProductsPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Master Produk &amp; SKU Emas (MD-004)"
+          title="Master Produk &amp; SKU Emas"
           subtitle="Kelola merek logam mulia (A/B/C), produsen, kadar 999.9 (24K), dan toleransi timbang QC."
           actions={
             canMutate && (
@@ -406,7 +406,7 @@ export default function MasterProductsPage() {
         <Modal
           isOpen={showSkuModal}
           onClose={() => setShowSkuModal(false)}
-          title="Tambah SKU Baru (MD-004 / MD-005)"
+          title="Tambah SKU Baru"
           size="sm"
           footer={
             <>

@@ -24,19 +24,80 @@
   --gold-border: #ead7a7;
 }
 
-body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer base {
+  html {
+    color-scheme: light;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 #f1f5f9;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    text-align: start;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  th {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  button {
+    transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, scale 120ms ease-out;
+  }
+
+  button:not(:disabled):active {
+    scale: 0.99;
+  }
+
+  /* Post-interaction native validation feedback (modern-web-guidance: validate-input-after-interaction) */
+  :where(input, select, textarea):user-invalid {
+    border-color: #dc2626;
+    background-color: #fef2f2;
+  }
+
+  /* Native top-layer <dialog> scroll containment (modern-web-guidance: dialog) */
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    max-width: calc(100dvw - 1.5rem);
+    max-height: calc(100dvh - 1.5rem);
+  }
+
+  dialog::backdrop {
+    background-color: rgb(15 23 42 / 0.45);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom subtle scrollbar */
+.scroll-stable {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+/* Custom subtle WebKit scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

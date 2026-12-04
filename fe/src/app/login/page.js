@@ -84,7 +84,7 @@ export default function LoginPage() {
                 <div className="text-xs font-mono uppercase tracking-wider text-emerald-200">
                   PT Pegadaian
                 </div>
-                <div className="text-sm font-semibold text-white">Gold Vault &amp; Hub V2.1</div>
+                <div className="text-sm font-semibold text-white">Smart Vault</div>
               </div>
             </div>
 
@@ -92,7 +92,7 @@ export default function LoginPage() {
               Sistem Khazanah Emas Terintegrasi
             </h1>
             <p className="text-xs sm:text-sm text-emerald-100/85 mt-2 leading-relaxed">
-              Portal operasional penyimpanan logam mulia Vault Pusat (10 • QR Code) dan Hub Cabang (20+ • RFID UHF) dengan Work Order &amp; Audit Trail end-to-end.
+              Portal operasional penyimpanan logam mulia Vault Pusat (QR Code) dan Hub Cabang (RFID UHF) dengan kontrol Work Order &amp; Audit Trail terpadu.
             </p>
           </div>
 
@@ -135,7 +135,7 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label htmlFor="login-username" className="block text-xs font-medium text-slate-700 mb-1.5">
                 Username
               </label>
               <div className="relative">
@@ -143,18 +143,21 @@ export default function LoginPage() {
                   <User className="w-4 h-4" />
                 </div>
                 <input
+                  id="login-username"
+                  name="username"
                   type="text"
+                  autoComplete="username"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Masukkan username"
-                  className="w-full h-11 pl-9 pr-3.5 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+                  className="w-full min-h-[44px] pl-9 pr-3.5 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label htmlFor="login-password" className="block text-xs font-medium text-slate-700 mb-1.5">
                 Password
               </label>
               <div className="relative">
@@ -162,12 +165,15 @@ export default function LoginPage() {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password"
-                  className="w-full h-11 pl-9 pr-11 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+                  className="w-full min-h-[44px] pl-9 pr-11 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
                 />
                 <button
                   type="button"
@@ -199,10 +205,10 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Quick Demo Role Picker (V2.1) */}
+          {/* Quick Demo Role Picker */}
           <div className="mt-6 pt-5 border-t border-[#e2e5e9]">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Pilih Cepat Akun Uji V2.1 (Seeded)
+              Simulasi Akses Cepat (Akun Demo)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {presets.map((p) => {
@@ -234,7 +240,7 @@ export default function LoginPage() {
       </div>
 
       <div className="lg:hidden text-center mt-4 text-[11px] text-slate-400">
-        &copy; 2026 PT Pegadaian &bull; Gold Vault &amp; Hub V2.1
+        &copy; 2026 PT Pegadaian &bull; Sistem Khazanah Emas Terintegrasi
       </div>
     </div>
   );

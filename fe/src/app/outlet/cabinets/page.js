@@ -152,15 +152,15 @@ export default function HubCabinetsPage() {
           />
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="bg-white border border-[#e2e5e9] rounded-md p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveProduct('ALL')}
-              className={`h-11 sm:h-9 px-3.5 rounded-md text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md text-xs font-semibold transition-colors ${
                 activeProduct === 'ALL'
                   ? 'bg-[#006838] text-white'
-                  : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                  : 'bg-slate-50 border border-[#e2e5e9] text-slate-700 hover:bg-slate-100'
               }`}
             >
               Semua Produk
@@ -170,10 +170,10 @@ export default function HubCabinetsPage() {
                 key={p.code}
                 type="button"
                 onClick={() => setActiveProduct(p.code)}
-                className={`h-11 sm:h-9 px-3.5 rounded-md text-xs font-semibold transition-colors ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md text-xs font-semibold transition-colors ${
                   activeProduct === p.code
                     ? 'bg-[#006838] text-white'
-                    : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    : 'bg-slate-50 border border-[#e2e5e9] text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 Produk {p.code} ({p.brandName || p.name})
@@ -182,9 +182,10 @@ export default function HubCabinetsPage() {
           </div>
 
           <select
+            aria-label="Filter kode zona Hub"
             value={activeZoneCode}
             onChange={(e) => setActiveZoneCode(e.target.value)}
-            className="h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+            className="min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
           >
             <option value="ALL">Semua Kode Zona ({zones.length})</option>
             {zones.map((z) => (
@@ -210,8 +211,8 @@ export default function HubCabinetsPage() {
         ) : (
           <div className="space-y-4">
             {visibleZones.map((z) => (
-              <div key={z.id} className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+              <div key={z.id} className="bg-white rounded-md border border-[#e2e5e9] overflow-hidden">
+                <div className="px-4 py-3 border-b border-[#e2e5e9] bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <MapPin className="w-4 h-4 text-[#006838] shrink-0" />
                     <span className="font-mono font-bold text-sm text-slate-900">
@@ -319,36 +320,42 @@ export default function HubCabinetsPage() {
         >
           <form onSubmit={handleCreateCabInZone} className="space-y-3.5 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Nomor Lemari (2 digit)</label>
+              <label htmlFor="hub-cab-number" className="block font-semibold text-slate-700 mb-1">
+                Nomor Lemari (2 digit)
+              </label>
               <input
+                id="hub-cab-number"
                 required
-                placeholder="04"
+                placeholder="Misal: 04"
                 value={cabForm.cabinetNumber}
                 onChange={(e) => setCabForm({ ...cabForm, cabinetNumber: e.target.value })}
-                className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 font-mono focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Nama Lemari (opsional)</label>
+              <label htmlFor="hub-cab-name" className="block font-semibold text-slate-700 mb-1">
+                Nama Lemari (opsional)
+              </label>
               <input
+                id="hub-cab-name"
                 placeholder="Misal: Brankas Utama Hub"
                 value={cabForm.name}
                 onChange={(e) => setCabForm({ ...cabForm, name: e.target.value })}
-                className="w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                className="w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setCabZoneTarget(null)}
-                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold disabled:opacity-60"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold disabled:opacity-60"
               >
                 {submitting ? 'Menyimpan...' : 'Buat Lemari'}
               </button>

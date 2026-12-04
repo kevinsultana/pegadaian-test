@@ -158,7 +158,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
   const columns = [
     {
       key: 'id',
-      header: 'No. Seri Keping',
+      label: 'No. Seri Keping',
       render: (it) => (
         <button
           type="button"
@@ -173,7 +173,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'gold',
-      header: 'Brand & Gramatur',
+      label: 'Brand & Gramatur',
       render: (it) => (
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -186,7 +186,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'digital',
-      header: 'Identitas Digital (QR & RFID)',
+      label: 'Identitas Digital (QR & RFID)',
       render: (it) => (
         <div className="font-mono text-[11px] space-y-0.5">
           {it.rfidTag ? (
@@ -203,12 +203,12 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'location',
-      header: 'Posisi Fisik Terkini',
+      label: 'Posisi Fisik Terkini',
       render: (it) => (
         <div>
           <div className="font-medium text-slate-800">{it.currentLocation?.fullDisplay || '-'}</div>
           {it.slotPosition && it.slotPosition !== '-' && (
-            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-[10px] font-mono text-slate-700">
+            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded border border-[#e2e5e9] bg-slate-50 text-[10px] font-mono text-slate-700">
               Slot: {it.slotPosition}
             </span>
           )}
@@ -217,7 +217,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'status',
-      header: 'Status',
+      label: 'Status',
       render: (it) => (
         <StatusBadge
           status={it.currentStatus}
@@ -227,7 +227,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'events',
-      header: 'Riwayat',
+      label: 'Riwayat',
       render: (it) => (
         <span className="font-mono font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded text-[11px] tabular-nums">
           {it.totalEvents || 1} Event
@@ -236,13 +236,13 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
     },
     {
       key: 'actions',
-      header: 'Aksi',
-      className: 'text-right',
+      label: 'Aksi',
+      align: 'right',
       render: (it) => (
         <button
           type="button"
           onClick={() => handleOpenItemTimeline(it.id)}
-          className="inline-flex items-center gap-1 h-9 sm:h-8 px-3 rounded-md border border-[#b8dfc8] bg-emerald-50 text-[#006838] hover:bg-emerald-100/70 text-xs font-semibold transition-colors"
+          className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-[32px] px-3 rounded-md border border-[#b8dfc8] bg-emerald-50 text-[#006838] hover:bg-emerald-100/70 text-xs font-semibold transition-colors"
         >
           <History className="w-3.5 h-3.5" />
           Jejak Emas
@@ -252,7 +252,7 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
   ];
 
   const selectCls =
-    'h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+    'min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
 
   return (
     <DashboardLayout>
@@ -260,25 +260,26 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
         <PageHeader
           title={
             isHO
-              ? 'Lacak & Riwayat Keping Emas (Nasional / Global)'
-              : 'Lacak & Riwayat Keping Emas Cabang'
+              ? 'Jejak & Riwayat Keping Emas Nasional'
+              : 'Jejak & Riwayat Keping Emas Hub Cabang'
           }
           subtitle={
             isHO
-              ? 'Buku jejak digital (Traceability) seluruh keping emas di ekosistem Pegadaian dari supplier HO hingga ke brankas cabang dan nasabah.'
-              : 'Rekam jejak riwayat fisik keping emas yang pernah atau sedang tersimpan di brankas Hub cabang ini.'
+              ? 'Catatan perjalanan keping emas dari penerimaan Vault Pusat hingga distribusi Hub Cabang dan penyerahan nasabah.'
+              : 'Rekam jejak fisik keping emas yang tersimpan atau pernah diproses di brankas Hub cabang ini.'
           }
           breadcrumbs={[
-            { label: isHO ? 'Head Office (Vault)' : 'Hub Cabang' },
-            { label: 'Traceability & Audit' },
+            { label: isHO ? 'Vault Pusat' : 'Hub Cabang' },
+            { label: 'Jejak Riwayat Emas' },
           ]}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {(!isHO || isSuperAdmin) && locations.length > 0 && (
-                <div className="flex items-center gap-1.5 bg-white px-2.5 h-11 sm:h-9 rounded-md border border-slate-200">
+                <div className="flex items-center gap-1.5 bg-white px-2.5 min-h-[40px] sm:min-h-[36px] rounded-md border border-slate-300">
                   <Building2 className="w-4 h-4 text-[#006838] shrink-0" />
                   <select
                     id="traceLocSelect"
+                    aria-label="Filter unit lokasi"
                     value={selectedLocationId}
                     onChange={(e) => setSelectedLocationId(e.target.value)}
                     className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
@@ -299,10 +300,10 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
                 type="button"
                 onClick={reloadItems}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                Segarkan
+                <span>Muat Ulang</span>
               </button>
             </div>
           }
@@ -320,7 +321,12 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
           onSearchChange={setSearch}
           searchPlaceholder="Cari Nomor Seri Emas, QR Payload, EPC Tag RFID, atau Brand..."
         >
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
+          <select
+            aria-label="Filter status keping emas"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className={selectCls}
+          >
             <option value="ALL">Semua Status</option>
             <option value="IN_VAULT">Di Vault Pusat (10)</option>
             <option value="IN_HO">Tersimpan di HO</option>
@@ -331,7 +337,12 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
             <option value="SOLD">Terjual ke Nasabah</option>
           </select>
 
-          <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className={selectCls}>
+          <select
+            aria-label="Filter brand logam mulia"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            className={selectCls}
+          >
             <option value="ALL">Semua Brand</option>
             <option value="ANTAM">ANTAM</option>
             <option value="UBS">UBS</option>
@@ -623,14 +634,14 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
             ) : null}
           </div>
 
-          <div className="pt-3 mt-4 border-t border-slate-200 flex items-center justify-between">
+          <div className="pt-3 mt-4 border-t border-[#e2e5e9] flex items-center justify-between">
             <span className="text-xs text-slate-500 font-mono">
-              {itemDetail ? `ID Keping: ${itemDetail.item.id} • Terverifikasi Sistem` : ''}
+              {itemDetail ? `ID Keping: ${itemDetail.item.id} • Terdaftar pada Jejak Audit` : ''}
             </span>
             <button
               type="button"
               onClick={() => setSelectedItem(null)}
-              className="h-10 sm:h-8 px-4 border border-slate-200 text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50"
+              className="min-h-[36px] px-4 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50"
             >
               Tutup
             </button>

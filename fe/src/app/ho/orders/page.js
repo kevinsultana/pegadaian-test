@@ -18,14 +18,14 @@ export default function VaultOrdersPage() {
 
   const [pickForm, setPickForm] = useState({
     itemId: '',
-    securityBagNo: 'SB-2612-0101',
+    securityBagNo: '',
     expectedProductCode: 'A',
   });
   const [dispatchForm, setDispatchForm] = useState({
-    kurirName: 'Rudi CIT',
-    vehicleNumber: 'B 7777 CIT',
-    sealNo: 'SL-900101',
-    securityBagNo: 'SB-2612-0101',
+    kurirName: '',
+    vehicleNumber: '',
+    sealNo: '',
+    securityBagNo: '',
   });
 
   const reloadOrders = useCallback(async () => {
@@ -108,8 +108,8 @@ export default function VaultOrdersPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Transfer Vault ke Hub (WO-TRF) &amp; Transit CIT"
-          subtitle="Validasi limit asuransi Hub (Rp 5 Miliar), alokasi FIFO per produk, 1 Security Bag = 1 Produk, & batas transit 6 jam."
+          title="Transfer Vault ke Hub &amp; Transit CIT"
+          subtitle="Persetujuan alokasi FIFO per produk, pengemasan security bag, dan pengiriman logistik ke Hub Cabang."
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

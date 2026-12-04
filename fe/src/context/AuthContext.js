@@ -55,42 +55,53 @@ export function AuthProvider({ children }) {
   }, [router]);
 
   useEffect(() => {
-    const savedToken = localStorage.getItem('pegadaian_token');
-    const savedUser = localStorage.getItem('pegadaian_user');
+    let active = true;
 
-    if (!savedToken) {
-      setLoading(false);
-      return;
-    }
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const savedToken = localStorage.getItem('pegadaian_token');
+      const savedUser = localStorage.getItem('pegadaian_user');
 
-    if (savedUser) {
-      try {
-        setToken(savedToken);
-        setUser(JSON.parse(savedUser));
-      } catch {
-        localStorage.removeItem('pegadaian_token');
-        localStorage.removeItem('pegadaian_user');
+      if (!savedToken) {
         setLoading(false);
         return;
       }
-    }
 
-    apiRequest('/auth/me')
-      .then((res) => {
-        if (res?.success && res?.data?.user) {
-          setUser(res.data.user);
-          localStorage.setItem('pegadaian_user', JSON.stringify(res.data.user));
+      if (savedUser) {
+        try {
+          setToken(savedToken);
+          setUser(JSON.parse(savedUser));
+        } catch {
+          localStorage.removeItem('pegadaian_token');
+          localStorage.removeItem('pegadaian_user');
+          setLoading(false);
+          return;
         }
-      })
-      .catch((err) => {
-        if (err?.status !== 401) {
-          console.error('Gagal memuat profil pengguna:', err);
-        }
-      })
-      .finally(() => setLoading(false));
+      }
+
+      apiRequest('/auth/me')
+        .then((res) => {
+          if (active && res?.success && res?.data?.user) {
+            setUser(res.data.user);
+            localStorage.setItem('pegadaian_user', JSON.stringify(res.data.user));
+          }
+        })
+        .catch((err) => {
+          if (err?.status !== 401) {
+            console.error('Gagal memuat profil pengguna:', err);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // SEC-008: Auto-logout saat sesi idle > 10 menit
+  // Auto-logout saat sesi idle > 10 menit
   useEffect(() => {
     if (!token || !user) return;
 
@@ -98,7 +109,7 @@ export function AuthProvider({ children }) {
     const resetTimer = () => {
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
-        logout('Sesi berakhir otomatis karena tidak ada aktivitas selama 10 menit (SEC-008).');
+        logout('Sesi berakhir otomatis karena tidak ada aktivitas selama 10 menit.');
       }, IDLE_TIMEOUT_MS);
     };
 

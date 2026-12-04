@@ -6,6 +6,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { showToast, confirmAction, alertSuccess, alertError } from '@/lib/alerts';
+import { Modal, GoldEntityBadge } from '@/components/ui';
 import {
   Layers,
   Grid,
@@ -728,36 +729,27 @@ function CabinetDetailContent() {
         )}
 
         {/* Modal: Cetak QR Code Lemari Besi */}
-        {cabinetQrModal.isOpen && cabinetQrModal.cabinet && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <Printer className="w-4 h-4" />
-                  <span>Stiker QR Penanda Lemari</span>
-                </span>
-                <button
-                  onClick={() => setCabinetQrModal({ isOpen: false, cabinet: null })}
-                  className="text-slate-400 hover:text-slate-600 p-1"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-6 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
-                <div className="text-[10px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
-                  PEGADAIAN SMART VAULT &bull; HO CENTRAL
+        <Modal
+          isOpen={Boolean(cabinetQrModal.isOpen && cabinetQrModal.cabinet)}
+          onClose={() => setCabinetQrModal({ isOpen: false, cabinet: null })}
+          title="Stiker QR Penanda Lemari"
+          size="sm"
+        >
+          {cabinetQrModal.cabinet && (
+            <div className="text-center space-y-4">
+              <div className="bg-slate-50 text-slate-950 p-6 rounded-md border border-dashed border-slate-300 inline-block w-full text-center">
+                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
+                  PEGADAIAN SMART VAULT &bull; VAULT PUSAT
                 </div>
 
                 {cabinetQrModal.cabinet.qrDataUrl ? (
                   <img
                     src={cabinetQrModal.cabinet.qrDataUrl}
                     alt={cabinetQrModal.cabinet.qrCode}
-                    className="w-44 h-44 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
+                    className="w-44 h-44 mx-auto mb-3 bg-white p-2 rounded-md border border-[#e2e5e9]"
                   />
                 ) : (
-                  <div className="w-44 h-44 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
+                  <div className="w-44 h-44 mx-auto bg-white border border-[#e2e5e9] rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-20 h-20 text-slate-400" />
                   </div>
                 )}
@@ -768,204 +760,208 @@ function CabinetDetailContent() {
                 <div className="text-xs font-semibold text-slate-700 mt-0.5">
                   {cabinetQrModal.cabinet.name}
                 </div>
-                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded-md border border-slate-200 inline-block">
+                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded border border-[#e2e5e9] inline-block">
                   {cabinetQrModal.cabinet.qrCode}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-2">
-                  Unit: Head Office Sentral Pegadaian
+                <div className="text-[10px] text-slate-500 mt-2">
+                  Unit: Vault Pusat PT Pegadaian
                 </div>
               </div>
 
-              <div className="mt-4 text-xs text-slate-500">
-                Tempelkan stiker label QR ini pada pintu fisik lemari besi untuk scan audit & picking.
-              </div>
+              <p className="text-xs text-slate-500">
+                Tempelkan stiker label QR ini pada pintu fisik lemari besi untuk pemindaian audit &amp; picking.
+              </p>
 
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="w-full min-h-[38px] bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Lemari</span>
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* Modal: Edit Keping Emas (Update Item) */}
-        {editItemModal.isOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Edit2 className="w-4 h-4 text-slate-700" />
-                  <span>Edit Data Keping Emas {editItemModal.formData.serialNumber}</span>
-                </h3>
-                <button
-                  onClick={() => setEditItemModal({ ...editItemModal, isOpen: false })}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+        <Modal
+          isOpen={editItemModal.isOpen}
+          onClose={() => setEditItemModal({ ...editItemModal, isOpen: false })}
+          title={`Edit Data Keping Emas ${editItemModal.formData.serialNumber || ''}`}
+          size="md"
+        >
+          <div className="space-y-4">
+            {editItemModal.error && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{editItemModal.error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleEditItemSubmit} className="space-y-3.5 text-xs">
+              <div>
+                <label htmlFor="ho-edit-item-serial" className="block text-slate-700 font-semibold mb-1">
+                  Nomor Seri / Tag ID
+                </label>
+                <input
+                  id="ho-edit-item-serial"
+                  type="text"
+                  disabled
+                  value={editItemModal.formData.serialNumber}
+                  className="w-full min-h-[38px] px-3 bg-slate-100 border border-[#e2e5e9] rounded-md text-slate-500 font-mono cursor-not-allowed"
+                />
               </div>
 
-              {editItemModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                  <span>{editItemModal.error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleEditItemSubmit} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Nomor Seri / Tag ID</label>
+                  <label htmlFor="ho-edit-item-brand" className="block text-slate-700 font-semibold mb-1">
+                    Tipe / Merk
+                  </label>
                   <input
+                    id="ho-edit-item-brand"
                     type="text"
-                    disabled
-                    value={editItemModal.formData.serialNumber}
-                    className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-md text-slate-500 font-mono cursor-not-allowed"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Tipe / Merk</label>
-                    <input
-                      type="text"
-                      required
-                      value={editItemModal.formData.goldType}
-                      onChange={(e) =>
-                        setEditItemModal({
-                          ...editItemModal,
-                          formData: { ...editItemModal.formData, goldType: e.target.value },
-                        })
-                      }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Berat (Gram)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={editItemModal.formData.weightGrams}
-                      onChange={(e) =>
-                        setEditItemModal({
-                          ...editItemModal,
-                          formData: { ...editItemModal.formData, weightGrams: e.target.value },
-                        })
-                      }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Kadar Kemurnian</label>
-                    <input
-                      type="text"
-                      value={editItemModal.formData.purity}
-                      onChange={(e) =>
-                        setEditItemModal({
-                          ...editItemModal,
-                          formData: { ...editItemModal.formData, purity: e.target.value },
-                        })
-                      }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Posisi Slot Laci</label>
-                    <input
-                      type="text"
-                      value={editItemModal.formData.slotPosition}
-                      onChange={(e) =>
-                        setEditItemModal({
-                          ...editItemModal,
-                          formData: { ...editItemModal.formData, slotPosition: e.target.value },
-                        })
-                      }
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Status Keping</label>
-                  <select
-                    value={editItemModal.formData.currentStatus}
+                    required
+                    value={editItemModal.formData.goldType}
                     onChange={(e) =>
                       setEditItemModal({
                         ...editItemModal,
-                        formData: { ...editItemModal.formData, currentStatus: e.target.value },
+                        formData: { ...editItemModal.formData, goldType: e.target.value },
                       })
                     }
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="IN_HO">IN_HO (Tersimpan di Vault HO)</option>
-                    <option value="ALLOCATED_PO">ALLOCATED_PO (Terkunci PO Picking)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Catatan</label>
-                  <input
-                    type="text"
-                    value={editItemModal.formData.notes}
-                    onChange={(e) =>
-                      setEditItemModal({
-                        ...editItemModal,
-                        formData: { ...editItemModal.formData, notes: e.target.value },
-                      })
-                    }
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838]"
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setEditItemModal({ ...editItemModal, isOpen: false })}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={editItemModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md flex items-center gap-1.5 shadow-sm transition-colors"
-                  >
-                    {editItemModal.submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>Simpan Perubahan</span>
-                  </button>
+                <div>
+                  <label htmlFor="ho-edit-item-weight" className="block text-slate-700 font-semibold mb-1">
+                    Berat (Gram)
+                  </label>
+                  <input
+                    id="ho-edit-item-weight"
+                    type="number"
+                    step="0.01"
+                    required
+                    value={editItemModal.formData.weightGrams}
+                    onChange={(e) =>
+                      setEditItemModal({
+                        ...editItemModal,
+                        formData: { ...editItemModal.formData, weightGrams: e.target.value },
+                      })
+                    }
+                    className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#006838]"
+                  />
                 </div>
-              </form>
-            </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ho-edit-item-purity" className="block text-slate-700 font-semibold mb-1">
+                    Kadar Kemurnian
+                  </label>
+                  <input
+                    id="ho-edit-item-purity"
+                    type="text"
+                    value={editItemModal.formData.purity}
+                    onChange={(e) =>
+                      setEditItemModal({
+                        ...editItemModal,
+                        formData: { ...editItemModal.formData, purity: e.target.value },
+                      })
+                    }
+                    className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 tabular-nums focus:outline-none focus:border-[#006838]"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="ho-edit-item-slot" className="block text-slate-700 font-semibold mb-1">
+                    Posisi Slot Laci
+                  </label>
+                  <input
+                    id="ho-edit-item-slot"
+                    type="text"
+                    value={editItemModal.formData.slotPosition}
+                    onChange={(e) =>
+                      setEditItemModal({
+                        ...editItemModal,
+                        formData: { ...editItemModal.formData, slotPosition: e.target.value },
+                      })
+                    }
+                    className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 font-mono focus:outline-none focus:border-[#006838]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="ho-edit-item-status" className="block text-slate-700 font-semibold mb-1">
+                  Status Keping
+                </label>
+                <select
+                  id="ho-edit-item-status"
+                  value={editItemModal.formData.currentStatus}
+                  onChange={(e) =>
+                    setEditItemModal({
+                      ...editItemModal,
+                      formData: { ...editItemModal.formData, currentStatus: e.target.value },
+                    })
+                  }
+                  className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838]"
+                >
+                  <option value="IN_HO">Tersimpan di Vault Pusat</option>
+                  <option value="ALLOCATED_PO">Dialokasikan PO Picking</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="ho-edit-item-notes" className="block text-slate-700 font-semibold mb-1">
+                  Catatan
+                </label>
+                <input
+                  id="ho-edit-item-notes"
+                  type="text"
+                  value={editItemModal.formData.notes}
+                  onChange={(e) =>
+                    setEditItemModal({
+                      ...editItemModal,
+                      formData: { ...editItemModal.formData, notes: e.target.value },
+                    })
+                  }
+                  className="w-full min-h-[38px] px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e2e5e9]">
+                <button
+                  type="button"
+                  onClick={() => setEditItemModal({ ...editItemModal, isOpen: false })}
+                  className="min-h-[36px] px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={editItemModal.submitting}
+                  className="min-h-[36px] px-4 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md flex items-center gap-1.5 transition-colors"
+                >
+                  {editItemModal.submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Simpan Perubahan</span>
+                </button>
+              </div>
+            </form>
           </div>
-        )}
+        </Modal>
 
         {/* Modal: Edit Data Lemari Besi */}
-        {editCabinetModal.isOpen && cabinet && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Edit2 className="w-4 h-4 text-slate-700" />
-                  <span>Edit Lemari {cabinet.code}</span>
-                </h3>
-                <button
-                  onClick={() => setEditCabinetModal({ ...editCabinetModal, isOpen: false })}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
+        <Modal
+          isOpen={Boolean(editCabinetModal.isOpen && cabinet)}
+          onClose={() => setEditCabinetModal({ ...editCabinetModal, isOpen: false })}
+          title={cabinet ? `Edit Lemari ${cabinet.code}` : ''}
+          size="md"
+        >
+          {cabinet && (
+            <div className="space-y-4">
               {editCabinetModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{editCabinetModal.error}</span>
                 </div>
@@ -973,18 +969,24 @@ function CabinetDetailContent() {
 
               <form onSubmit={handleEditCabinetSubmit} className="space-y-3.5 text-xs">
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Kode Lemari</label>
+                  <label htmlFor="ho-edit-cab-code" className="block text-slate-700 font-semibold mb-1">
+                    Kode Lemari
+                  </label>
                   <input
+                    id="ho-edit-cab-code"
                     type="text"
                     disabled
                     value={cabinet.code}
-                    className="w-full bg-slate-100 border border-slate-200 rounded-md px-3 py-2 text-slate-500 font-mono cursor-not-allowed"
+                    className="w-full min-h-[38px] bg-slate-100 border border-[#e2e5e9] rounded-md px-3 text-slate-500 font-mono cursor-not-allowed"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Nama Lemari</label>
+                  <label htmlFor="ho-edit-cab-name" className="block text-slate-700 font-semibold mb-1">
+                    Nama Lemari
+                  </label>
                   <input
+                    id="ho-edit-cab-name"
                     type="text"
                     required
                     value={editCabinetModal.formData.name}
@@ -994,13 +996,16 @@ function CabinetDetailContent() {
                         formData: { ...editCabinetModal.formData, name: e.target.value },
                       })
                     }
-                    className="w-full bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[38px] bg-white border border-slate-300 rounded-md px-3 text-slate-900 focus:outline-none focus:border-[#006838]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Deskripsi</label>
+                  <label htmlFor="ho-edit-cab-desc" className="block text-slate-700 font-semibold mb-1">
+                    Deskripsi
+                  </label>
                   <textarea
+                    id="ho-edit-cab-desc"
                     rows={2}
                     value={editCabinetModal.formData.description}
                     onChange={(e) =>
@@ -1009,22 +1014,22 @@ function CabinetDetailContent() {
                         formData: { ...editCabinetModal.formData, description: e.target.value },
                       })
                     }
-                    className="w-full bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 resize-none"
+                    className="w-full bg-white border border-slate-300 rounded-md p-3 text-slate-900 focus:outline-none focus:border-[#006838]"
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e2e5e9]">
                   <button
                     type="button"
                     onClick={() => setEditCabinetModal({ ...editCabinetModal, isOpen: false })}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
+                    className="min-h-[36px] px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-medium transition-colors"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={editCabinetModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md flex items-center gap-1.5 shadow-sm transition-colors"
+                    className="min-h-[36px] px-4 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md flex items-center gap-1.5 transition-colors"
                   >
                     {editCabinetModal.submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>Simpan Perubahan</span>
@@ -1032,40 +1037,31 @@ function CabinetDetailContent() {
                 </div>
               </form>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* Modal: Cetak QR Code Keping Emas */}
-        {itemQrModal.isOpen && itemQrModal.item && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-xs w-full p-6 shadow-2xl text-center">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <Printer className="w-4 h-4" />
-                  <span>Stiker Label QR Emas</span>
-                </span>
-                <button
-                  onClick={() => setItemQrModal({ isOpen: false, item: null })}
-                  className="text-slate-400 hover:text-slate-600 p-1"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
-                <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1 mb-2">
-                  PEGADAIAN SMART VAULT &bull; HO CENTRAL
+        <Modal
+          isOpen={Boolean(itemQrModal.isOpen && itemQrModal.item)}
+          onClose={() => setItemQrModal({ isOpen: false, item: null })}
+          title="Stiker Label QR Emas"
+          size="sm"
+        >
+          {itemQrModal.item && (
+            <div className="text-center space-y-4">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-md border border-dashed border-slate-300 inline-block w-full text-center">
+                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
+                  PEGADAIAN SMART VAULT &bull; VAULT PUSAT
                 </div>
 
                 {itemQrModal.item.qrDataUrl ? (
                   <img
                     src={itemQrModal.item.qrDataUrl}
                     alt={itemQrModal.item.qrCode}
-                    className="w-36 h-36 mx-auto mb-2 bg-white p-2 rounded-md border border-slate-200"
+                    className="w-36 h-36 mx-auto mb-2 bg-white p-2 rounded-md border border-[#e2e5e9]"
                   />
                 ) : (
-                  <div className="w-36 h-36 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-2">
+                  <div className="w-36 h-36 mx-auto bg-white border border-[#e2e5e9] rounded-md flex items-center justify-center mb-2">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1073,60 +1069,58 @@ function CabinetDetailContent() {
                 <div className="text-sm font-bold font-mono tracking-tight text-slate-900">
                   {itemQrModal.item.id || itemQrModal.item.serialNumber}
                 </div>
-                <div className="text-[11px] font-bold text-slate-700 mt-0.5">
-                  {itemQrModal.item.brand || itemQrModal.item.goldType} &bull; {itemQrModal.item.weight}g
+                <div className="mt-1">
+                  <GoldEntityBadge>
+                    {itemQrModal.item.brand || itemQrModal.item.goldType} &bull; {itemQrModal.item.weight}g
+                  </GoldEntityBadge>
                 </div>
-                <div className="text-[10px] text-slate-500 font-mono mt-1 break-all bg-white p-1 rounded border border-slate-200">
+                <div className="text-[10px] text-slate-500 font-mono mt-2 break-all bg-white p-1.5 rounded border border-[#e2e5e9]">
                   {itemQrModal.item.qrCode}
                 </div>
               </div>
 
-              <div className="mt-4 text-xs text-slate-500">
-                Lokasi: <strong className="text-slate-700">{itemQrModal.item.drawerCode || itemQrModal.item.drawer?.code}</strong> ({itemQrModal.item.slotPosition || 'SLOT-01'})
+              <div className="text-xs text-slate-500">
+                Lokasi:{' '}
+                <strong className="text-slate-700 font-mono">
+                  {itemQrModal.item.drawerCode || itemQrModal.item.drawer?.code}
+                </strong>{' '}
+                ({itemQrModal.item.slotPosition || 'SLOT-01'})
               </div>
 
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="w-full min-h-[38px] bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Label Stiker QR Emas</span>
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* Modal: Cetak QR Code Laci (Drawer) */}
-        {drawerQrModal.isOpen && drawerQrModal.drawer && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <Printer className="w-4 h-4" />
-                  <span>Stiker Label QR Laci</span>
-                </span>
-                <button
-                  onClick={() => setDrawerQrModal({ isOpen: false, drawer: null, slot: null })}
-                  className="text-slate-400 hover:text-slate-600 p-1"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
-                <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
-                  PEGADAIAN SMART VAULT &bull; HO CENTRAL
+        <Modal
+          isOpen={Boolean(drawerQrModal.isOpen && drawerQrModal.drawer)}
+          onClose={() => setDrawerQrModal({ isOpen: false, drawer: null, slot: null })}
+          title="Stiker Label QR Laci"
+          size="sm"
+        >
+          {drawerQrModal.drawer && (
+            <div className="text-center space-y-4">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-md border border-dashed border-slate-300 inline-block w-full text-center">
+                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
+                  PEGADAIAN SMART VAULT &bull; VAULT PUSAT
                 </div>
 
                 {drawerQrModal.drawer.qrDataUrl ? (
                   <img
                     src={drawerQrModal.drawer.qrDataUrl}
                     alt={drawerQrModal.drawer.code}
-                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
+                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-[#e2e5e9]"
                   />
                 ) : (
-                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
+                  <div className="w-40 h-40 mx-auto bg-white border border-[#e2e5e9] rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1137,63 +1131,57 @@ function CabinetDetailContent() {
                 <div className="text-xs font-semibold text-slate-700 mt-0.5">
                   {drawerQrModal.drawer.name}
                 </div>
-                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded-md border border-slate-200 inline-block">
+                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded border border-[#e2e5e9] inline-block">
                   {drawerQrModal.drawer.qrCode || `QR-${drawerQrModal.drawer.code}`}
                 </div>
                 <div className="text-[10px] text-slate-500 mt-2">
-                  Lemari: <strong>{cabinet?.code}</strong> &bull; Slot #{drawerQrModal.slot?.slotNumber || 'Modular'}
+                  Lemari: <strong className="font-mono">{cabinet?.code}</strong> &bull; Slot #
+                  {drawerQrModal.slot?.slotNumber || 'Modular'}
                 </div>
                 <div className="text-[10px] text-slate-600 font-medium mt-1">
-                  Format: {drawerQrModal.slot?.modularType === 'BIG_DRAWER' ? 'Laci Besar' : 'Laci Kecil Cluster'} &bull; Terisi {drawerQrModal.drawer.items?.length || 0} Emas
+                  Format: {drawerQrModal.slot?.modularType === 'BIG_DRAWER' ? 'Laci Besar' : 'Laci Kecil Cluster'} &bull; Terisi{' '}
+                  {drawerQrModal.drawer.items?.length || 0} keping
                 </div>
               </div>
 
-              <div className="mt-4 text-xs text-slate-500">
-                Tempelkan stiker label QR ini pada fisik laci untuk identifikasi posisi, scan audit harian, dan picking barang.
-              </div>
+              <p className="text-xs text-slate-500">
+                Tempelkan stiker label QR ini pada fisik laci untuk identifikasi posisi, audit harian, dan picking.
+              </p>
 
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="w-full min-h-[38px] bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Laci</span>
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* Modal: Cetak QR Code Slot Modular */}
-        {slotQrModal.isOpen && slotQrModal.slot && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-sm w-full p-6 shadow-2xl text-center">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-                <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <Printer className="w-4 h-4" />
-                  <span>Stiker Label QR Slot #{slotQrModal.slot.slotNumber}</span>
-                </span>
-                <button
-                  onClick={() => setSlotQrModal({ isOpen: false, slot: null })}
-                  className="text-slate-400 hover:text-slate-600 p-1"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Printable label visual */}
-              <div className="bg-slate-50 text-slate-950 p-5 rounded-lg border-2 border-dashed border-slate-200 inline-block w-full text-center">
-                <div className="text-[9px] font-black tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
-                  PEGADAIAN SMART VAULT &bull; HO CENTRAL
+        <Modal
+          isOpen={Boolean(slotQrModal.isOpen && slotQrModal.slot)}
+          onClose={() => setSlotQrModal({ isOpen: false, slot: null })}
+          title={slotQrModal.slot ? `Stiker Label QR Slot #${slotQrModal.slot.slotNumber}` : ''}
+          size="sm"
+        >
+          {slotQrModal.slot && (
+            <div className="text-center space-y-4">
+              <div className="bg-slate-50 text-slate-950 p-5 rounded-md border border-dashed border-slate-300 inline-block w-full text-center">
+                <div className="text-[10px] font-bold tracking-wider text-slate-500 uppercase border-b border-slate-200 pb-1.5 mb-3">
+                  PEGADAIAN SMART VAULT &bull; VAULT PUSAT
                 </div>
 
                 {slotQrModal.slot.qrDataUrl ? (
                   <img
                     src={slotQrModal.slot.qrDataUrl}
                     alt={slotQrModal.slot.qrCode}
-                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-slate-200"
+                    className="w-40 h-40 mx-auto mb-3 bg-white p-2 rounded-md border border-[#e2e5e9]"
                   />
                 ) : (
-                  <div className="w-40 h-40 mx-auto bg-white border border-slate-200 rounded-md flex items-center justify-center mb-3">
+                  <div className="w-40 h-40 mx-auto bg-white border border-[#e2e5e9] rounded-md flex items-center justify-center mb-3">
                     <QrCode className="w-16 h-16 text-slate-400" />
                   </div>
                 )}
@@ -1204,110 +1192,106 @@ function CabinetDetailContent() {
                 <div className="text-xs font-semibold text-slate-700 mt-0.5">
                   Slot Modular #{slotQrModal.slot.slotNumber} ({cabinet?.name})
                 </div>
-                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded-md border border-slate-200 inline-block">
+                <div className="text-[10px] text-slate-500 font-mono mt-2 bg-white py-1 px-2 rounded border border-[#e2e5e9] inline-block">
                   {slotQrModal.slot.qrCode}
                 </div>
                 <div className="text-[10px] text-slate-500 mt-2">
-                  Tipe Modular: <strong>{slotQrModal.slot.modularType === 'BIG_DRAWER' ? '1 Laci Besar' : '8 Laci Kecil Cluster'}</strong>
+                  Tipe Modular:{' '}
+                  <strong>{slotQrModal.slot.modularType === 'BIG_DRAWER' ? '1 Laci Besar' : '8 Laci Kecil Cluster'}</strong>
                 </div>
-                <div className="text-[10px] text-slate-600 font-medium mt-1">
-                  Total Tersimpan: {(slotQrModal.slot.drawers || []).reduce((acc, d) => acc + (d.items?.length || 0), 0)} keping emas
+                <div className="text-[10px] text-slate-600 font-medium mt-1 tabular-nums">
+                  Total Tersimpan:{' '}
+                  {(slotQrModal.slot.drawers || []).reduce((acc, d) => acc + (d.items?.length || 0), 0)} keping emas
                 </div>
               </div>
 
-              <div className="mt-4 text-xs text-slate-500">
+              <p className="text-xs text-slate-500">
                 Tempelkan stiker label QR ini pada rangka slot modular lemari untuk penanda unit slot.
-              </div>
+              </p>
 
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="mt-5 w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="w-full min-h-[38px] bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Cetak Stiker QR Slot</span>
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* Modal: Ubah Tipe Modular Slot (BIG_DRAWER <-> SMALL_CLUSTER) */}
-        {slotModal.isOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full p-6 shadow-2xl">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-emerald-700" />
-                  <span>Konversi Slot #{slotModal.slotNumber} ({cabinet?.code})</span>
-                </h3>
-                <button
-                  onClick={() => setSlotModal({ ...slotModal, isOpen: false })}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+        <Modal
+          isOpen={slotModal.isOpen}
+          onClose={() => setSlotModal({ ...slotModal, isOpen: false })}
+          title={`Konversi Slot #${slotModal.slotNumber} (${cabinet?.code || ''})`}
+          subtitle="Pilih format layout modular: 1 laci besar atau 8 laci kecil cluster."
+          size="md"
+        >
+          <div className="space-y-4">
+            {slotModal.error && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{slotModal.error}</span>
               </div>
+            )}
 
-              {slotModal.error && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                  <span>{slotModal.error}</span>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => handleModularSwitch('BIG_DRAWER')}
+                disabled={slotModal.submitting || slotModal.currentType === 'BIG_DRAWER'}
+                className={`w-full p-4 rounded-md border text-left transition-colors flex items-center justify-between ${
+                  slotModal.currentType === 'BIG_DRAWER'
+                    ? 'bg-[#edf7f1] border-[#b8dfc8] text-[#00522c] opacity-85 cursor-not-allowed'
+                    : 'bg-white border-[#e2e5e9] hover:border-[#006838] text-slate-800'
+                }`}
+              >
+                <div>
+                  <div className="font-bold text-sm text-slate-900">1 Laci Besar (BIG_DRAWER)</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">1 laci besar per slot penyimpanan</div>
                 </div>
-              )}
+                {slotModal.currentType === 'BIG_DRAWER' && (
+                  <span className="text-[10px] bg-[#006838] text-white px-2 py-0.5 rounded font-semibold">
+                    Saat Ini
+                  </span>
+                )}
+              </button>
 
-              <p className="text-xs text-slate-600 mb-4">
-                Pilih format layout modular untuk Slot #{slotModal.slotNumber}. Anda dapat mengatur slot menjadi 1 laci besar atau 8 laci kecil cluster.
-              </p>
+              <button
+                type="button"
+                onClick={() => handleModularSwitch('SMALL_CLUSTER')}
+                disabled={slotModal.submitting || slotModal.currentType === 'SMALL_CLUSTER'}
+                className={`w-full p-4 rounded-md border text-left transition-colors flex items-center justify-between ${
+                  slotModal.currentType === 'SMALL_CLUSTER'
+                    ? 'bg-[#edf7f1] border-[#b8dfc8] text-[#00522c] opacity-85 cursor-not-allowed'
+                    : 'bg-white border-[#e2e5e9] hover:border-[#006838] text-slate-800'
+                }`}
+              >
+                <div>
+                  <div className="font-bold text-sm text-slate-900">8 Laci Kecil (SMALL_CLUSTER)</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">8 laci kecil cluster per slot penyimpanan</div>
+                </div>
+                {slotModal.currentType === 'SMALL_CLUSTER' && (
+                  <span className="text-[10px] bg-[#006838] text-white px-2 py-0.5 rounded font-semibold">
+                    Saat Ini
+                  </span>
+                )}
+              </button>
+            </div>
 
-              <div className="space-y-3 mb-6">
-                <button
-                  type="button"
-                  onClick={() => handleModularSwitch('BIG_DRAWER')}
-                  disabled={slotModal.submitting || slotModal.currentType === 'BIG_DRAWER'}
-                  className={`w-full p-4 rounded-md border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'BIG_DRAWER'
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 opacity-80 cursor-not-allowed'
-                      : 'bg-white border-slate-200 hover:border-emerald-600 text-slate-800'
-                    }`}
-                >
-                  <div>
-                    <div className="font-bold text-sm text-slate-900">1 Laci Besar (BIG_DRAWER)</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">1 laci besar per slot (Kapasitas fleksibel tanpa batas)</div>
-                  </div>
-                  {slotModal.currentType === 'BIG_DRAWER' && (
-                    <span className="text-[10px] bg-emerald-700 text-white px-2 py-0.5 rounded-full font-bold">Saat Ini</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleModularSwitch('SMALL_CLUSTER')}
-                  disabled={slotModal.submitting || slotModal.currentType === 'SMALL_CLUSTER'}
-                  className={`w-full p-4 rounded-md border text-left transition-all flex items-center justify-between ${slotModal.currentType === 'SMALL_CLUSTER'
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900 opacity-80 cursor-not-allowed'
-                      : 'bg-white border-slate-200 hover:border-emerald-600 text-slate-800'
-                    }`}
-                >
-                  <div>
-                    <div className="font-bold text-sm text-slate-900">8 Laci Kecil (SMALL_CLUSTER)</div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">8 laci kecil cluster per slot (Kapasitas fleksibel tanpa batas)</div>
-                  </div>
-                  {slotModal.currentType === 'SMALL_CLUSTER' && (
-                    <span className="text-[10px] bg-emerald-700 text-white px-2 py-0.5 rounded-full font-bold">Saat Ini</span>
-                  )}
-                </button>
-              </div>
-
-              <div className="flex justify-end border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setSlotModal({ ...slotModal, isOpen: false })}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-medium transition-colors"
-                >
-                  Tutup
-                </button>
-              </div>
+            <div className="flex justify-end border-t border-[#e2e5e9] pt-4">
+              <button
+                type="button"
+                onClick={() => setSlotModal({ ...slotModal, isOpen: false })}
+                className="min-h-[36px] px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-medium transition-colors"
+              >
+                Tutup
+              </button>
             </div>
           </div>
-        )}
+        </Modal>
       </div>
     </DashboardLayout>
   );

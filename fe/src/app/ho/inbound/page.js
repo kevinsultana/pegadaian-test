@@ -351,8 +351,8 @@ export default function VaultInboundPage() {
     <DashboardLayout>
       <div className="space-y-4">
         <PageHeader
-          title="Penerimaan Vault 3 Tahap, QC &amp; Putaway"
-          subtitle="Alur V2.1: Receiving (10-R1x) → Tagging QR & QC (10-T1x) → Staging/GRN (10-S1x) / Quarantine (10-Q1x) → Putaway (10-V1x)."
+          title="Penerimaan Vault, QC &amp; Putaway"
+          subtitle="Pengelolaan penerimaan barang dari produsen, registrasi label QR, inspeksi QC XRF, hingga penempatan ke lemari Vault."
         />
 
         {/* Step Tabs */}

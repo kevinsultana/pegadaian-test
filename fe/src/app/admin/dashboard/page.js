@@ -91,7 +91,7 @@ export default function AdminDashboardPage() {
     },
     {
       title: 'Peran & Hak Akses',
-      desc: 'Matriks izin dinamis 16 peran V2.1',
+      desc: 'Matriks izin dinamis 16 peran sistem',
       href: '/admin/roles',
       icon: KeyRound,
     },
@@ -108,7 +108,7 @@ export default function AdminDashboardPage() {
       <div className="space-y-5">
         <PageHeader
           title="Pusat Kendali Administrasi"
-          subtitle="Ringkasan valuasi konsolidasi, master sistem V2.1, unit lokasi vault, dan jejak audit."
+          subtitle="Ringkasan valuasi konsolidasi, master data, unit lokasi vault, dan jejak audit sistem."
           actions={
             <>
               <Link
@@ -177,7 +177,7 @@ export default function AdminDashboardPage() {
           <StatCard
             label="Total Pengguna"
             value={`${stats.totalUsers} Akun`}
-            subtext="Terproteksi RBAC V2.1"
+            subtext="Terproteksi RBAC"
             icon={Users}
             href="/admin/users"
             loading={loading}
@@ -191,9 +191,9 @@ export default function AdminDashboardPage() {
             loading={loading}
           />
           <StatCard
-            label="Lemari Vault HO"
+            label="Lemari Vault Pusat"
             value={`${stats.totalCabinets} Lemari`}
-            subtext="Konfigurasi Unotek Modular"
+            subtext="Konfigurasi Rak & Bin Modular"
             icon={Layers}
             href="/admin/cabinets"
             loading={loading}

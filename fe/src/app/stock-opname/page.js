@@ -143,7 +143,7 @@ export default function StockOpnamePage() {
     e.preventDefault();
     if (!selectedPlan) return;
     if (countForm.scanMethod === 'MANUAL' && !countForm.photoUrl) {
-      showToast.error('Fallback Manual wajib menyertakan URL/path foto bukti (SOC-004)');
+      showToast.error('Pencatatan manual wajib menyertakan URL/path foto bukti.');
       return;
     }
     try {
@@ -183,30 +183,30 @@ export default function StockOpnamePage() {
   };
 
   const inputCls =
-    'w-full h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
+    'w-full min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]';
 
   return (
     <DashboardLayout>
       <div className="space-y-5">
         <PageHeader
-          title="Stock Opname, Blind Count, Adjustment & BASO"
-          subtitle="4 Metode (FULL, CYCLE_ABC, SURPRISE, EXCEPTION), Freeze & Suspend WO, Blind Count (QR/RFID/Manual+Foto), Recount, Adjustment Berjenjang, & BASO."
+          title="Stock Opname, Blind Count &amp; BASO"
+          subtitle="Perencanaan opname berkala, pembekuan mutasi sementara, penghitungan fisik, dan penerbitan berita acara."
           breadcrumbs={[{ label: 'Kontrol & Audit' }, { label: 'Stock Opname' }]}
           actions={
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={reloadPlans}
-                className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingPlans ? 'animate-spin' : ''}`} />
-                Refresh
+                <span>Muat Ulang</span>
               </button>
               {!isReadOnly && (
                 <button
                   type="button"
                   onClick={() => setShowNew(true)}
-                  className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold transition-colors"
                 >
                   <Plus className="w-4 h-4" /> Buat Rencana Opname
                 </button>
@@ -217,7 +217,7 @@ export default function StockOpnamePage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           {/* Daftar Rencana Opname */}
-          <div className="bg-white rounded-lg border border-slate-200 p-4 space-y-3">
+          <div className="bg-white rounded-md border border-[#e2e5e9] p-4 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                 <ClipboardCheck className="w-4 h-4 text-[#006838]" /> Daftar Rencana Opname
@@ -495,8 +495,11 @@ export default function StockOpnamePage() {
         >
           <form onSubmit={handleCreatePlan} className="space-y-4 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Metode Opname</label>
+              <label htmlFor="opname-method" className="block font-semibold text-slate-700 mb-1">
+                Metode Opname
+              </label>
               <select
+                id="opname-method"
                 value={newForm.method}
                 onChange={(e) => setNewForm({ ...newForm, method: e.target.value })}
                 className={inputCls}
@@ -507,8 +510,9 @@ export default function StockOpnamePage() {
                 <option value="EXCEPTION">EXCEPTION (Spot Check Insiden)</option>
               </select>
             </div>
-            <label className="flex items-center gap-2 font-medium text-slate-700 py-1">
+            <label htmlFor="opname-blind" className="flex items-center gap-2 font-medium text-slate-700 py-1">
               <input
+                id="opname-blind"
                 type="checkbox"
                 checked={newForm.isBlindCount}
                 onChange={(e) => setNewForm({ ...newForm, isBlindCount: e.target.checked })}
@@ -520,13 +524,13 @@ export default function StockOpnamePage() {
               <button
                 type="button"
                 onClick={() => setShowNew(false)}
-                className="h-11 sm:h-9 px-4 rounded-md border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="h-11 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+                className="min-h-[40px] sm:min-h-[36px] px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
               >
                 Simpan
               </button>

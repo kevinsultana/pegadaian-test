@@ -320,7 +320,7 @@ export default function MasterRolesPage() {
       <div className="space-y-4">
         <PageHeader
           title="Master Peran &amp; Hak Akses Menu"
-          subtitle="Konfigurasi RBAC dinamis V2.1 untuk seluruh modul Vault, Hub, Kontrol, dan Audit."
+          subtitle="Konfigurasi izin akses dinamis untuk seluruh modul operasional Vault, Hub, Kontrol, dan Audit."
           meta={
             <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono tabular-nums">
               {roles.length} peran

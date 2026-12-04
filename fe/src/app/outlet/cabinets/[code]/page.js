@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { showToast } from '@/lib/alerts';
-import { GoldEntityBadge } from '@/components/ui';
+import { GoldEntityBadge, Modal } from '@/components/ui';
 
 export default function OutletCabinetDetailPage({ params }) {
   const unwrappedParams = use(params);
@@ -162,7 +162,7 @@ export default function OutletCabinetDetailPage({ params }) {
 
   const rowsCount = activeDrawer?.rows || 6;
   const colsCount = activeDrawer?.cols || 55;
-  const drawerItems = activeDrawer?.items || [];
+  const drawerItems = useMemo(() => activeDrawer?.items || [], [activeDrawer]);
   const drawerCapacity = activeDrawer?.capacity || rowsCount * colsCount;
   const percentFilled = drawerCapacity > 0 ? Math.round((drawerItems.length / drawerCapacity) * 100) : 0;
 
@@ -511,31 +511,26 @@ export default function OutletCabinetDetailPage({ params }) {
         )}
 
         {/* MODAL: Item Detail Pop-up */}
-        {selectedItem && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-5 text-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-md bg-emerald-100 text-emerald-800">
-                    <Box size={16} />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm">{selectedItem.id}</h3>
-                    <GoldEntityBadge>{selectedItem.brand} {selectedItem.weight}g</GoldEntityBadge>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setSelectedItem(null)}
-                  className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
-                >
-                  ×
-                </button>
+        <Modal
+          isOpen={Boolean(selectedItem)}
+          onClose={() => setSelectedItem(null)}
+          title={selectedItem ? selectedItem.id : ''}
+          subtitle={selectedItem ? `${selectedItem.brand} ${selectedItem.weight}g • Detail Keping RFID` : ''}
+          size="sm"
+        >
+          {selectedItem && (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <GoldEntityBadge>
+                  {selectedItem.brand} {selectedItem.weight}g
+                </GoldEntityBadge>
+                <span className="font-semibold text-[#006838]">TERDETEKSI AKTIF</span>
               </div>
 
-              <div className="space-y-2.5 bg-slate-50 p-3 rounded-md border border-slate-200">
+              <div className="space-y-2.5 bg-slate-50 p-3.5 rounded-md border border-[#e2e5e9]">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Nomor Seri:</span>
-                  <span className="font-mono font-bold text-slate-900">{selectedItem.id}</span>
+                  <span className="font-mono font-semibold text-slate-900">{selectedItem.id}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Kadar Kemurnian:</span>
@@ -543,236 +538,244 @@ export default function OutletCabinetDetailPage({ params }) {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Tag RFID (EPC):</span>
-                  <span className="font-mono font-bold text-emerald-800">{selectedItem.rfidTag || 'Belum di-tag'}</span>
+                  <span className="font-mono font-semibold text-[#006838]">
+                    {selectedItem.rfidTag || 'Belum di-tag'}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Posisi Slot:</span>
-                  <span className="font-mono font-bold text-slate-800">{selectedItem.slotPosition || 'SLOT-01'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Status Sensor:</span>
-                  <span className="font-bold text-emerald-700">● TERDETEKSI AKTIF</span>
+                  <span className="font-mono font-semibold text-slate-800">
+                    {selectedItem.slotPosition || 'SLOT-01'}
+                  </span>
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-2 border-t border-[#e2e5e9]">
                 <button
                   type="button"
                   onClick={() => setSelectedItem(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold text-xs"
+                  className="min-h-[36px] px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold text-xs"
                 >
                   Tutup
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </Modal>
 
         {/* MODAL: Edit Konfigurasi Laci */}
-        {editDrawerModal.isOpen && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 text-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="font-bold text-slate-900 text-sm">
-                  Ubah Konfigurasi Baki: {editDrawerModal.drawer?.code}
-                </h3>
-                <button
-                  onClick={() => setEditDrawerModal({ ...editDrawerModal, isOpen: false })}
-                  className="text-slate-400 hover:text-slate-600 font-bold text-lg p-1"
-                >
-                  ×
-                </button>
+        <Modal
+          isOpen={editDrawerModal.isOpen}
+          onClose={() => setEditDrawerModal({ ...editDrawerModal, isOpen: false })}
+          title={`Ubah Konfigurasi Baki: ${editDrawerModal.drawer?.code || ''}`}
+          size="md"
+        >
+          <form onSubmit={handleEditDrawerSubmit} className="space-y-3.5 text-xs">
+            <div>
+              <label htmlFor="hub-drawer-name" className="block text-slate-700 font-semibold mb-1">
+                Nama Laci / Baki
+              </label>
+              <input
+                id="hub-drawer-name"
+                type="text"
+                required
+                value={editDrawerModal.formData.name || ''}
+                onChange={(e) =>
+                  setEditDrawerModal({
+                    ...editDrawerModal,
+                    formData: { ...editDrawerModal.formData, name: e.target.value },
+                  })
+                }
+                className="w-full min-h-[38px] px-3 border border-slate-300 rounded-md focus:outline-none focus:border-[#006838]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="hub-drawer-cat" className="block text-slate-700 font-semibold mb-1">
+                Kategori Emas / Kegunaan
+              </label>
+              <input
+                id="hub-drawer-cat"
+                type="text"
+                value={editDrawerModal.formData.category || ''}
+                onChange={(e) =>
+                  setEditDrawerModal({
+                    ...editDrawerModal,
+                    formData: { ...editDrawerModal.formData, category: e.target.value },
+                  })
+                }
+                placeholder="Misal: Emas 10g s/d 25g"
+                className="w-full min-h-[38px] px-3 border border-slate-300 rounded-md focus:outline-none focus:border-[#006838]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="hub-drawer-rows" className="block text-slate-700 font-semibold mb-1">
+                  Baris (Rows)
+                </label>
+                <input
+                  id="hub-drawer-rows"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={editDrawerModal.formData.rows ?? 6}
+                  onChange={(e) =>
+                    setEditDrawerModal({
+                      ...editDrawerModal,
+                      formData: { ...editDrawerModal.formData, rows: parseInt(e.target.value, 10) || 1 },
+                    })
+                  }
+                  className="w-full min-h-[38px] px-3 border border-slate-300 rounded-md text-center font-semibold tabular-nums focus:outline-none focus:border-[#006838]"
+                />
               </div>
 
-              <form onSubmit={handleEditDrawerSubmit} className="space-y-3.5">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Nama Laci / Baki</label>
-                  <input
-                    type="text"
-                    required
-                    value={editDrawerModal.formData.name}
-                    onChange={(e) =>
-                      setEditDrawerModal({
-                        ...editDrawerModal,
-                        formData: { ...editDrawerModal.formData, name: e.target.value },
-                      })
-                    }
-                    className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Kategori Emas / Kegunaan</label>
-                  <input
-                    type="text"
-                    value={editDrawerModal.formData.category}
-                    onChange={(e) =>
-                      setEditDrawerModal({
-                        ...editDrawerModal,
-                        formData: { ...editDrawerModal.formData, category: e.target.value },
-                      })
-                    }
-                    placeholder="Contoh: Emas 10g s/d 25g"
-                    className="w-full p-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Baris (Rows)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={editDrawerModal.formData.rows}
-                      onChange={(e) =>
-                        setEditDrawerModal({
-                          ...editDrawerModal,
-                          formData: { ...editDrawerModal.formData, rows: parseInt(e.target.value, 10) || 1 },
-                        })
-                      }
-                      className="w-full p-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-700 font-semibold mb-1">Item per Baris (Cols)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={editDrawerModal.formData.cols}
-                      onChange={(e) =>
-                        setEditDrawerModal({
-                          ...editDrawerModal,
-                          formData: { ...editDrawerModal.formData, cols: parseInt(e.target.value, 10) || 1 },
-                        })
-                      }
-                      className="w-full p-2 border border-slate-300 rounded-lg text-center font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Kode Antena RFID</label>
-                  <input
-                    type="text"
-                    value={editDrawerModal.formData.rfidAntenna}
-                    onChange={(e) =>
-                      setEditDrawerModal({
-                        ...editDrawerModal,
-                        formData: { ...editDrawerModal.formData, rfidAntenna: e.target.value.toUpperCase() },
-                      })
-                    }
-                    placeholder="Contoh: ANT-JKT-VAULT-L01"
-                    className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setEditDrawerModal({ ...editDrawerModal, isOpen: false })}
-                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-md"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={editDrawerModal.submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-md font-semibold flex items-center gap-1.5"
-                  >
-                    {editDrawerModal.submitting && <Loader2 size={13} className="animate-spin" />}
-                    <span>Simpan Perubahan</span>
-                  </button>
-                </div>
-              </form>
+              <div>
+                <label htmlFor="hub-drawer-cols" className="block text-slate-700 font-semibold mb-1">
+                  Item per Baris (Cols)
+                </label>
+                <input
+                  id="hub-drawer-cols"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={editDrawerModal.formData.cols ?? 55}
+                  onChange={(e) =>
+                    setEditDrawerModal({
+                      ...editDrawerModal,
+                      formData: { ...editDrawerModal.formData, cols: parseInt(e.target.value, 10) || 1 },
+                    })
+                  }
+                  className="w-full min-h-[38px] px-3 border border-slate-300 rounded-md text-center font-semibold tabular-nums focus:outline-none focus:border-[#006838]"
+                />
+              </div>
             </div>
-          </div>
-        )}
+
+            <div>
+              <label htmlFor="hub-drawer-antenna" className="block text-slate-700 font-semibold mb-1">
+                Kode Antena RFID
+              </label>
+              <input
+                id="hub-drawer-antenna"
+                type="text"
+                value={editDrawerModal.formData.rfidAntenna || ''}
+                onChange={(e) =>
+                  setEditDrawerModal({
+                    ...editDrawerModal,
+                    formData: { ...editDrawerModal.formData, rfidAntenna: e.target.value.toUpperCase() },
+                  })
+                }
+                placeholder="Misal: ANT-JKT-HUB-L01"
+                className="w-full min-h-[38px] px-3 border border-slate-300 rounded-md font-mono focus:outline-none focus:border-[#006838]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#e2e5e9]">
+              <button
+                type="button"
+                onClick={() => setEditDrawerModal({ ...editDrawerModal, isOpen: false })}
+                className="min-h-[36px] px-4 border border-slate-300 text-slate-700 rounded-md font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={editDrawerModal.submitting}
+                className="min-h-[36px] px-4 bg-[#006838] hover:bg-[#00522c] text-white rounded-md font-semibold flex items-center gap-1.5"
+              >
+                {editDrawerModal.submitting && <Loader2 size={13} className="animate-spin" />}
+                <span>Simpan Perubahan</span>
+              </button>
+            </div>
+          </form>
+        </Modal>
 
         {/* MODAL: QR Code Lemari Print */}
-        {qrModal && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <span className="font-bold text-slate-800">Label QR Lemari RFID</span>
-                <button onClick={() => setQrModal(false)} className="text-slate-400 font-bold text-lg">×</button>
-              </div>
-
-              <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-200 rounded-md">
-                {cabinet.qrDataUrl && (
-                  <img src={cabinet.qrDataUrl} alt={cabinet.code} className="w-40 h-40 mx-auto mb-2 bg-white p-2 rounded-md border border-slate-200" />
-                )}
-                <div className="font-mono font-bold text-sm text-slate-900">{cabinet.code}</div>
-                <div className="text-slate-600 font-semibold mt-0.5">{cabinet.name}</div>
-                <div className="text-[10px] text-slate-400 mt-1">{cabinet.location?.name} • 10 Laci Modular (6x55)</div>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-md"
-                >
-                  Cetak Stiker
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQrModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-md"
-                >
-                  Tutup
-                </button>
+        <Modal
+          isOpen={qrModal}
+          onClose={() => setQrModal(false)}
+          title="Label QR Lemari RFID"
+          size="sm"
+        >
+          <div className="text-center text-xs space-y-4">
+            <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-md">
+              {cabinet.qrDataUrl && (
+                <img
+                  src={cabinet.qrDataUrl}
+                  alt={cabinet.code}
+                  className="w-40 h-40 mx-auto mb-2 bg-white p-2 rounded-md border border-[#e2e5e9]"
+                />
+              )}
+              <div className="font-mono font-bold text-sm text-slate-900">{cabinet.code}</div>
+              <div className="text-slate-600 font-semibold mt-0.5">{cabinet.name}</div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                {cabinet.location?.name} • 10 Laci Modular (6x55)
               </div>
             </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 min-h-[38px] bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md"
+              >
+                Cetak Stiker
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrModal(false)}
+                className="min-h-[38px] px-4 border border-slate-300 text-slate-700 rounded-md font-medium"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
-        )}
+        </Modal>
 
         {/* MODAL: Ping Antena Sensor Result */}
-        {pingModal.isOpen && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-6 text-center text-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <span className="font-bold text-slate-800">Hasil Pemindaian Antena RFID</span>
-                <button onClick={() => setPingModal({ isOpen: false, scanning: false, result: null })} className="text-slate-400 font-bold text-lg">×</button>
+        <Modal
+          isOpen={pingModal.isOpen}
+          onClose={() => setPingModal({ isOpen: false, scanning: false, result: null })}
+          title="Hasil Pemindaian Antena RFID"
+          size="sm"
+        >
+          <div className="text-center text-xs space-y-4">
+            {pingModal.scanning ? (
+              <div className="py-8 flex flex-col items-center justify-center gap-2">
+                <Radio size={28} className="text-[#006838]" />
+                <span className="font-semibold text-slate-800">Memindai slot baki RFID...</span>
               </div>
-
-              {pingModal.scanning ? (
-                <div className="py-8 flex flex-col items-center justify-center gap-2">
-                  <Radio size={28} className="animate-pulse text-emerald-700" />
-                  <span className="font-semibold text-slate-800">Memindai 330 slot baki...</span>
-                </div>
-              ) : pingModal.result ? (
-                <div className="space-y-3 text-left">
-                  <div className="p-3 bg-emerald-50 rounded-md border border-emerald-200 space-y-1">
-                    <div className="font-bold text-emerald-950">{pingModal.result.drawerName}</div>
-                    <div className="text-emerald-800 text-[11px]">
-                      Antena: <strong>{pingModal.result.antenna}</strong> • Frekuensi: {pingModal.result.frequency}
-                    </div>
-                    <div className="text-emerald-800 text-[11px]">
-                      Latensi: <strong>{pingModal.result.pingLatencyMs} ms</strong> • Tag Terdeteksi: <strong>{pingModal.result.totalDetected} pcs</strong>
-                    </div>
+            ) : pingModal.result ? (
+              <div className="space-y-3 text-left">
+                <div className="p-3 bg-[#edf7f1] rounded-md border border-[#b8dfc8] space-y-1">
+                  <div className="font-bold text-[#00522c]">{pingModal.result.drawerName}</div>
+                  <div className="text-[#006838] text-[11px]">
+                    Antena: <strong>{pingModal.result.antenna}</strong> • Frekuensi:{' '}
+                    {pingModal.result.frequency}
                   </div>
-
-                  <div className="text-slate-500 text-[11px]">
-                    Status: Seluruh tag RFID keping emas di baki ini memantulkan sinyal radio aktif tanpa anomali.
+                  <div className="text-[#006838] text-[11px] tabular-nums">
+                    Latensi: <strong>{pingModal.result.pingLatencyMs} ms</strong> • Tag Terdeteksi:{' '}
+                    <strong>{pingModal.result.totalDetected} keping</strong>
                   </div>
                 </div>
-              ) : null}
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPingModal({ isOpen: false, scanning: false, result: null })}
-                  className="px-4 py-2 bg-emerald-700 text-white font-semibold rounded-md"
-                >
-                  Selesai
-                </button>
+                <div className="text-slate-500 text-[11px]">
+                  Status: Seluruh tag RFID keping emas di baki ini memantulkan sinyal radio aktif tanpa anomali.
+                </div>
               </div>
+            ) : null}
+
+            <div className="flex justify-end pt-2 border-t border-[#e2e5e9]">
+              <button
+                type="button"
+                onClick={() => setPingModal({ isOpen: false, scanning: false, result: null })}
+                className="min-h-[36px] px-4 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md"
+              >
+                Selesai
+              </button>
             </div>
           </div>
-        )}
+        </Modal>
       </div>
     </DashboardLayout>
   );

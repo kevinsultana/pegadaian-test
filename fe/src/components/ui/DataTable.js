@@ -16,6 +16,13 @@ export default function DataTable({
     return row?.[rowKey] ?? idx;
   };
 
+  const resolveAlign = (col) => {
+    if (col.align) return col.align;
+    if (col.className?.includes('text-right')) return 'right';
+    if (col.className?.includes('text-center')) return 'center';
+    return 'left';
+  };
+
   const alignClass = (align) => {
     if (align === 'right') return 'text-right';
     if (align === 'center') return 'text-center';
@@ -24,18 +31,19 @@ export default function DataTable({
 
   return (
     <div className="bg-white border border-[#e2e5e9] rounded-md overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto scroll-stable">
         <table className="w-full text-left border-collapse">
           <thead className="bg-slate-50 border-b border-[#e2e5e9]">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
+                  scope="col"
                   className={`px-3.5 py-2.5 text-[11px] font-semibold text-slate-600 uppercase tracking-wide whitespace-nowrap ${alignClass(
-                    col.align
+                    resolveAlign(col)
                   )} ${col.headerClassName || ''}`}
                 >
-                  {col.label}
+                  {col.label ?? col.header ?? ''}
                 </th>
               ))}
             </tr>
@@ -68,9 +76,9 @@ export default function DataTable({
                   {columns.map((col) => (
                     <td
                       key={col.key}
-                      className={`px-3.5 py-2.5 text-slate-700 align-middle ${alignClass(col.align)} ${
-                        col.className || ''
-                      }`}
+                      className={`px-3.5 py-2.5 text-slate-700 align-middle ${alignClass(
+                        resolveAlign(col)
+                      )} ${col.className || ''}`}
                     >
                       {col.render ? col.render(row, idx) : row?.[col.key] ?? '-'}
                     </td>
