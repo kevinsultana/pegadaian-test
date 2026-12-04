@@ -1,26 +1,60 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { PageHeader, FilterBar, DataTable, StatusBadge, Modal, EmptyState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { showToast, confirmAction, alertSuccess, alertError } from '@/lib/alerts';
 import {
   Users,
   Plus,
-  Search,
-  Shield,
   MapPin,
-  Check,
-  X,
   Loader2,
   AlertCircle,
-  KeyRound,
   Edit2,
   Trash2,
   Eye,
-  EyeOff
+  EyeOff,
 } from 'lucide-react';
+
+const DEFAULT_ROLES = [
+  { value: 'SUPER_ADMIN', label: 'System Admin (SUPER_ADMIN)' },
+  { value: 'PETUGAS_VAULT', label: 'Petugas Vault' },
+  { value: 'SUPERVISOR_VAULT', label: 'Supervisor Vault' },
+  { value: 'KEPALA_VAULT', label: 'Kepala Vault' },
+  { value: 'PETUGAS_TAGGING_QC_VAULT', label: 'Petugas Tagging & QC Vault' },
+  { value: 'PETUGAS_HUB', label: 'Petugas Hub' },
+  { value: 'SUPERVISOR_HUB', label: 'Supervisor Hub' },
+  { value: 'KEPALA_HUB', label: 'Kepala Hub' },
+  { value: 'PENAKSIR_HUB', label: 'Penaksir Hub' },
+  { value: 'KASIR_HUB', label: 'Kasir Hub' },
+  { value: 'TREASURY_PENGADAAN', label: 'Treasury / Pengadaan' },
+  { value: 'LOGISTIK_CIT', label: 'Logistik / CIT' },
+  { value: 'SECURITY_HEAD', label: 'Security Head' },
+  { value: 'INVENTORY_CONTROLLER', label: 'Inventory Controller' },
+  { value: 'FINANCE_OFFICER', label: 'Finance Officer' },
+  { value: 'RISK_OFFICER', label: 'Risk Officer' },
+  { value: 'INTERNAL_AUDITOR', label: 'Internal Auditor (Read-Only)' },
+];
+
+const HUB_ROLE_SET = new Set([
+  'PETUGAS_HUB',
+  'SUPERVISOR_HUB',
+  'KEPALA_HUB',
+  'PENAKSIR_HUB',
+  'KASIR_HUB',
+]);
+
+const isOutletRole = (roleCode = '') => {
+  const code = String(roleCode).toUpperCase();
+  return (
+    HUB_ROLE_SET.has(code) ||
+    code.endsWith('_HUB') ||
+    code.startsWith('OUTLET_') ||
+    code.includes('CABANG')
+  );
+};
 
 export default function MasterUsersPage() {
   const { user: currentUser } = useAuth();
@@ -31,7 +65,6 @@ export default function MasterUsersPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
 
-  // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState(null);
@@ -47,29 +80,9 @@ export default function MasterUsersPage() {
     isActive: true,
   });
 
-  const DEFAULT_ROLES = [
-    { value: 'SUPER_ADMIN', label: 'System Admin (SUPER_ADMIN)' },
-    { value: 'PETUGAS_VAULT', label: 'Petugas Vault' },
-    { value: 'SUPERVISOR_VAULT', label: 'Supervisor Vault' },
-    { value: 'KEPALA_VAULT', label: 'Kepala Vault' },
-    { value: 'PETUGAS_TAGGING_QC_VAULT', label: 'Petugas Tagging & QC Vault' },
-    { value: 'PETUGAS_HUB', label: 'Petugas Hub' },
-    { value: 'SUPERVISOR_HUB', label: 'Supervisor Hub' },
-    { value: 'KEPALA_HUB', label: 'Kepala Hub' },
-    { value: 'PENAKSIR_HUB', label: 'Penaksir Hub' },
-    { value: 'KASIR_HUB', label: 'Kasir Hub' },
-    { value: 'TREASURY_PENGADAAN', label: 'Treasury / Pengadaan' },
-    { value: 'LOGISTIK_CIT', label: 'Logistik / CIT' },
-    { value: 'SECURITY_HEAD', label: 'Security Head' },
-    { value: 'INVENTORY_CONTROLLER', label: 'Inventory Controller' },
-    { value: 'FINANCE_OFFICER', label: 'Finance Officer' },
-    { value: 'RISK_OFFICER', label: 'Risk Officer' },
-    { value: 'INTERNAL_AUDITOR', label: 'Internal Auditor (Read-Only)' },
-  ];
-
   const [availableRoles, setAvailableRoles] = useState(DEFAULT_ROLES);
 
-  const fetchUsersAndLocations = async () => {
+  const reloadUsersAndLocations = useCallback(async () => {
     try {
       const [uRes, lRes, rRes] = await Promise.all([
         apiRequest('/master/users'),
@@ -90,14 +103,17 @@ export default function MasterUsersPage() {
         }
       }
 
-      if (locList.length > 0 && !formData.locationId) {
-        const firstLoc = locList[0];
-        const isFirstOut = firstLoc.type === 'OUTLET_HUB';
-        setFormData((prev) => ({
-          ...prev,
-          locationId: firstLoc.id,
-          role: isFirstOut ? 'PETUGAS_HUB' : 'PETUGAS_VAULT',
-        }));
+      if (locList.length > 0) {
+        setFormData((prev) => {
+          if (prev.locationId) return prev;
+          const firstLoc = locList[0];
+          const isFirstOut = firstLoc.type === 'OUTLET_HUB';
+          return {
+            ...prev,
+            locationId: firstLoc.id,
+            role: isFirstOut ? 'PETUGAS_HUB' : 'PETUGAS_VAULT',
+          };
+        });
       }
     } catch (err) {
       console.error(err);
@@ -105,19 +121,58 @@ export default function MasterUsersPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchUsersAndLocations();
   }, []);
 
-  // Helper check if a role belongs strictly to Outlet
-  const isOutletRole = (roleCode = '') => {
-    const code = String(roleCode).toUpperCase();
-    return code.startsWith('OUTLET_') || code.includes('CABANG');
-  };
+  useEffect(() => {
+    let active = true;
+    async function init() {
+      try {
+        const [uRes, lRes, rRes] = await Promise.all([
+          apiRequest('/master/users'),
+          apiRequest('/master/locations'),
+          apiRequest('/master/roles').catch(() => null),
+        ]);
+        if (!active) return;
+        setUsers(uRes.data?.users || []);
+        const locList = lRes.data?.locations || [];
+        setLocations(locList);
 
-  // Determine current selected location and filter available roles
+        if (rRes?.data?.roles && Array.isArray(rRes.data.roles)) {
+          const dynamicRoles = rRes.data.roles.map((r) => ({
+            value: r.code,
+            label: `${r.name} (${r.code})`,
+          }));
+          if (dynamicRoles.length > 0) {
+            setAvailableRoles(dynamicRoles);
+          }
+        }
+
+        if (locList.length > 0) {
+          const firstLoc = locList[0];
+          const isFirstOut = firstLoc.type === 'OUTLET_HUB';
+          setFormData((prev) =>
+            prev.locationId
+              ? prev
+              : {
+                  ...prev,
+                  locationId: firstLoc.id,
+                  role: isFirstOut ? 'PETUGAS_HUB' : 'PETUGAS_VAULT',
+                }
+          );
+        }
+      } catch (err) {
+        console.error(err);
+        if (active) showToast.error('Gagal mengambil data pengguna');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    init();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const selectedLocation = useMemo(() => {
     return locations.find((l) => l.id === formData.locationId) || locations[0] || null;
   }, [locations, formData.locationId]);
@@ -126,15 +181,11 @@ export default function MasterUsersPage() {
 
   const filteredRolesForLocation = useMemo(() => {
     if (!selectedLocation) return availableRoles;
-    if (isOutletLocation) {
-      return availableRoles.filter((r) => isOutletRole(r.value));
-    } else {
-      // HEAD_OFFICE: only HO, Super Admin, and SPI roles
-      return availableRoles.filter((r) => !isOutletRole(r.value));
-    }
+    return isOutletLocation
+      ? availableRoles.filter((r) => isOutletRole(r.value))
+      : availableRoles.filter((r) => !isOutletRole(r.value));
   }, [availableRoles, selectedLocation, isOutletLocation]);
 
-  // Handle location change & automatically auto-switch role if invalid
   const handleLocationChange = (newLocId) => {
     const nextLoc = locations.find((l) => l.id === newLocId);
     const nextIsOutlet = nextLoc?.type === 'OUTLET_HUB';
@@ -149,11 +200,9 @@ export default function MasterUsersPage() {
 
     if (!isCurrentRoleValid && validRoles.length > 0) {
       if (nextIsOutlet) {
-        const preferredOutlet = validRoles.find((r) => r.value === 'PETUGAS_HUB') || validRoles[0];
-        nextRole = preferredOutlet.value;
+        nextRole = (validRoles.find((r) => r.value === 'PETUGAS_HUB') || validRoles[0]).value;
       } else {
-        const preferredHo = validRoles.find((r) => r.value === 'PETUGAS_VAULT') || validRoles[0];
-        nextRole = preferredHo.value;
+        nextRole = (validRoles.find((r) => r.value === 'PETUGAS_VAULT') || validRoles[0]).value;
       }
     }
 
@@ -171,13 +220,12 @@ export default function MasterUsersPage() {
 
     const initialLoc = locations[0];
     const initialIsOutlet = initialLoc?.type === 'OUTLET_HUB';
-    const initialRole = initialIsOutlet ? 'PETUGAS_HUB' : 'PETUGAS_VAULT';
 
     setFormData({
       username: '',
       password: 'Password123!',
       fullName: '',
-      role: initialRole,
+      role: initialIsOutlet ? 'PETUGAS_HUB' : 'PETUGAS_VAULT',
       locationId: initialLoc?.id || '',
       isActive: true,
     });
@@ -191,7 +239,7 @@ export default function MasterUsersPage() {
     setShowPassword(false);
     setFormData({
       username: u.username,
-      password: '', // Leave empty if not changing
+      password: '',
       fullName: u.fullName,
       role: u.role,
       locationId: u.locationId,
@@ -203,14 +251,17 @@ export default function MasterUsersPage() {
 
   const handleDeleteUser = async (u) => {
     if (currentUser?.id === u.id) {
-      alertError('Tindakan Ditolak', 'Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif digunakan.');
+      alertError(
+        'Tindakan Ditolak',
+        'Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif digunakan.'
+      );
       return;
     }
 
     const isConfirmed = await confirmAction(
       'Hapus Akun Pengguna?',
-      `Apakah Anda yakin ingin menghapus pengguna "${u.fullName}" (@${u.username})? Tindakan ini permanen dan tidak dapat dibatalkan.`,
-      'Ya, Hapus Pengguna'
+      `Pengguna "${u.fullName}" (@${u.username}) akan dihapus permanen.`,
+      'Hapus Pengguna'
     );
 
     if (!isConfirmed) return;
@@ -223,9 +274,9 @@ export default function MasterUsersPage() {
         method: 'DELETE',
       });
       showToast.dismiss(toastId);
-      showToast.success(`Pengguna ${u.fullName} berhasil dihapus!`);
-      alertSuccess('Berhasil!', `Pengguna ${u.fullName} (@${u.username}) telah berhasil dihapus.`);
-      fetchUsersAndLocations();
+      showToast.success(`Pengguna ${u.fullName} berhasil dihapus.`);
+      alertSuccess('Berhasil', `Pengguna ${u.fullName} (@${u.username}) telah dihapus.`);
+      reloadUsersAndLocations();
     } catch (err) {
       showToast.dismiss(toastId);
       const errMsg = err.message || 'Gagal menghapus pengguna';
@@ -245,26 +296,31 @@ export default function MasterUsersPage() {
     const isRoleOutlet = isOutletRole(formData.role);
 
     if (isTargetOutlet && !isRoleOutlet) {
-      setFormError(`Lokasi "${targetLoc?.name || 'Cabang'}" merupakan unit Outlet. Harap pilih peran akses khusus Outlet.`);
+      setFormError(
+        `Lokasi "${targetLoc?.name || 'Cabang'}" merupakan unit Hub Cabang. Pilih peran khusus Hub.`
+      );
       return;
     }
 
     if (!isTargetOutlet && isRoleOutlet) {
-      setFormError(`Lokasi "${targetLoc?.name || 'HO'}" merupakan unit Head Office. Peran Outlet tidak dapat ditugaskan pada unit HO.`);
+      setFormError(
+        `Lokasi "${targetLoc?.name || 'Vault'}" merupakan unit Vault Pusat. Peran Hub tidak dapat ditugaskan di unit Vault.`
+      );
       return;
     }
 
-    // SweetAlert Confirmation
     const isConfirmed = await confirmAction(
       isEditMode ? 'Simpan Perubahan Pengguna?' : 'Buat Akun Pengguna Baru?',
-      `Akun ${formData.fullName} (${formData.username}) akan disimpan dengan peran ${formData.role} di lokasi ${targetLoc?.name || ''}.`,
-      isEditMode ? 'Ya, Simpan' : 'Ya, Daftarkan'
+      `Akun ${formData.fullName} (${formData.username}) akan disimpan dengan peran ${formData.role} di ${targetLoc?.name || ''}.`,
+      isEditMode ? 'Simpan' : 'Daftarkan'
     );
 
     if (!isConfirmed) return;
 
     setSubmitting(true);
-    const toastId = showToast.loading(isEditMode ? 'Memperbarui data pengguna...' : 'Membuat pengguna baru...');
+    const toastId = showToast.loading(
+      isEditMode ? 'Memperbarui data pengguna...' : 'Membuat pengguna baru...'
+    );
 
     try {
       if (isEditMode) {
@@ -273,19 +329,19 @@ export default function MasterUsersPage() {
           body: JSON.stringify(formData),
         });
         showToast.dismiss(toastId);
-        showToast.success(`Data ${formData.fullName} berhasil diperbarui!`);
-        alertSuccess('Berhasil!', `Data pengguna ${formData.fullName} telah diperbarui.`);
+        showToast.success(`Data ${formData.fullName} berhasil diperbarui.`);
+        alertSuccess('Berhasil', `Data pengguna ${formData.fullName} telah diperbarui.`);
       } else {
         await apiRequest('/master/users', {
           method: 'POST',
           body: JSON.stringify(formData),
         });
         showToast.dismiss(toastId);
-        showToast.success(`Pengguna ${formData.fullName} berhasil didaftarkan!`);
-        alertSuccess('Berhasil!', `Pengguna baru ${formData.fullName} (${formData.username}) telah aktif.`);
+        showToast.success(`Pengguna ${formData.fullName} berhasil didaftarkan.`);
+        alertSuccess('Berhasil', `Pengguna baru ${formData.fullName} (@${formData.username}) telah aktif.`);
       }
       setIsModalOpen(false);
-      fetchUsersAndLocations();
+      reloadUsersAndLocations();
     } catch (err) {
       showToast.dismiss(toastId);
       const errMsg = err.message || 'Terjadi kesalahan saat menyimpan data pengguna';
@@ -298,320 +354,297 @@ export default function MasterUsersPage() {
   };
 
   const filteredUsers = users.filter((u) => {
-    const q = search.toLowerCase();
+    const q = search.toLowerCase().trim();
+    if (!q) return true;
     return (
       u.fullName.toLowerCase().includes(q) ||
       u.username.toLowerCase().includes(q) ||
       u.role.toLowerCase().includes(q) ||
-      u.location?.name.toLowerCase().includes(q)
+      (u.location?.name && u.location.name.toLowerCase().includes(q))
     );
   });
 
-  return (
-    <DashboardLayout>
-      <div className="space-y-6 max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900 flex items-center gap-2.5">
-              <Users className="w-6 h-6 text-emerald-700" />
-              <span>Master Data Pengguna (RBAC)</span>
-            </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              Kelola seluruh akun pengguna, penetapan peran (role), dan unit penempatan kerja (HO atau Outlet).
-            </p>
+  const columns = [
+    {
+      key: 'fullName',
+      label: 'Pengguna',
+      render: (u) => (
+        <div>
+          <div className="font-semibold text-slate-900">{u.fullName}</div>
+          <div className="text-[11px] text-slate-500 font-mono">@{u.username}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'role',
+      label: 'Peran RBAC',
+      className: 'whitespace-nowrap',
+      render: (u) => (
+        <span className="inline-block px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[#edf7f1] text-[#006838] border border-[#b8dfc8]">
+          {u.role}
+        </span>
+      ),
+    },
+    {
+      key: 'location',
+      label: 'Unit Penempatan',
+      render: (u) => (
+        <div>
+          <div className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>{u.location?.name || '-'}</span>
           </div>
-
+          <div className="text-[11px] text-slate-500 font-mono ml-5">
+            {u.location?.code || '-'}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'isActive',
+      label: 'Status',
+      className: 'whitespace-nowrap',
+      render: (u) => (
+        <span
+          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-medium ${
+            u.isActive
+              ? 'bg-emerald-50 text-[#006838] border-[#b8dfc8]'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+          }`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${u.isActive ? 'bg-[#006838]' : 'bg-rose-500'}`}
+          />
+          {u.isActive ? 'Aktif' : 'Nonaktif'}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      label: 'Aksi',
+      align: 'right',
+      className: 'whitespace-nowrap',
+      render: (u) => (
+        <div className="inline-flex items-center justify-end gap-1.5">
           <button
-            onClick={openCreateModal}
-            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition-colors self-start sm:self-auto"
+            type="button"
+            onClick={() => openEditModal(u)}
+            className="h-9 sm:h-8 px-2.5 bg-white hover:bg-slate-50 text-slate-700 rounded-md text-xs font-medium border border-slate-300 transition-colors inline-flex items-center gap-1"
+            title="Edit Pengguna"
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah User Baru</span>
+            <Edit2 className="w-3 h-3 text-slate-500" />
+            <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteUser(u)}
+            disabled={currentUser?.id === u.id || deletingId === u.id}
+            className={`h-9 sm:h-8 px-2.5 rounded-md text-xs font-medium border transition-colors inline-flex items-center gap-1 ${
+              currentUser?.id === u.id
+                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                : 'bg-white hover:bg-rose-50 text-rose-700 border-rose-200'
+            }`}
+            title={
+              currentUser?.id === u.id
+                ? 'Tidak dapat menghapus akun Anda sendiri'
+                : 'Hapus Pengguna'
+            }
+          >
+            {deletingId === u.id ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Trash2 className="w-3 h-3" />
+            )}
+            <span>Hapus</span>
           </button>
         </div>
+      ),
+    },
+  ];
 
-        {/* Filter bar */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm flex items-center gap-3 focus-within:ring-2 focus-within:ring-emerald-500 transition-all">
-          <Search className="w-4 h-4 text-slate-400 ml-1.5" />
-          <input
-            type="text"
-            placeholder="Cari berdasarkan nama, username, role, atau lokasi cabang..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-transparent text-xs text-slate-900 focus:outline-none"
-          />
-          {search && (
+  return (
+    <DashboardLayout>
+      <div className="space-y-4">
+        <PageHeader
+          title="Master Pengguna (RBAC)"
+          subtitle="Kelola akun petugas, penetapan 16 peran V2.1, dan unit penugasan Vault Pusat atau Hub Cabang."
+          meta={
+            <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-mono tabular-nums">
+              {users.length} akun
+            </span>
+          }
+          actions={
             <button
-              onClick={() => setSearch('')}
-              className="text-slate-400 hover:text-slate-600 text-xs mr-1"
+              type="button"
+              onClick={openCreateModal}
+              className="h-10 sm:h-9 px-3.5 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs inline-flex items-center gap-1.5 transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Pengguna</span>
             </button>
+          }
+        />
+
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari nama, username, kode role, atau lokasi cabang..."
+        />
+
+        <DataTable
+          columns={columns}
+          rows={filteredUsers}
+          loading={loading}
+          emptyState={
+            <EmptyState
+              title="Pengguna tidak ditemukan"
+              description={
+                search
+                  ? `Tidak ada pengguna yang cocok dengan "${search}".`
+                  : 'Belum ada data pengguna terdaftar.'
+              }
+              icon={Users}
+            />
+          }
+        />
+
+        <Modal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          title={isEditMode ? 'Edit Data Pengguna' : 'Tambah Pengguna Baru'}
+          size="sm"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="h-10 sm:h-9 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-md text-xs font-medium transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="user-form"
+                disabled={submitting}
+                className="h-10 sm:h-9 px-4 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs transition-colors inline-flex items-center gap-2 disabled:opacity-50"
+              >
+                {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isEditMode ? 'Simpan Perubahan' : 'Buat Pengguna'}</span>
+              </button>
+            </>
+          }
+        >
+          {formError && (
+            <div className="mb-3.5 p-3 bg-rose-50 border border-rose-200 rounded-md text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
           )}
-        </div>
 
-        {/* User Table */}
-        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[11px] border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Nama Lengkap & Username</th>
-                  <th className="py-3 px-4">Peran / Role RBAC</th>
-                  <th className="py-3 px-4">Lokasi Penempatan</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-800">
-                {loading ? (
-                  <tr>
-                    <td colSpan={5} className="py-12 text-center text-slate-500">
-                      <Loader2 className="w-6 h-6 animate-spin mx-auto text-emerald-700 mb-2" />
-                      <span className="text-xs">Memuat data pengguna...</span>
-                    </td>
-                  </tr>
-                ) : filteredUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-12 text-center text-slate-400">
-                      Tidak ada pengguna yang cocok dengan pencarian
-                    </td>
-                  </tr>
-                ) : (
-                  filteredUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-slate-900">{u.fullName}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">@{u.username}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-slate-700">
-                        <div className="flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                          <span className="font-medium">{u.location?.name || '-'}</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 font-mono ml-5">
-                          {u.location?.code} ({u.location?.type})
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {u.isActive ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-                            Aktif
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 font-medium">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                            Nonaktif
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => openEditModal(u)}
-                            className="px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium border border-slate-200 transition-colors inline-flex items-center gap-1"
-                            title="Edit Pengguna"
-                          >
-                            <Edit2 className="w-3 h-3 text-slate-500" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteUser(u)}
-                            disabled={currentUser?.id === u.id || deletingId === u.id}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center gap-1 ${currentUser?.id === u.id
-                                ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-50'
-                                : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                              }`}
-                            title={currentUser?.id === u.id ? 'Tidak dapat menghapus akun Anda sendiri' : 'Hapus Pengguna'}
-                          >
-                            {deletingId === u.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Trash2 className="w-3 h-3" />
-                            )}
-                            <span>Hapus</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <form id="user-form" onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+            <div>
+              <label className="block text-slate-700 font-medium mb-1">Nama Lengkap</label>
+              <input
+                type="text"
+                required
+                value={formData.fullName}
+                onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                placeholder="Contoh: Budi Santoso"
+                className="w-full h-10 sm:h-9 px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+              />
+            </div>
 
-        {/* Modal Create / Edit User */}
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-              <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 mb-4">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-emerald-700" />
-                  <span>{isEditMode ? 'Edit Data Pengguna' : 'Tambah Pengguna Baru'}</span>
-                </h3>
+            <div>
+              <label className="block text-slate-700 font-medium mb-1">Username Akun</label>
+              <input
+                type="text"
+                required
+                disabled={isEditMode}
+                value={formData.username}
+                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                placeholder="Contoh: pv02"
+                className="w-full h-10 sm:h-9 px-3 bg-white border border-slate-300 rounded-md text-slate-900 font-mono focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15 disabled:bg-slate-100 disabled:text-slate-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-medium mb-1">
+                {isEditMode ? 'Ganti Password (Opsional)' : 'Password Baru'}
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required={!isEditMode}
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  placeholder={isEditMode ? 'Kosongkan jika tidak diubah' : 'Minimal 6 karakter'}
+                  className="w-full h-10 sm:h-9 pl-3 pr-10 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+                />
                 <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 w-10 flex items-center justify-center text-slate-400 hover:text-slate-600"
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
                 >
-                  <X className="w-5 h-5" />
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-
-              {formError && (
-                <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Nama Lengkap</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.fullName}
-                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                    placeholder="Contoh: Budi Santoso"
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Username Akun</label>
-                  <input
-                    type="text"
-                    required
-                    disabled={isEditMode}
-                    value={formData.username}
-                    onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                    placeholder="Contoh: budi.spv"
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">
-                    {isEditMode ? 'Ganti Password (Kosongkan jika tetap)' : 'Password Baru'}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      required={!isEditMode}
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      placeholder={isEditMode ? 'Biarkan kosong jika tidak diubah' : 'Minimal 6 karakter'}
-                      className="w-full p-2.5 pr-10 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
-                      aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 1. Lokasi Vault Penempatan */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-slate-700 font-semibold">Lokasi Vault Penempatan</label>
-                    {selectedLocation && (
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider border ${isOutletLocation
-                            ? 'bg-blue-50 text-blue-700 border-blue-200'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          }`}
-                      >
-                        {isOutletLocation ? 'Unit Outlet / Cabang' : 'Unit Head Office (HO)'}
-                      </span>
-                    )}
-                  </div>
-                  <select
-                    value={formData.locationId}
-                    onChange={(e) => handleLocationChange(e.target.value)}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    {locations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.name} ({loc.code} - {loc.type === 'OUTLET_HUB' ? 'OUTLET_HUB' : 'HEAD_OFFICE'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* 2. Peran Akses (Role) - Filtered Strictly by Location Type */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-slate-700 font-semibold">Peran Akses (Role)</label>
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      {isOutletLocation ? 'Khusus Peran Outlet' : 'Khusus Peran Head Office'}
-                    </span>
-                  </div>
-                  <select
-                    value={formData.role}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    {filteredRolesForLocation.map((r) => (
-                      <option key={r.value} value={r.value}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    {isOutletLocation
-                      ? '✓ Menampilkan peran operasional khusus brankas & kasir Outlet Cabang'
-                      : '✓ Menampilkan peran operasional khusus pengelolaan vault pusat Head Office (HO)'}
-                  </p>
-                </div>
-
-                {isEditMode && (
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="checkbox"
-                      id="isActive"
-                      checked={formData.isActive}
-                      onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                      className="rounded border-slate-300 text-emerald-700 focus:ring-0"
-                    />
-                    <label htmlFor="isActive" className="text-slate-700 font-medium">
-                      Status Akun Aktif
-                    </label>
-                  </div>
-                )}
-
-                <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-colors"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>{isEditMode ? 'Simpan Perubahan' : 'Buat Pengguna'}</span>
-                  </button>
-                </div>
-              </form>
             </div>
-          </div>
-        )}
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-slate-700 font-medium">Lokasi Penempatan</label>
+                {selectedLocation && <StatusBadge status={selectedLocation.type} />}
+              </div>
+              <select
+                value={formData.locationId}
+                onChange={(e) => handleLocationChange(e.target.value)}
+                className="w-full h-10 sm:h-9 px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+              >
+                {locations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.name} ({loc.code} - {loc.type})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-slate-700 font-medium">Peran Akses (Role)</label>
+                <span className="text-[11px] text-slate-500">
+                  {isOutletLocation ? 'Filter: Peran Hub Cabang' : 'Filter: Peran Vault & Pusat'}
+                </span>
+              </div>
+              <select
+                value={formData.role}
+                onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
+              >
+                {filteredRolesForLocation.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isEditMode && (
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  id="isActive"
+                  checked={formData.isActive}
+                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                  className="w-4 h-4 rounded border-slate-300 text-[#006838] focus:ring-0"
+                />
+                <label htmlFor="isActive" className="text-slate-700 font-medium">
+                  Status Akun Aktif
+                </label>
+              </div>
+            )}
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );

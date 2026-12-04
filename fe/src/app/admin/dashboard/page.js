@@ -1,20 +1,27 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
+import { PageHeader, StatCard, EmptyState } from '@/components/ui';
 import { apiRequest } from '@/lib/api';
 import {
   Users,
   MapPin,
   Layers,
-  ShieldCheck,
+  Activity,
   Plus,
   ArrowRight,
-  TrendingUp,
-  Activity,
-  CheckCircle2,
+  KeyRound,
+  FileText,
+  BarChart3,
+  PackageCheck,
+  ClipboardCheck,
+  Box,
+  ShieldAlert,
+  Coins,
+  Scale,
 } from 'lucide-react';
-import Link from 'next/link';
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState({
@@ -22,19 +29,22 @@ export default function AdminDashboardPage() {
     totalLocations: 0,
     totalCabinets: 32,
     recentAudits: [],
+    management: null,
   });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     async function loadData() {
       try {
         const [usersRes, locsRes, auditRes, mgmtRes] = await Promise.all([
           apiRequest('/master/users'),
           apiRequest('/master/locations'),
-          apiRequest('/audit/logs?limit=5'),
+          apiRequest('/audit/logs?limit=6'),
           apiRequest('/dashboard/management').catch(() => ({ data: null })),
         ]);
 
+        if (!active) return;
         setStats({
           totalUsers: usersRes.data?.total || 0,
           totalLocations: locsRes.data?.locations?.length || 0,
@@ -45,248 +55,262 @@ export default function AdminDashboardPage() {
       } catch (err) {
         console.error('Failed to load admin stats:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadData();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const quickLinks = [
+    {
+      title: 'Master Produk & SKU',
+      desc: 'Produk A/B/C, kadar 999.9 & toleransi QC',
+      href: '/admin/products',
+      icon: PackageCheck,
+    },
+    {
+      title: 'Master Kode Zonasi',
+      desc: 'Segregasi zona 3 karakter per unit & kepemilikan',
+      href: '/admin/zones',
+      icon: Layers,
+    },
+    {
+      title: 'Master Lemari & Bin',
+      desc: 'Konfigurasi rak (Z) & koordinat bin (X/Y)',
+      href: '/admin/cabinets',
+      icon: Box,
+    },
+    {
+      title: 'Pengguna & RBAC',
+      desc: 'Kelola akun petugas & unit penempatan',
+      href: '/admin/users',
+      icon: Users,
+    },
+    {
+      title: 'Peran & Hak Akses',
+      desc: 'Matriks izin dinamis 16 peran V2.1',
+      href: '/admin/roles',
+      icon: KeyRound,
+    },
+    {
+      title: 'Stock Opname & BASO',
+      desc: 'Monitoring opname, freeze & rekonsiliasi',
+      href: '/stock-opname',
+      icon: ClipboardCheck,
+    },
+  ];
 
   return (
     <DashboardLayout>
-      <div className="space-y-6 max-w-7xl mx-auto">
-        {/* Welcome Banner */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold uppercase mb-3">
-              <ShieldCheck className="w-4 h-4 text-emerald-700" />
-              <span>Super Admin Master Control</span>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">
-              Pusat Kendali Vault Enterprise
-            </h1>
-            <p className="text-slate-600 text-sm mt-1 max-w-2xl leading-relaxed">
-              Kelola master user RBAC, lokasi sentral Head Office & seluruh Outlet Hub, lemari besi, kapasitas laci, dan pantau log audit transaksi secara menyeluruh.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/admin/users"
-              className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah User Baru</span>
-            </Link>
-            <Link
-              href="/admin/locations"
-              className="px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-xs border border-slate-200 flex items-center gap-2 transition-colors shadow-sm"
-            >
-              <MapPin className="w-4 h-4 text-slate-500" />
-              <span>Master Lokasi</span>
-            </Link>
-            <Link
-              href="/reports"
-              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
-            >
-              <Layers className="w-4 h-4" />
-              <span>Digital Twin & Laporan</span>
-            </Link>
-          </div>
-        </div>
+      <div className="space-y-5">
+        <PageHeader
+          title="Pusat Kendali Administrasi"
+          subtitle="Ringkasan valuasi konsolidasi, master sistem V2.1, unit lokasi vault, dan jejak audit."
+          actions={
+            <>
+              <Link
+                href="/admin/locations"
+                className="h-10 sm:h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-700 font-medium rounded-md text-xs border border-slate-300 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                <span>Master Lokasi</span>
+              </Link>
+              <Link
+                href="/reports"
+                className="h-10 sm:h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-700 font-medium rounded-md text-xs border border-slate-300 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <BarChart3 className="w-3.5 h-3.5 text-slate-500" />
+                <span>Digital Twin &amp; Laporan</span>
+              </Link>
+              <Link
+                href="/admin/users"
+                className="h-10 sm:h-9 px-3.5 bg-[#006838] hover:bg-[#00522c] text-white font-semibold rounded-md text-xs inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Pengguna</span>
+              </Link>
+            </>
+          }
+        />
 
         {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
         {stats.management && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
-              <div className="text-lg font-bold text-emerald-700 mt-1">
-                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
-              </div>
-              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
-              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
-              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
-              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
-            </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <StatCard
+              label="Valuasi Emas Perusahaan"
+              value={`Rp ${Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}`}
+              subtext={`Berat total: ${stats.management.companyWeightGrams || 0} gram`}
+              icon={Coins}
+              tone="gold"
+              href="/reports"
+            />
+            <StatCard
+              label="Off-Balance (Gadai & Titipan)"
+              value={`${stats.management.offBalanceWeightGrams || 0} g`}
+              subtext="Kepemilikan PAWN & CUSTODY"
+              icon={Scale}
+              tone="gold"
+            />
+            <StatCard
+              label="Opname Selesai (BASO)"
+              value={`${stats.management.closedOpnamesCount || 0}`}
+              subtext="Berita Acara Stock Opname"
+              icon={ClipboardCheck}
+              href="/stock-opname"
+            />
+            <StatCard
+              label="Pelanggaran SoD"
+              value={`${stats.management.sodViolationCount || 0}`}
+              subtext="Segregation of Duties"
+              icon={ShieldAlert}
+              tone={(stats.management.sodViolationCount || 0) > 0 ? 'danger' : 'default'}
+              href="/audit"
+            />
           </div>
         )}
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Total Pengguna</span>
-              <div className="p-2 bg-blue-50 text-blue-700 rounded-xl border border-blue-100">
-                <Users className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mt-2">{stats.totalUsers} User</div>
-            <div className="text-[11px] text-emerald-700 font-medium mt-1 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Multi-Role Terproteksi RBAC</span>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Titik Vault</span>
-              <div className="p-2 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-100">
-                <MapPin className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mt-2">{stats.totalLocations} Titik</div>
-            <div className="text-[11px] text-slate-500 mt-1">1 HO Central + Outlet Hub</div>
-          </div>
-
-          <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Lemari Vault HO</span>
-              <div className="p-2 bg-amber-50 text-amber-700 rounded-xl border border-amber-100">
-                <Layers className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mt-2">{stats.totalCabinets} Lemari</div>
-            <div className="text-[11px] text-amber-700 font-medium mt-1">8 Slot Modular / Lemari</div>
-          </div>
-
-          <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Status Arsitektur</span>
-              <div className="p-2 bg-purple-50 text-purple-700 rounded-xl border border-purple-100">
-                <Activity className="w-5 h-5" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold text-slate-900 mt-2">Active</div>
-            <div className="text-[11px] text-slate-500 mt-1">QR (HO) & RFID (Outlet)</div>
-            <Link
-              href="/reports"
-              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
-            >
-              <Layers className="w-4 h-4" />
-              <span>Digital Twin & Laporan</span>
-            </Link>
-          </div>
+        {/* System Infrastructure Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <StatCard
+            label="Total Pengguna"
+            value={`${stats.totalUsers} Akun`}
+            subtext="Terproteksi RBAC V2.1"
+            icon={Users}
+            href="/admin/users"
+            loading={loading}
+          />
+          <StatCard
+            label="Unit Lokasi Vault"
+            value={`${stats.totalLocations} Titik`}
+            subtext="Vault Pusat (10) & Hub (20+)"
+            icon={MapPin}
+            href="/admin/locations"
+            loading={loading}
+          />
+          <StatCard
+            label="Lemari Vault HO"
+            value={`${stats.totalCabinets} Lemari`}
+            subtext="Konfigurasi Unotek Modular"
+            icon={Layers}
+            href="/admin/cabinets"
+            loading={loading}
+          />
+          <StatCard
+            label="Identifikasi Fisik"
+            value="QR & RFID"
+            subtext="Vault (QR) • Hub (UHF + Gate)"
+            icon={Activity}
+            tone="green"
+            loading={loading}
+          />
         </div>
 
-        {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
-        {stats.management && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
-              <div className="text-lg font-bold text-emerald-700 mt-1">
-                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
-              </div>
-              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
-              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
-              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
-              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
-            </div>
-          </div>
-        )}
-
-        {/* Quick Navigations */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <h2 className="text-base font-bold text-slate-900 flex items-center justify-between mb-2">
-              <span>Manajemen Modul Head Office (HO)</span>
-              <Link href="/ho/dashboard" className="text-xs text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1">
-                Buka HO <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </h2>
-            <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-              Pusat penyimpanan utama seluruh stok emas Pegadaian dengan penandaan QR Code per lemari, per laci, dan per keping emas.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
+        {/* Two-Column Operational Panel */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Quick Module Shortcuts */}
+          <div className="lg:col-span-5 bg-white border border-[#e2e5e9] rounded-md p-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Pintasan Master &amp; Kontrol
+              </h2>
               <Link
-                href="/ho/cabinets"
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-emerald-600 hover:bg-white text-xs font-medium transition-all shadow-sm group"
+                href="/ho/dashboard"
+                className="text-xs font-medium text-[#006838] hover:underline inline-flex items-center gap-1"
               >
-                <div className="font-bold text-slate-900 group-hover:text-emerald-700">Lemari & Slot Modular</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">Konfigurasi Modular Slot & Laci</div>
-              </Link>
-              <Link
-                href="/ho/inventory"
-                className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-emerald-600 hover:bg-white text-xs font-medium transition-all shadow-sm group"
-              >
-                <div className="font-bold text-slate-900 group-hover:text-emerald-700">Inbound & Cetak QR</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">Pendaftaran keping emas masuk HO</div>
+                <span>Vault Pusat</span>
+                <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
-          </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <h2 className="text-base font-bold text-slate-900 flex items-center justify-between mb-2">
-              <span>Audit Trail Log Terakhir</span>
-              <Link href="/audit" className="text-xs text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1">
-                Lihat Semua <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </h2>
-            <div className="space-y-2 mt-4">
-              {stats.recentAudits.length === 0 ? (
-                <div className="text-xs text-slate-400 italic py-4 text-center">Belum ada riwayat audit terbaru</div>
-              ) : (
-                stats.recentAudits.map((log) => (
-                  <div key={log.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between">
-                    <div className="truncate mr-2">
-                      <span className="font-semibold text-emerald-700 font-mono text-[11px] mr-2">[{log.action}]</span>
-                      <span className="text-slate-700">{log.details}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {quickLinks.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="p-3 rounded-md border border-[#e2e5e9] bg-slate-50/50 hover:bg-white hover:border-slate-300 transition-colors flex items-start gap-2.5 group"
+                  >
+                    <Icon className="w-4 h-4 text-slate-400 group-hover:text-[#006838] mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 group-hover:text-[#006838] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
+                        {item.desc}
+                      </div>
                     </div>
-                    <span className="text-[10px] text-slate-400 shrink-0 font-medium">{log.actor}</span>
-                  </div>
-                ))
-              )}
+                  </Link>
+                );
+              })}
             </div>
-            <Link
-              href="/reports"
-              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs flex items-center gap-2 transition-colors shadow-sm"
-            >
-              <Layers className="w-4 h-4" />
-              <span>Digital Twin & Laporan</span>
-            </Link>
+          </div>
+
+          {/* Recent Audit Logs */}
+          <div className="lg:col-span-7 bg-white border border-[#e2e5e9] rounded-md overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-[#e2e5e9] flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-slate-500" />
+                <span>Aktivitas Audit Terakhir</span>
+              </h2>
+              <Link
+                href="/audit"
+                className="text-xs font-medium text-[#006838] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Semua Log</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+
+            {loading ? (
+              <div className="p-4 space-y-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-9 bg-slate-100 rounded animate-pulse" />
+                ))}
+              </div>
+            ) : stats.recentAudits.length === 0 ? (
+              <EmptyState
+                title="Belum ada log audit"
+                description="Catatan aktivitas transaksi dan perubahan sistem akan muncul di sini."
+                icon={FileText}
+              />
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {stats.recentAudits.map((log) => (
+                  <div
+                    key={log.id}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-[11px] font-semibold text-[#006838] bg-[#edf7f1] px-1.5 py-0.5 rounded border border-[#b8dfc8]">
+                          {log.action}
+                        </span>
+                        <span className="text-slate-700 truncate">{log.details}</span>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-[11px] font-medium text-slate-700">
+                        {log.actor}
+                      </div>
+                      <div className="text-[10px] text-slate-400 tabular-nums">
+                        {log.timestamp
+                          ? new Date(log.timestamp).toLocaleTimeString('id-ID', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '-'}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Management KPI Scorecard V2.1 (DSB-M-001..007) */}
-        {stats.management && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Valuasi Emas Perusahaan</div>
-              <div className="text-lg font-bold text-emerald-700 mt-1">
-                Rp {Number(stats.management.companyValuationIdr || 0).toLocaleString('id-ID')}
-              </div>
-              <div className="text-[11px] text-slate-500">{stats.management.companyWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Off-Balance (Gadai & Titipan)</div>
-              <div className="text-lg font-bold text-amber-700 mt-1">{stats.management.offBalanceWeightGrams || 0} gram</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Opname Selesai (BASO)</div>
-              <div className="text-lg font-bold text-slate-900 mt-1">{stats.management.closedOpnamesCount || 0}</div>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelanggaran SoD</div>
-              <div className="text-lg font-bold text-rose-700 mt-1">{stats.management.sodViolationCount || 0}</div>
-            </div>
-          </div>
-        )}
       </div>
     </DashboardLayout>
   );

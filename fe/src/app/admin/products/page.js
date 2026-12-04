@@ -1,15 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { PageHeader, DataTable, GoldEntityBadge, Modal, EmptyState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
-import { showToast } from '@/lib/alerts';
+import { showToast, confirmAction } from '@/lib/alerts';
 import { PackageCheck, Plus, Award, Scale, Edit3, Trash2 } from 'lucide-react';
 
 export default function MasterProductsPage() {
   const { user, isReadOnly } = useAuth();
   const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('A');
   const [showSkuModal, setShowSkuModal] = useState(false);
   const [showProdModal, setShowProdModal] = useState(false);
@@ -28,21 +30,42 @@ export default function MasterProductsPage() {
 
   const canMutate = !isReadOnly && ['SUPER_ADMIN', 'TREASURY_PENGADAAN'].includes(user?.role);
 
-  const loadProducts = async () => {
+  const reloadProducts = useCallback(async () => {
     try {
       const res = await apiClient.get('/master/products');
       const list = res.data?.products || [];
       setProducts(list);
-      if (list.length > 0 && !list.some((p) => p.code === activeTab)) {
-        setActiveTab(list[0].code);
+      if (list.length > 0) {
+        setActiveTab((prev) => (list.some((p) => p.code === prev) ? prev : list[0].code));
       }
     } catch {
       showToast.error('Gagal memuat Master Produk & SKU');
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadProducts();
+    let active = true;
+    apiClient
+      .get('/master/products')
+      .then((res) => {
+        if (!active) return;
+        const list = res.data?.products || [];
+        setProducts(list);
+        if (list.length > 0) {
+          setActiveTab((prev) => (list.some((p) => p.code === prev) ? prev : list[0].code));
+        }
+      })
+      .catch(() => {
+        if (active) showToast.error('Gagal memuat Master Produk & SKU');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSaveProduct = async (e) => {
@@ -57,19 +80,25 @@ export default function MasterProductsPage() {
       }
       setShowProdModal(false);
       setEditingProd(null);
-      loadProducts();
+      reloadProducts();
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal menyimpan Produk');
+      showToast.error(err.response?.data?.message || err.message || 'Gagal menyimpan Produk');
     }
   };
 
   const handleDeleteProduct = async (code) => {
+    const ok = await confirmAction(
+      'Hapus Produk?',
+      `Produk ${code} akan dihapus dari master data.`,
+      'Hapus Produk'
+    );
+    if (!ok) return;
     try {
       const res = await apiClient.delete(`/master/products/${code}`);
       showToast.success(res.message);
-      loadProducts();
+      reloadProducts();
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal menghapus Produk');
+      showToast.error(err.response?.data?.message || err.message || 'Gagal menghapus Produk');
     }
   };
 
@@ -79,243 +108,385 @@ export default function MasterProductsPage() {
       const res = await apiClient.post('/master/skus', skuForm);
       showToast.success(res.message);
       setShowSkuModal(false);
-      setSkuForm({ ...skuForm, code: '', name: '' });
-      loadProducts();
+      setSkuForm((prev) => ({ ...prev, code: '', name: '' }));
+      reloadProducts();
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal menambah SKU');
+      showToast.error(err.response?.data?.message || err.message || 'Gagal menambah SKU');
     }
   };
 
   const handleDeleteSku = async (code) => {
+    const ok = await confirmAction('Hapus SKU?', `SKU ${code} akan dihapus.`, 'Hapus SKU');
+    if (!ok) return;
     try {
       const res = await apiClient.delete(`/master/skus/${code}`);
       showToast.success(res.message);
-      loadProducts();
+      reloadProducts();
     } catch (err) {
-      showToast.error(err.response?.data?.message || 'Gagal menghapus SKU');
+      showToast.error(err.response?.data?.message || err.message || 'Gagal menghapus SKU');
     }
   };
 
   const activeProduct = products.find((p) => p.code === activeTab) || products[0];
 
+  const skuColumns = [
+    {
+      key: 'code',
+      label: 'Kode SKU',
+      className: 'font-mono font-semibold text-[#006838] whitespace-nowrap',
+    },
+    {
+      key: 'name',
+      label: 'Nama SKU',
+      className: 'font-medium text-slate-900',
+    },
+    {
+      key: 'nominalWeight',
+      label: 'Berat Nominal',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (sku) => (
+        <GoldEntityBadge>
+          <Scale className="w-3 h-3 mr-1" />
+          {sku.nominalWeight} g
+        </GoldEntityBadge>
+      ),
+    },
+    {
+      key: 'weightTolerance',
+      label: 'Toleransi QC',
+      className: 'text-slate-600 tabular-nums whitespace-nowrap',
+      render: (sku) => `± ${sku.weightTolerance} g`,
+    },
+    {
+      key: 'purity',
+      label: 'Kadar',
+      className: 'tabular-nums whitespace-nowrap',
+      render: (sku) => `${sku.purity} (24K)`,
+    },
+    {
+      key: 'abcClass',
+      label: 'Kelas ABC',
+      className: 'whitespace-nowrap',
+      render: (sku) => (
+        <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[11px] font-semibold text-slate-700">
+          Kelas {sku.abcClass}
+        </span>
+      ),
+    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            label: 'Aksi',
+            align: 'right',
+            className: 'whitespace-nowrap',
+            render: (sku) => (
+              <button
+                type="button"
+                onClick={() => handleDeleteSku(sku.code)}
+                className="h-8 px-2.5 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium transition-colors"
+              >
+                Hapus
+              </button>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <DashboardLayout>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <PackageCheck className="w-6 h-6 text-emerald-700" />
-              Master Produk / Merek (A, B, C) & SKU (MD-004)
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Kelola Merek Emas (ANTAM, UBS, GALERI 24), Produsen, Kadar 999.9 (24K), dan daftar SKU
-            </p>
-          </div>
-          {canMutate && (
-            <div className="flex gap-2">
-              <button
-                onClick={() => {
-                  setEditingProd(null);
-                  setProdForm({ code: '', name: '', brandName: '', vendorName: '' });
-                  setShowProdModal(true);
-                }}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Tambah Produk / Merek
-              </button>
-              <button
-                onClick={() => {
-                  setSkuForm((p) => ({ ...p, productCode: activeTab }));
-                  setShowSkuModal(true);
-                }}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Tambah SKU Produk {activeTab}
-              </button>
-            </div>
-          )}
-        </div>
+      <div className="space-y-4">
+        <PageHeader
+          title="Master Produk &amp; SKU Emas (MD-004)"
+          subtitle="Kelola merek logam mulia (A/B/C), produsen, kadar 999.9 (24K), dan toleransi timbang QC."
+          actions={
+            canMutate && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProd(null);
+                    setProdForm({ code: '', name: '', brandName: '', vendorName: '' });
+                    setShowProdModal(true);
+                  }}
+                  className="h-10 sm:h-9 px-3.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Produk</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkuForm((p) => ({ ...p, productCode: activeTab }));
+                    setShowSkuModal(true);
+                  }}
+                  className="h-10 sm:h-9 px-3.5 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah SKU ({activeTab})</span>
+                </button>
+              </>
+            )
+          }
+        />
 
-        {/* Kartu Ringkas Produk A, B, C */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {products.map((prod) => (
-            <div
-              key={prod.code}
-              onClick={() => setActiveTab(prod.code)}
-              className={`cursor-pointer p-5 rounded-2xl border-2 transition ${
-                activeTab === prod.code
-                  ? 'border-emerald-600 bg-emerald-50/50 shadow-sm'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-bold">
-                    Produk {prod.code}
-                  </span>
-                  {prod.brandName && (
-                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                      {prod.brandName}
-                    </span>
-                  )}
-                </div>
-                {canMutate && (
-                  <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => {
-                        setEditingProd(prod);
-                        setProdForm({
-                          code: prod.code,
-                          name: prod.name,
-                          brandName: prod.brandName || '',
-                          vendorName: prod.vendorName,
-                        });
-                        setShowProdModal(true);
-                      }}
-                      className="p-1 rounded hover:bg-slate-200 text-slate-600"
-                      title="Edit Produk & Merek"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteProduct(prod.code)}
-                      className="p-1 rounded hover:bg-rose-100 text-rose-600"
-                      title="Hapus Produk"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+        {/* Product Selector Cards */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="h-28 bg-white border border-[#e2e5e9] rounded-md animate-pulse" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {products.map((prod) => {
+              const selected = activeTab === prod.code;
+              return (
+                <div
+                  key={prod.code}
+                  onClick={() => setActiveTab(prod.code)}
+                  className={`cursor-pointer p-4 rounded-md border transition-colors ${
+                    selected
+                      ? 'border-[#006838] bg-[#edf7f1]/45'
+                      : 'border-[#e2e5e9] bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-[#006838] text-white text-[11px] font-mono font-semibold">
+                        Produk {prod.code}
+                      </span>
+                      {prod.brandName && <GoldEntityBadge>{prod.brandName}</GoldEntityBadge>}
+                    </div>
+                    {canMutate && (
+                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingProd(prod);
+                            setProdForm({
+                              code: prod.code,
+                              name: prod.name,
+                              brandName: prod.brandName || '',
+                              vendorName: prod.vendorName,
+                            });
+                            setShowProdModal(true);
+                          }}
+                          className="p-1.5 rounded hover:bg-slate-200/70 text-slate-600"
+                          title="Edit Produk & Merek"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(prod.code)}
+                          className="p-1.5 rounded hover:bg-rose-100 text-rose-600"
+                          title="Hapus Produk"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-              <div className="text-sm font-bold text-slate-900 mt-3">{prod.name}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{prod.vendorName}</div>
-              <div className="text-[11px] text-slate-500 mt-1">
-                <b>{prod.skus?.length || 0} SKU</b> • Lemari: <b>{prod._count?.cabinets || 0}</b> • Stok: <b>{prod._count?.items || 0} pcs</b>
-              </div>
-            </div>
-          ))}
-        </div>
+                  <div className="text-sm font-semibold text-slate-900 mt-2.5">{prod.name}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">{prod.vendorName}</div>
+                  <div className="text-[11px] text-slate-500 mt-2 tabular-nums">
+                    <strong className="text-slate-800">{prod.skus?.length || 0}</strong> SKU &bull;{' '}
+                    <strong className="text-slate-800">{prod._count?.cabinets || 0}</strong> Lemari &bull;{' '}
+                    <strong className="text-slate-800">{prod._count?.items || 0}</strong> keping
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Tabel SKU Produk Terpilih */}
+        {/* Active Product SKU Table */}
         {activeProduct && (
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Award className="w-4 h-4 text-emerald-700" />
-                Daftar SKU — {activeProduct.name} ({activeProduct.brandName || activeProduct.vendorName})
+          <div className="space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+              <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                <Award className="w-4 h-4 text-[#9a6b16]" />
+                <span>
+                  Daftar SKU &mdash; {activeProduct.name} ({activeProduct.brandName || activeProduct.vendorName})
+                </span>
               </div>
-              <span className="text-xs text-slate-500">Tracking: SERIAL + QR (Vault) + RFID (Hub)</span>
+              <span className="text-[11px] font-mono text-slate-500">
+                SERIAL + QR (Vault) + RFID (Hub)
+              </span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr>
-                    <th className="px-4 py-3">Kode SKU</th>
-                    <th className="px-4 py-3">Nama SKU</th>
-                    <th className="px-4 py-3">Berat Nominal</th>
-                    <th className="px-4 py-3">Toleransi Berat QC</th>
-                    <th className="px-4 py-3">Kadar</th>
-                    <th className="px-4 py-3">Kelas ABC</th>
-                    {canMutate && <th className="px-4 py-3 text-right">Aksi</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(activeProduct.skus || []).map((sku) => (
-                    <tr key={sku.code} className="hover:bg-slate-50/60">
-                      <td className="px-4 py-3 font-mono font-bold text-emerald-800">{sku.code}</td>
-                      <td className="px-4 py-3 font-medium text-slate-900">{sku.name}</td>
-                      <td className="px-4 py-3 font-semibold flex items-center gap-1">
-                        <Scale className="w-3.5 h-3.5 text-slate-400" /> {sku.nominalWeight} g
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">&plusmn; {sku.weightTolerance} g</td>
-                      <td className="px-4 py-3">{sku.purity} (24K)</td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">Kelas {sku.abcClass}</span>
-                      </td>
-                      {canMutate && (
-                        <td className="px-4 py-3 text-right">
-                          <button onClick={() => handleDeleteSku(sku.code)} className="text-rose-600 hover:underline text-[11px]">Hapus</button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+
+            <DataTable
+              columns={skuColumns}
+              rows={activeProduct.skus || []}
+              rowKey="code"
+              emptyState={
+                <EmptyState
+                  title="Belum ada SKU"
+                  description={`Tambahkan varian berat SKU untuk Produk ${activeProduct.code}.`}
+                  icon={PackageCheck}
+                />
+              }
+            />
           </div>
         )}
 
-        {/* Modal Tambah / Edit Produk & Merek */}
-        {showProdModal && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleSaveProduct} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
-              <h3 className="text-base font-bold text-slate-900">
-                {editingProd ? `Edit Produk ${editingProd.code}` : 'Tambah Master Produk & Merek'}
-              </h3>
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kode Produk (1 huruf: A/B/C)</label>
-                  <input required disabled={Boolean(editingProd)} placeholder="A" value={prodForm.code} onChange={(e) => setProdForm({ ...prodForm, code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Merek Emas (Brand)</label>
-                  <input required placeholder="ANTAM / UBS / GALERI 24" value={prodForm.brandName} onChange={(e) => setProdForm({ ...prodForm, brandName: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nama Produk</label>
-                  <input required placeholder="Produk A - Logam Mulia ANTAM" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nama Produsen / Vendor</label>
-                  <input required placeholder="PT ANTAM Tbk" value={prodForm.vendorName} onChange={(e) => setProdForm({ ...prodForm, vendorName: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowProdModal(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Simpan Produk</button>
-              </div>
-            </form>
-          </div>
-        )}
+        {/* Modal Create / Edit Product */}
+        <Modal
+          isOpen={showProdModal}
+          onClose={() => setShowProdModal(false)}
+          title={editingProd ? `Edit Produk ${editingProd.code}` : 'Tambah Master Produk & Merek'}
+          size="sm"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowProdModal(false)}
+                className="h-10 sm:h-9 px-4 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="product-form"
+                className="h-10 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              >
+                Simpan Produk
+              </button>
+            </>
+          }
+        >
+          <form id="product-form" onSubmit={handleSaveProduct} className="space-y-3 text-xs">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Kode Produk (1 huruf: A/B/C)</label>
+              <input
+                required
+                disabled={Boolean(editingProd)}
+                placeholder="A"
+                value={prodForm.code}
+                onChange={(e) => setProdForm({ ...prodForm, code: e.target.value.toUpperCase() })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300 font-mono disabled:bg-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Merek Emas (Brand)</label>
+              <input
+                required
+                placeholder="ANTAM / UBS / GALERI 24"
+                value={prodForm.brandName}
+                onChange={(e) => setProdForm({ ...prodForm, brandName: e.target.value.toUpperCase() })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Nama Produk</label>
+              <input
+                required
+                placeholder="Produk A - Logam Mulia ANTAM"
+                value={prodForm.name}
+                onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Nama Produsen / Vendor</label>
+              <input
+                required
+                placeholder="PT ANTAM Tbk"
+                value={prodForm.vendorName}
+                onChange={(e) => setProdForm({ ...prodForm, vendorName: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300"
+              />
+            </div>
+          </form>
+        </Modal>
 
-        {/* Modal Tambah SKU */}
-        {showSkuModal && (
-          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-            <form onSubmit={handleCreateSku} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
-              <h3 className="text-base font-bold text-slate-900">Tambah SKU Baru (MD-004 / MD-005)</h3>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Produk</label>
-                  <select value={skuForm.productCode} onChange={(e) => setSkuForm({ ...skuForm, productCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    {products.map((p) => (
-                      <option key={p.code} value={p.code}>Produk {p.code} ({p.brandName || p.name})</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kode SKU</label>
-                  <input required placeholder="PA-250G" value={skuForm.code} onChange={(e) => setSkuForm({ ...skuForm, code: e.target.value.toUpperCase() })} className="w-full px-3 py-2 rounded-xl border font-mono" />
-                </div>
-                <div className="col-span-2">
-                  <label className="block font-medium text-slate-600 mb-1">Nama SKU</label>
-                  <input required placeholder="Emas Produk A 250 g" value={skuForm.name} onChange={(e) => setSkuForm({ ...skuForm, name: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Berat Nominal (g)</label>
-                  <input required type="number" step="0.01" min="0.1" value={skuForm.nominalWeight} onChange={(e) => setSkuForm({ ...skuForm, nominalWeight: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Toleransi Berat (g)</label>
-                  <input required type="number" step="0.01" value={skuForm.weightTolerance} onChange={(e) => setSkuForm({ ...skuForm, weightTolerance: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowSkuModal(false)} className="px-4 py-2 rounded-xl border text-xs font-semibold">Batal</button>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-semibold">Simpan SKU</button>
-              </div>
-            </form>
-          </div>
-        )}
+        {/* Modal Create SKU */}
+        <Modal
+          isOpen={showSkuModal}
+          onClose={() => setShowSkuModal(false)}
+          title="Tambah SKU Baru (MD-004 / MD-005)"
+          size="sm"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowSkuModal(false)}
+                className="h-10 sm:h-9 px-4 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="sku-form"
+                className="h-10 sm:h-9 px-4 rounded-md bg-[#006838] hover:bg-[#00522c] text-white text-xs font-semibold"
+              >
+                Simpan SKU
+              </button>
+            </>
+          }
+        >
+          <form id="sku-form" onSubmit={handleCreateSku} className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Produk</label>
+              <select
+                value={skuForm.productCode}
+                onChange={(e) => setSkuForm({ ...skuForm, productCode: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300 bg-white"
+              >
+                {products.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    Produk {p.code} ({p.brandName || p.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Kode SKU</label>
+              <input
+                required
+                placeholder="PA-250G"
+                value={skuForm.code}
+                onChange={(e) => setSkuForm({ ...skuForm, code: e.target.value.toUpperCase() })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300 font-mono"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Nama SKU</label>
+              <input
+                required
+                placeholder="Emas Produk A 250 g"
+                value={skuForm.name}
+                onChange={(e) => setSkuForm({ ...skuForm, name: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Berat Nominal (g)</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0.1"
+                value={skuForm.nominalWeight}
+                onChange={(e) => setSkuForm({ ...skuForm, nominalWeight: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300 tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">Toleransi Berat (g)</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                value={skuForm.weightTolerance}
+                onChange={(e) => setSkuForm({ ...skuForm, weightTolerance: e.target.value })}
+                className="w-full h-10 sm:h-9 px-3 rounded-md border border-slate-300 tabular-nums"
+              />
+            </div>
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );
