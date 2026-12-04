@@ -1,23 +1,46 @@
+import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import { AuthProvider } from '@/context/AuthContext';
 import { Toaster } from 'react-hot-toast';
 import './globals.css';
 
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-ibm-plex-sans',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
+
 export const metadata = {
-  title: 'Pegadaian Smart Vault Enterprise',
-  description: 'Sistem Manajemen Vault Emas Pintar Terintegrasi HO & Outlet',
+  title: 'Pegadaian Smart Vault — WMS Gold Vault & Hub V2.1',
+  description: 'Sistem Manajemen Khazanah Emas Terintegrasi Vault Pusat & Hub Cabang PT Pegadaian',
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="id">
-      <body className="bg-slate-950 text-slate-100 antialiased min-h-screen">
+    <html lang="id" className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}>
+      <body className="bg-[#f4f6f8] text-slate-900 font-sans antialiased min-h-screen">
         <AuthProvider>
           {children}
           <Toaster
             position="top-right"
             reverseOrder={false}
             toastOptions={{
-              duration: 4000,
+              duration: 3500,
+              style: {
+                background: '#ffffff',
+                color: '#0f172a',
+                border: '1px solid #cbd5e1',
+                borderRadius: '6px',
+                fontSize: '13px',
+                boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+              },
             }}
           />
         </AuthProvider>

@@ -24,10 +24,10 @@ export default function HomePage() {
   }, [user, loading, router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex items-center justify-center bg-[#f4f6f8] text-slate-900">
       <div className="flex flex-col items-center gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-700" />
-        <p className="text-sm text-slate-500">Memuat Pegadaian Smart Vault...</p>
+        <Loader2 className="w-7 h-7 animate-spin text-[#006838]" />
+        <p className="text-xs font-medium text-slate-500">Memuat Pegadaian Smart Vault...</p>
       </div>
     </div>
   );

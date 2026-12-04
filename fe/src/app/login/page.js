@@ -10,11 +10,9 @@ import {
   User,
   AlertCircle,
   Loader2,
-  Sparkles,
-  Layers,
   ArrowRight,
   Eye,
-  EyeOff
+  EyeOff,
 } from 'lucide-react';
 
 export default function LoginPage() {
@@ -49,12 +47,12 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const toastId = showToast.loading('Memverifikasi kredensial login...');
+    const toastId = showToast.loading('Memverifikasi kredensial...');
 
     try {
       const res = await login(username, password);
       showToast.dismiss(toastId);
-      showToast.success(`Selamat datang, ${res.user?.fullName || username}!`);
+      showToast.success(`Selamat datang, ${res.user?.fullName || username}`);
     } catch (err) {
       showToast.dismiss(toastId);
       const errMsg = err.message || 'Gagal masuk. Periksa username dan password.';
@@ -73,38 +71,76 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-8">
-      <div className="max-w-md w-full">
-        {/* Brand Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-700 text-white shadow-md shadow-emerald-700/20 mb-4 ring-4 ring-emerald-50">
-            <ShieldCheck className="w-9 h-9" />
+    <div className="min-h-screen bg-[#f4f6f8] flex flex-col justify-center items-center px-4 py-6 sm:py-10">
+      <div className="w-full max-w-5xl bg-white border border-[#e2e5e9] rounded-lg shadow-xs overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        {/* Left Brand & System Context Panel */}
+        <div className="lg:col-span-5 bg-[#00522c] text-white p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2.5 mb-6">
+              <div className="w-9 h-9 rounded-md bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <div className="text-xs font-mono uppercase tracking-wider text-emerald-200">
+                  PT Pegadaian
+                </div>
+                <div className="text-sm font-semibold text-white">Gold Vault &amp; Hub V2.1</div>
+              </div>
+            </div>
+
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
+              Sistem Khazanah Emas Terintegrasi
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-100/85 mt-2 leading-relaxed">
+              Portal operasional penyimpanan logam mulia Vault Pusat (10 • QR Code) dan Hub Cabang (20+ • RFID UHF) dengan Work Order &amp; Audit Trail end-to-end.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Pegadaian Smart Vault
-          </h1>
-          <p className="text-slate-500 text-sm mt-1.5 font-medium">
-            Sistem Manajemen Vault Emas Terpusat HO & Outlet
-          </p>
+
+          <div className="hidden lg:block pt-6 mt-8 border-t border-white/15 space-y-2 text-xs text-emerald-100/80">
+            <div className="flex items-center justify-between">
+              <span>Vault Sentral (10)</span>
+              <span className="font-mono text-white">QR + QC XRF</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Hub Cabang (20+)</span>
+              <span className="font-mono text-white">RFID UHF + Exit Gate</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Kontrol Transaksi</span>
+              <span className="font-mono text-white">Work Order &amp; BASO</span>
+            </div>
+            <div className="pt-3 text-[11px] text-emerald-200/70">
+              &copy; 2026 PT Pegadaian &bull; Internal Enterprise Portal
+            </div>
+          </div>
         </div>
 
-        {/* Login Form Card */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm relative">
+        {/* Right Form & Quick Demo Role Picker */}
+        <div className="lg:col-span-7 p-6 sm:p-8">
+          <div className="mb-5">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900">
+              Masuk Akun Petugas
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Gunakan kredensial sesuai lokasi unit dan peran RBAC Anda.
+            </p>
+          </div>
+
           {error && (
-            <div className="mb-5 flex items-center gap-3 bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm">
-              <AlertCircle className="w-5 h-5 shrink-0" />
+            <div className="mb-4 flex items-center gap-2.5 bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-md text-xs sm:text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-                Username Akun
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Username
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <User className="w-5 h-5" />
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                  <User className="w-4 h-4" />
                 </div>
                 <input
                   type="text"
@@ -112,18 +148,18 @@ export default function LoginPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Masukkan username"
-                  className="w-full pl-11 pr-4 py-3 bg-white border border-slate-300 rounded-xl placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors"
+                  className="w-full h-11 pl-9 pr-3.5 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Lock className="w-5 h-5" />
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                  <Lock className="w-4 h-4" />
                 </div>
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -131,15 +167,15 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password"
-                  className="w-full pl-11 pr-11 py-3 bg-white border border-slate-300 rounded-xl placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors"
+                  className="w-full h-11 pl-9 pr-11 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
+                  className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600"
                   aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -147,56 +183,58 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl shadow-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99] disabled:opacity-50 mt-2"
+              className="w-full h-11 px-4 bg-[#006838] hover:bg-[#00522c] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               {loading ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Memverifikasi Akses...</span>
                 </>
               ) : (
                 <>
-                  <span>Masuk ke Smart Vault</span>
-                  <ArrowRight className="w-5 h-5" />
+                  <span>Masuk ke Sistem</span>
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Quick Demo Role Picker */}
-          <div className="mt-8 pt-6 border-t border-slate-100">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-700 mb-3">
-              <Sparkles className="w-4 h-4 text-emerald-700" />
-              <span>Pilih Cepat Akun Demo (Seeded)</span>
+          {/* Quick Demo Role Picker (V2.1) */}
+          <div className="mt-6 pt-5 border-t border-[#e2e5e9]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
+              Pilih Cepat Akun Uji V2.1 (Seeded)
             </div>
-            <div className="space-y-2">
-              {presets.map((p) => (
-                <button
-                  key={p.u}
-                  type="button"
-                  onClick={() => selectPreset(p.u)}
-                  className={`w-full text-left p-2.5 rounded-xl border text-xs transition-colors flex items-center justify-between ${username === p.u
-                      ? 'bg-emerald-50/80 border-emerald-300 text-slate-900'
-                      : 'bg-slate-50 border-slate-200 hover:border-slate-300 text-slate-700'
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {presets.map((p) => {
+                const selected = username === p.u;
+                return (
+                  <button
+                    key={p.u}
+                    type="button"
+                    onClick={() => selectPreset(p.u)}
+                    className={`text-left px-3 py-2 min-h-[44px] rounded-md border text-xs transition-colors flex items-center justify-between gap-2 ${
+                      selected
+                        ? 'bg-[#edf7f1] border-[#006838] text-slate-900'
+                        : 'bg-slate-50 border-[#e2e5e9] hover:border-slate-300 text-slate-700'
                     }`}
-                >
-                  <div>
-                    <div className="font-semibold text-slate-900">{p.label}</div>
-                    <div className="text-[11px] text-slate-500">{p.desc}</div>
-                  </div>
-                  <span className="text-[10px] font-mono bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-200">
-                    {p.u}
-                  </span>
-                </button>
-              ))}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 truncate">{p.label}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{p.desc}</div>
+                    </div>
+                    <span className="text-[10px] font-mono bg-white text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
+                      {p.u}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Footer info */}
-        <div className="text-center mt-6 text-xs text-slate-400">
-          PT Pegadaian (Persero) &bull; Smart Vault Management &copy; 2026
-        </div>
+      <div className="lg:hidden text-center mt-4 text-[11px] text-slate-400">
+        &copy; 2026 PT Pegadaian &bull; Gold Vault &amp; Hub V2.1
       </div>
     </div>
   );

@@ -2,40 +2,35 @@ import Swal from 'sweetalert2';
 import toast from 'react-hot-toast';
 
 /**
- * Custom styled SweetAlert2 theme matching Pegadaian Vault Dark Enterprise Theme
+ * Light enterprise SweetAlert2 configuration aligned with Pegadaian Smart Vault UI
  */
 export const VaultSwal = Swal.mixin({
-  background: '#0f172a', // Slate 900
-  color: '#f8fafc',      // Slate 50
-  confirmButtonColor: '#10b981', // Emerald 500
-  cancelButtonColor: '#334155',  // Slate 700
+  background: '#ffffff',
+  color: '#0f172a',
+  confirmButtonColor: '#006838',
+  cancelButtonColor: '#e2e8f0',
   customClass: {
-    popup: 'border border-slate-700/80 rounded-2xl shadow-2xl backdrop-blur font-sans',
-    title: 'text-lg font-bold text-white',
-    htmlContainer: 'text-xs text-slate-300',
-    confirmButton: 'px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider text-slate-950 bg-emerald-500 hover:bg-emerald-600 focus:ring-2 focus:ring-emerald-400',
-    cancelButton: 'px-5 py-2.5 rounded-xl font-semibold text-xs uppercase tracking-wider text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700',
+    popup: 'border border-slate-300 rounded-lg shadow-lg font-sans',
+    title: 'text-base font-semibold text-slate-900',
+    htmlContainer: 'text-sm text-slate-600',
+    confirmButton:
+      'px-4 py-2 rounded-md font-semibold text-xs text-white bg-[#006838] hover:bg-[#00522c] focus:outline-none focus:ring-2 focus:ring-[#006838]/30',
+    cancelButton:
+      'px-4 py-2 rounded-md font-medium text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300',
   },
-  buttonsStyling: true,
+  buttonsStyling: false,
 });
 
-/**
- * Confirmation dialog helper
- * @param {string} title - Judul konfirmasi
- * @param {string} text - Penjelasan
- * @param {string} confirmText - Teks tombol konfirmasi
- * @returns {Promise<boolean>}
- */
 export const confirmAction = async (
-  title = 'Konfirmasi Aksi',
-  text = 'Apakah Anda yakin ingin melanjutkan tindakan ini?',
+  title = 'Konfirmasi Tindakan',
+  text = 'Apakah Anda yakin ingin melanjutkan proses ini?',
   confirmText = 'Ya, Lanjutkan'
 ) => {
   const result = await VaultSwal.fire({
     title,
     text,
     icon: 'warning',
-    iconColor: '#f59e0b',
+    iconColor: '#b45309',
     showCancelButton: true,
     confirmButtonText: confirmText,
     cancelButtonText: 'Batal',
@@ -45,72 +40,66 @@ export const confirmAction = async (
   return result.isConfirmed;
 };
 
-/**
- * SweetAlert Success Popup
- */
-export const alertSuccess = (title = 'Berhasil!', text = '') => {
+export const alertSuccess = (title = 'Berhasil', text = '') => {
   return VaultSwal.fire({
     title,
     text,
     icon: 'success',
-    iconColor: '#10b981',
-    timer: 2500,
+    iconColor: '#006838',
+    timer: 2200,
     showConfirmButton: false,
   });
 };
 
-/**
- * SweetAlert Error Popup
- */
 export const alertError = (title = 'Terjadi Kesalahan', text = '') => {
   return VaultSwal.fire({
     title,
     text,
     icon: 'error',
-    iconColor: '#ef4444',
-    confirmButtonText: 'Mengerti',
+    iconColor: '#dc2626',
+    confirmButtonText: 'Tutup',
   });
 };
 
-/**
- * React Hot Toast Helpers with consistent styling
- */
+const baseToastStyle = {
+  background: '#ffffff',
+  color: '#0f172a',
+  border: '1px solid #cbd5e1',
+  borderRadius: '6px',
+  fontSize: '13px',
+  boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+};
+
 export const showToast = {
   success: (msg) =>
     toast.success(msg, {
       style: {
-        background: '#0f172a',
-        color: '#f8fafc',
-        border: '1px solid #10b981',
-        fontSize: '13px',
+        ...baseToastStyle,
+        borderLeft: '3px solid #006838',
       },
       iconTheme: {
-        primary: '#10b981',
-        secondary: '#0f172a',
+        primary: '#006838',
+        secondary: '#ffffff',
       },
     }),
 
   error: (msg) =>
     toast.error(msg, {
       style: {
-        background: '#0f172a',
-        color: '#f8fafc',
-        border: '1px solid #ef4444',
-        fontSize: '13px',
+        ...baseToastStyle,
+        borderLeft: '3px solid #dc2626',
       },
       iconTheme: {
-        primary: '#ef4444',
-        secondary: '#0f172a',
+        primary: '#dc2626',
+        secondary: '#ffffff',
       },
     }),
 
   loading: (msg) =>
     toast.loading(msg, {
       style: {
-        background: '#0f172a',
-        color: '#f8fafc',
-        border: '1px solid #3b82f6',
-        fontSize: '13px',
+        ...baseToastStyle,
+        borderLeft: '3px solid #0284c7',
       },
     }),
 
