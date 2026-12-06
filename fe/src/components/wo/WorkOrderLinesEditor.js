@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { GoldEntityBadge } from '@/components/ui';
+import { GoldEntityBadge, NumericInput } from '@/components/ui';
 import { Plus, Trash2 } from 'lucide-react';
 
 const FALLBACK_PRODUCTS = ['A', 'B', 'C'];
@@ -79,7 +79,7 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
                         nominalWeight: firstSku?.nominalWeight || row.nominalWeight,
                       });
                     }}
-                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
                   >
                     {products.length > 0 ? (
                       products.map((p) => (
@@ -109,7 +109,7 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
                         nominalWeight: sku?.nominalWeight || row.nominalWeight,
                       });
                     }}
-                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
                   >
                     <option value="">-- Pilih SKU --</option>
                     {rowSkus.map((s) => (
@@ -122,13 +122,12 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
 
                 <div className="sm:col-span-3">
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">Qty (Keping)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     required
                     value={row.qty}
-                    onChange={(e) => updateRow(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
-                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white font-mono tabular-nums text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20 focus:border-[#006838]"
+                    onValueChange={(val) => updateRow(idx, { qty: val === '' ? '' : Math.max(1, Number(val)) })}
+                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white font-mono tabular-nums text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
                   />
                 </div>
 
@@ -149,7 +148,7 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span>
                   Subtotal: <strong className="font-mono tabular-nums text-slate-900">{rowSubtotal.toLocaleString('id-ID')} g</strong>{' '}
-                  ({row.qty} × {row.nominalWeight}g)
+                  ({Number(row.qty || 0).toLocaleString('id-ID')} × {Number(row.nominalWeight || 0).toLocaleString('id-ID')}g)
                 </span>
                 {row.destDrawerCode && (
                   <span className="font-mono text-[#006838] font-semibold">
@@ -167,7 +166,7 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
           Total Jenis Produk: <strong className="tabular-nums">{totalKinds}</strong>
         </span>
         <span>
-          Total Qty: <strong className="font-mono tabular-nums">{totalQty} keping</strong>
+          Total Qty: <strong className="font-mono tabular-nums">{totalQty.toLocaleString('id-ID')} keping</strong>
         </span>
         <GoldEntityBadge>Total Berat: {totalWeight.toLocaleString('id-ID')} gram</GoldEntityBadge>
       </div>

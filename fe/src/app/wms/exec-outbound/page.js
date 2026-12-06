@@ -1,0 +1,332 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import DashboardLayout from '@/components/DashboardLayout';
+import apiClient from '@/lib/api';
+import { showToast } from '@/lib/alerts';
+import WoDetailPanel from '@/components/wo/WoDetailPanel';
+import { Truck, Printer, X } from 'lucide-react';
+
+export default function WmsExecOutboundPage() {
+  const [tab, setTab] = useState('TRF'); // TRF | HUB | SLS_WDR | SJ
+  const [wos, setWos] = useState([]);
+  const [master, setMaster] = useState({ cabinets: [], seals: [], rfidTags: [] });
+  const [sjList, setSjList] = useState([]);
+  const [previewSj, setPreviewSj] = useState(null);
+
+  const [trfForm, setTrfForm] = useState({ woNumber: '', oldSealCode: '', bindingsText: 'SN-A500-0001:E28011606000020A1B000001', shippingSeal: 'SHIP-01' });
+  const [hubRcvWo, setHubRcvWo] = useState('');
+  const [hubPtwWo, setHubPtwWo] = useState('');
+  const [hubOutWo, setHubOutWo] = useState('');
+  const [hubCab, setHubCab] = useState('20H1A01');
+  const [hubEpcs, setHubEpcs] = useState('');
+
+  const [slsWo, setSlsWo] = useState('');
+  const [slsSeal, setSlsSeal] = useState('');
+  const [slsSerials, setSlsSerials] = useState('');
+  const [slsRemSeal, setSlsRemSeal] = useState('');
+  const [wdrWo, setWdrWo] = useState('');
+  const [wdrSeal, setWdrSeal] = useState('');
+  const [wdrSerials, setWdrSerials] = useState('');
+  const [wdrRemSeal, setWdrRemSeal] = useState('');
+
+  const loadAll = async () => {
+    try {
+      const [wRes, mRes, sRes] = await Promise.all([
+        apiClient.get('/wms/work-orders?status=RELEASED'),
+        apiClient.get('/wms/master'),
+        apiClient.get('/wms/delivery-notes'),
+      ]);
+      const list = wRes.data || [];
+      setWos(list);
+      setMaster(mRes.data || {});
+      setSjList(sRes.data || []);
+
+      const f = (t, wh) => list.find((w) => w.woType === t && (!wh || w.whCode === wh));
+      if (f('WO_TRF')) setTrfForm((p) => ({ ...p, woNumber: f('WO_TRF').woNumber }));
+      if (f('WO_RCV', '20')) {
+        const w = f('WO_RCV', '20');
+        setHubRcvWo(w.woNumber);
+        if (w.payload?.rfidList) setHubEpcs(w.payload.rfidList.join('\n'));
+      }
+      if (f('WO_PTW', '20')) {
+        const w = f('WO_PTW', '20');
+        setHubPtwWo(w.woNumber);
+        if (w.payload?.epcList) setHubEpcs(w.payload.epcList.join('\n'));
+      }
+      if (f('WO_OUT', '20')) setHubOutWo(f('WO_OUT', '20').woNumber);
+      if (f('WO_SLS')) {
+        const w = f('WO_SLS');
+        setSlsWo(w.woNumber);
+        if (w.payload?.serialNumbers) setSlsSerials(w.payload.serialNumbers.join('\n'));
+      }
+      if (f('WO_WDR')) setWdrWo(f('WO_WDR').woNumber);
+    } catch {
+      showToast.error('Gagal memuat data Outbound & Transisi');
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const execPost = async (url, body) => {
+    try {
+      const res = await apiClient.post(url, body);
+      showToast.success(res.message);
+      loadAll();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Eksekusi gagal');
+    }
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <Truck className="w-6 h-6 text-emerald-700" />
+              Transisi RFID, Operasional Hub, Penjualan, Penarikan &amp; Surat Jalan
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">WO-TRF-10 → Virtual 90 → Hub Bulk RFID (WO-RCV/PTW/OUT-20) • WO-SLS-10 • WO-WDR • SJ-*</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'TRF', label: 'Transfer & Encode RFID (WO-TRF)' },
+              { id: 'HUB', label: 'Hub Bulk RFID (WH 20)' },
+              { id: 'SLS_WDR', label: 'Sales & Penarikan Customer' },
+              { id: 'SJ', label: `Surat Jalan (${sjList.length})` },
+            ].map((t) => (
+              <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {tab === 'TRF' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const bindings = trfForm.bindingsText.split(/[\n,]+/).map((line) => {
+                  const [serialNumber, rfidEpc] = line.split(':').map((s) => s.trim());
+                  return { serialNumber, rfidEpc };
+                }).filter((b) => b.serialNumber && b.rfidEpc);
+                execPost('/wms/exec/transfer-hub', { woNumber: trfForm.woNumber, oldSealCode: trfForm.oldSealCode || undefined, bindings, shippingSeal: trfForm.shippingSeal });
+              }}
+              className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
+            >
+              <h2 className="text-sm font-bold">WO-TRF-10: Unseal Box, Encode RFID 1-to-1 &amp; Kirim ke Virtual 90</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Transfer (WO-TRF Aktif)</label>
+                <select required value={trfForm.woNumber} onChange={(e) => setTrfForm({ ...trfForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
+                  <option value="">-- Pilih WO-TRF Aktif --</option>
+                  {wos.filter((w) => w.woType === 'WO_TRF').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Segel Box Asal (Akan Di-VOID)</label>
+                  <input value={trfForm.oldSealCode} onChange={(e) => setTrfForm({ ...trfForm, oldSealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0001 (opsional)" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Segel Pengiriman (Surat Jalan)</label>
+                  <input value={trfForm.shippingSeal} onChange={(e) => setTrfForm({ ...trfForm, shippingSeal: e.target.value.toUpperCase() })} placeholder="SHIP-01" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Pairing 1-to-1 Serial Number : RFID EPC (1 pasang per baris)</label>
+                <textarea rows={4} required value={trfForm.bindingsText} onChange={(e) => setTrfForm({ ...trfForm, bindingsText: e.target.value })} placeholder="SN-A500-0001:E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Encode RFID, Terbit SJ-TRF &amp; Kirim (WH 90)</button>
+            </form>
+            <WoDetailPanel
+              wo={wos.find((w) => w.woType === 'WO_TRF' && w.woNumber === trfForm.woNumber)}
+              title="Detail Work Order (WO-TRF)"
+              emptyText="Pilih WO-TRF aktif untuk melihat detail barang yang akan dikirim ke Hub."
+            />
+          </div>
+        )}
+
+        {tab === 'HUB' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-start">
+            <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-receive', { woNumber: hubRcvWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+                <h2 className="text-sm font-bold text-indigo-700">1. WO-RCV-20 (Bulk Read Hub)</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penerimaan Hub (WO-RCV-20)</label>
+                  <select required value={hubRcvWo} onChange={(e) => setHubRcvWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    <option value="">-- Pilih WO-RCV-20 --</option>
+                    {wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === '20').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca Massal (1 per baris)</label>
+                  <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Terima Bulk → Terbit WO-PTW-20</button>
+              </form>
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RCV' && w.whCode === '20' && w.woNumber === hubRcvWo)} title="Detail WO-RCV-20" emptyText="Pilih WO-RCV-20 untuk melihat detail kiriman Hub." />
+            </div>
+
+            <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/putaway', { woNumber: hubPtwWo, cabinetQrOrCode: hubCab, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+                <h2 className="text-sm font-bold text-emerald-700">2. WO-PTW-20 (Put-Away Lemari Hub)</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away Hub (WO-PTW-20)</label>
+                  <select required value={hubPtwWo} onChange={(e) => setHubPtwWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    <option value="">-- Pilih WO-PTW-20 --</option>
+                    {wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '20').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Lemari Hub Tujuan (WH 20)</label>
+                  <select value={hubCab} onChange={(e) => setHubCab(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    {(master.cabinets || []).filter((c) => c.warehouseCode === '20').map((c) => <option key={c.id} value={c.code}>{c.code}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC yang Disimpan (1 per baris)</label>
+                  <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <button type="submit" className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold">Simpan ke Lemari Hub (IN-HUB)</button>
+              </form>
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === '20' && w.woNumber === hubPtwWo)} title="Detail WO-PTW-20" emptyText="Pilih WO-PTW-20 untuk melihat detail item put-away Hub." />
+            </div>
+
+            <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-outbound', { woNumber: hubOutWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+                <h2 className="text-sm font-bold text-rose-700">3. WO-OUT-20 (Outbound Hub)</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Outbound Hub (WO-OUT-20)</label>
+                  <select required value={hubOutWo} onChange={(e) => setHubOutWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    <option value="">-- Pilih WO-OUT-20 --</option>
+                    {wos.filter((w) => w.woType === 'WO_OUT').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Outbound (1 per baris)</label>
+                  <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold">Outbound Bulk &amp; Terbit SJ-OUT</button>
+              </form>
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_OUT' && w.woNumber === hubOutWo)} title="Detail WO-OUT-20" emptyText="Pilih WO-OUT-20 untuk melihat detail barang outbound Hub." />
+            </div>
+          </div>
+        )}
+
+        {tab === 'SLS_WDR' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs items-start">
+            <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/vault-sale', { woNumber: slsWo, oldSealCode: slsSeal, releaseSerialNumbers: slsSerials.split(/[\n,]+/), remainingNewSealCode: slsRemSeal || undefined }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+                <h2 className="text-sm font-bold text-emerald-700">WO-SLS-10: Penyerahan Penjualan Langsung Vault</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penjualan (WO-SLS Aktif)</label>
+                  <select required value={slsWo} onChange={(e) => setSlsWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    <option value="">-- Pilih WO-SLS Aktif --</option>
+                    {wos.filter((w) => w.woType === 'WO_SLS').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} ({w.rootDocRef})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Asal (SEAL-XXXX)</label>
+                  <input required value={slsSeal} onChange={(e) => setSlsSeal(e.target.value.toUpperCase())} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number yang Dijual (1 per baris)</label>
+                  <textarea rows={3} required value={slsSerials} onChange={(e) => setSlsSerials(e.target.value)} placeholder="SN-A500-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
+                  <input value={slsRemSeal} onChange={(e) => setSlsRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0003 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Serahkan &amp; Terbit SJ-SLS-10</button>
+              </form>
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_SLS' && w.woNumber === slsWo)} title="Detail WO-SLS-10" emptyText="Pilih WO-SLS aktif untuk melihat detail penjualan langsung." />
+            </div>
+
+            <div className="space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/customer-withdraw', { woNumber: wdrWo, oldSealCode: wdrSeal, releaseSerialNumbers: wdrSerials.split(/[\n,]+/), remainingNewSealCode: wdrRemSeal || undefined }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+                <h2 className="text-sm font-bold text-purple-700">WO-WDR: Penarikan Simpanan Customer</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penarikan (WO-WDR Aktif)</label>
+                  <select required value={wdrWo} onChange={(e) => setWdrWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
+                    <option value="">-- Pilih WO-WDR Aktif --</option>
+                    {wos.filter((w) => w.woType === 'WO_WDR').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} ({w.rootDocRef})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Customer</label>
+                  <input required value={wdrSeal} onChange={(e) => setWdrSeal(e.target.value.toUpperCase())} placeholder="SEAL-0010" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar SN Ditarik (Kosongkan jika seluruh isi box)</label>
+                  <textarea rows={3} value={wdrSerials} onChange={(e) => setWdrSerials(e.target.value)} placeholder="SN-CUST-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
+                  <input value={wdrRemSeal} onChange={(e) => setWdrRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0011 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                </div>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Serahkan ke Customer &amp; Terbit SJ-WDR</button>
+              </form>
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_WDR' && w.woNumber === wdrWo)} title="Detail WO-WDR" emptyText="Pilih WO-WDR aktif untuk melihat detail penarikan simpanan customer." />
+            </div>
+          </div>
+        )}
+
+        {tab === 'SJ' && (
+          <div className="bg-white rounded-2xl border overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                <tr><th className="px-4 py-3">No. Surat Jalan</th><th className="px-4 py-3">WO / Sumber</th><th className="px-4 py-3">Asal → Tujuan</th><th className="px-4 py-3">Qty / Gram</th><th className="px-4 py-3 text-right">Cetak</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sjList.map((sj) => (
+                  <tr key={sj.id}>
+                    <td className="px-4 py-3 font-mono font-bold text-emerald-700">{sj.sjNumber}</td>
+                    <td className="px-4 py-3 font-mono">{sj.woNumber}</td>
+                    <td className="px-4 py-3">{sj.origin} → {sj.destination}</td>
+                    <td className="px-4 py-3 font-bold">{sj.qty} pcs / {sj.totalGrams} g</td>
+                    <td className="px-4 py-3 text-right">
+                      <button onClick={() => setPreviewSj(sj)} className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1"><Printer className="w-3 h-3" /> Cetak SJ</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {previewSj && (
+          <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs">
+              <div className="flex justify-between items-center border-b pb-3">
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400">PT PEGADAIAN (PERSERO) • SURAT JALAN RESMI</div>
+                  <div className="text-base font-bold font-mono text-emerald-700">{previewSj.sjNumber}</div>
+                </div>
+                <button onClick={() => setPreviewSj(null)}><X className="w-4 h-4" /></button>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-1">
+                <div><b>No. WO:</b> <span className="font-mono">{previewSj.woNumber}</span> | <b>Sumber:</b> {previewSj.rootDocRef || '-'}</div>
+                <div><b>Asal → Tujuan:</b> {previewSj.origin} → {previewSj.destination}</div>
+                <div><b>Segel Kirim:</b> <span className="font-mono">{previewSj.shippingSeal || '-'}</span></div>
+                <div><b>Total Emas:</b> Merk {previewSj.brandCode} ({previewSj.weightGrams}g) × {previewSj.qty} pcs = <b>{previewSj.totalGrams} gram</b></div>
+                <div><b>Daftar SN:</b> <span className="font-mono">{previewSj.serialList?.join(', ')}</span></div>
+                {previewSj.rfidList?.length > 0 && <div><b>RFID EPC:</b> <span className="font-mono">{previewSj.rfidList.join(', ')}</span></div>}
+              </div>
+              <div className="grid grid-cols-2 gap-4 pt-4 text-center text-[11px]">
+                <div className="border-t pt-2">Petugas Penyerah ({previewSj.issuedBy})</div>
+                <div className="border-t pt-2">Penerima ({previewSj.receiverName || '..................'})</div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => window.print()} className="px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold">Cetak PDF</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+}

@@ -9,13 +9,14 @@ const AuthContext = createContext(null);
 
 export function getHomeRouteForUser(u) {
   if (!u) return '/login';
-  if (u.role === 'SUPER_ADMIN' || u.role === 'ROLE_ADM') return '/poc/dashboard';
-  if (u.role === 'ROLE_RCV') return '/poc/vault-receiving';
+  if (u.role === 'ROLE_RCV') return '/wms/exec-receiving';
   if (u.role === 'ROLE_CST') {
     const out = u.outletCode || u.location?.code;
-    return out === 'OUTLET-HUB' ? '/poc/hub-rfid' : '/poc/vault-custodian';
+    return out === 'OUTLET-HUB' ? '/wms/exec-outbound' : '/wms/exec-custodian';
   }
-  return '/poc/dashboard';
+  if (u.role === 'ROLE_SPV') return '/wms/orders';
+  if (u.role === 'ROLE_AUD') return '/wms/stock-card';
+  return '/wms/dashboard';
 }
 
 export function AuthProvider({ children }) {
@@ -97,6 +98,7 @@ export function AuthProvider({ children }) {
         logout,
         isAuthenticated: Boolean(token && user),
         isSuperAdmin: user?.role === 'SUPER_ADMIN',
+        isReadOnly: user?.role === 'ROLE_AUD',
         outletCode: user?.outletCode || user?.location?.code || 'OUTLET-VAULT',
         scannerId: user?.scannerId || 'WEB-SCANNER-01',
       }}

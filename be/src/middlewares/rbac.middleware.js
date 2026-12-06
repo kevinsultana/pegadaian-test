@@ -1,9 +1,16 @@
 const { sendError } = require('../utils/response');
 
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 const requireRoles = (allowedRoles = []) => {
   return (req, res, next) => {
     if (!req.user) {
       return sendError(res, 'Autentikasi diperlukan', 401);
+    }
+
+    // ROLE_AUD bersifat Read-Only mutlak (Section 7 BRD v4.0)
+    if (req.user.role === 'ROLE_AUD' && MUTATION_METHODS.has(req.method.toUpperCase())) {
+      return sendError(res, 'Akses ditolak: Role AUDITOR (ROLE_AUD) hanya memiliki hak akses baca (Read-Only)', 403);
     }
 
     if (req.user.role === 'SUPER_ADMIN') {

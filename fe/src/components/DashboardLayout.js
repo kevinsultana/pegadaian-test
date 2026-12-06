@@ -8,21 +8,22 @@ import { confirmAction, showToast } from '@/lib/alerts';
 import {
   ShieldCheck,
   LayoutDashboard,
+  Grid,
+  ClipboardList,
   QrCode,
   Layers,
-  Radio,
-  ArrowLeftRight,
+  Truck,
   ClipboardCheck,
+  FileSpreadsheet,
   FileText,
-  Users,
-  Box,
+  Settings,
   LogOut,
   ScanLine,
   MapPin,
 } from 'lucide-react';
 
 export default function DashboardLayout({ children }) {
-  const { user, loading, isAuthenticated, logout, outletCode, scannerId } = useAuth();
+  const { user, loading, isAuthenticated, logout, outletCode, scannerId, isReadOnly } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -35,45 +36,61 @@ export default function DashboardLayout({ children }) {
   if (loading || !user) {
     return (
       <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
-        Memuat sesi PoC Pegadaian Vault...
+        Memuat Pegadaian WMS-PGD v4.0...
       </div>
     );
   }
 
-  const role = user.role;
-  const isAdmin = role === 'SUPER_ADMIN' || role === 'ROLE_ADM';
-  const isRcv = role === 'SUPER_ADMIN' || role === 'ROLE_RCV';
-  const isCst = role === 'SUPER_ADMIN' || role === 'ROLE_CST';
+  const r = user.role;
+  const isSuper = r === 'SUPER_ADMIN';
+  const canMonitor = isSuper || ['ROLE_ADM', 'ROLE_SPV', 'ROLE_AUD'].includes(r);
+  const canOrders = isSuper || ['ROLE_SPV', 'ROLE_ADM', 'ROLE_AUD'].includes(r);
+  const canExecRcv = isSuper || r === 'ROLE_RCV';
+  const canExecCst = isSuper || r === 'ROLE_CST';
+  const canExecOut = isSuper || ['ROLE_RCV', 'ROLE_CST', 'ROLE_SPV', 'ROLE_ADM'].includes(r);
+  const canOpname = isSuper || ['ROLE_CST', 'ROLE_ADM'].includes(r);
+  const canMaster = isSuper || r === 'ROLE_ADM';
 
   const menuSections = [
     {
-      title: 'MONITORING & MASTER (UC-01, UC-02)',
+      title: '1. MONITORING',
       items: [
-        ...(isAdmin ? [{ name: 'Dashboard PoC Vault & Hub', href: '/poc/dashboard', icon: LayoutDashboard }] : []),
-        ...(isAdmin ? [{ name: 'Master Lemari & Filter Dinamis', href: '/poc/admin-cabinets', icon: Box }] : []),
-        ...(isAdmin ? [{ name: 'Master User & Outlet', href: '/poc/admin-users', icon: Users }] : []),
+        ...(canMonitor ? [{ name: 'Dashboard Operasional', href: '/wms/dashboard', icon: LayoutDashboard }] : []),
+        ...(canMonitor ? [{ name: 'Grid Okupansi Lemari 2D', href: '/wms/grid-2d', icon: Grid }] : []),
       ],
     },
     {
-      title: 'OPERASIONAL VAULT QR (UC-03 s.d. UC-10)',
+      title: '2. ORDER & PERINTAH KERJA',
       items: [
-        ...(isRcv ? [{ name: 'Penerimaan, Top-Up & Outbound QR', href: '/poc/vault-receiving', icon: QrCode }] : []),
-        ...(isCst ? [{ name: 'Put-Away & Mutasi Lemari', href: '/poc/vault-custodian', icon: Layers }] : []),
-        ...(isRcv ? [{ name: 'Transisi Tagging RFID (Ke Hub)', href: '/poc/transition-rfid', icon: ArrowLeftRight }] : []),
+        ...(canOrders ? [{ name: 'PO, Customer, Sales & WO Center', href: '/wms/orders', icon: ClipboardList }] : []),
       ],
     },
     {
-      title: 'OPERASIONAL HUB RFID & AUDIT (UC-11, UC-12)',
+      title: '3. EKSEKUSI (COMMAND-DRIVEN)',
       items: [
-        ...(isCst ? [{ name: 'Hub Bulk RFID Put-Away', href: '/poc/hub-rfid', icon: Radio }] : []),
-        ...((isCst || isAdmin) ? [{ name: 'Stock Opname (QR & RFID)', href: '/poc/opname', icon: ClipboardCheck }] : []),
-        { name: 'Audit Trail & Traceability', href: '/poc/audit', icon: FileText },
+        ...(canExecRcv ? [{ name: 'Penerimaan, Hold, QC & Karantina', href: '/wms/exec-receiving', icon: QrCode }] : []),
+        ...(canExecCst ? [{ name: 'Put-Away, Top-Up & Mutasi Vault', href: '/wms/exec-custodian', icon: Layers }] : []),
+        ...(canExecOut ? [{ name: 'Transfer RFID, Hub, Sales & SJ', href: '/wms/exec-outbound', icon: Truck }] : []),
+        ...(canOpname ? [{ name: 'Stock Opname (WO-OPN)', href: '/wms/opname', icon: ClipboardCheck }] : []),
+      ],
+    },
+    {
+      title: '4. LAPORAN & JEJAK AUDIT',
+      items: [
+        { name: 'Report Stock Card (Pcs & Gram)', href: '/wms/stock-card', icon: FileSpreadsheet },
+        { name: 'Audit Trail & Traceability', href: '/wms/audit', icon: FileText },
+      ],
+    },
+    {
+      title: '5. PENGATURAN & MASTER',
+      items: [
+        ...(canMaster ? [{ name: 'Master 10-Digit, Filter & User', href: '/wms/master', icon: Settings }] : []),
       ],
     },
   ].filter((sec) => sec.items.length > 0);
 
   const handleLogout = async () => {
-    const ok = await confirmAction('Keluar Sistem', 'Yakin ingin keluar dari sesi PoC?', 'Ya, Keluar');
+    const ok = await confirmAction('Keluar Sistem', 'Yakin ingin keluar dari WMS-PGD v4.0?', 'Ya, Keluar');
     if (ok) {
       showToast.success('Berhasil keluar');
       logout();
@@ -82,21 +99,21 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className="h-screen overflow-hidden bg-slate-50 text-slate-800 flex flex-col md:flex-row font-sans">
-      <aside className="w-full md:w-68 h-full bg-white border-r border-slate-200 flex flex-col shrink-0">
+      <aside className="w-full md:w-72 h-full bg-white border-r border-slate-200 flex flex-col shrink-0">
         <div className="h-16 shrink-0 px-5 border-b border-slate-100 flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-bold shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 truncate">Pegadaian PoC Vault</div>
-            <div className="text-[11px] text-emerald-700 font-semibold truncate">Vault QR &amp; Hub RFID</div>
+            <div className="text-sm font-bold text-slate-900 truncate">Pegadaian WMS-PGD</div>
+            <div className="text-[11px] text-emerald-700 font-semibold truncate">MVP v4.0 • No WO, No Movement</div>
           </div>
         </div>
 
         <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
           {menuSections.map((sec) => (
             <div key={sec.title} className="space-y-1">
-              <div className="px-2 pt-1 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <div className="px-2 pt-1 pb-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 {sec.title}
               </div>
               {sec.items.map((item) => {
@@ -122,7 +139,10 @@ export default function DashboardLayout({ children }) {
         </nav>
 
         <div className="p-3.5 border-t border-slate-100 space-y-2 bg-slate-50/70 text-[11px]">
-          <div className="font-bold text-slate-900 truncate">{user.fullName}</div>
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-900 truncate">{user.fullName}</span>
+            {isReadOnly && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">READ-ONLY</span>}
+          </div>
           <div className="flex flex-wrap gap-1">
             <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">{user.role}</span>
             <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-mono font-semibold inline-flex items-center gap-1">

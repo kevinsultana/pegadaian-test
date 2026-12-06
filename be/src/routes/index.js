@@ -1,23 +1,19 @@
 const express = require('express');
 const authRoutes = require('./auth.routes');
-const pocRoutes = require('./poc.routes');
+const wmsRoutes = require('./wms.routes');
 
 const router = express.Router();
 
-// Health Check
 router.get('/health', (req, res) => {
   res.json({
     status: 'ONLINE',
-    service: 'Pegadaian PoC Digital Storage Vault API (Vault QR & Hub RFID)',
-    version: 'PoC-1.0',
+    service: 'Pegadaian WMS-PGD MVP v4.0 API',
+    version: 'v4.0-MVP',
     timestamp: new Date().toISOString(),
   });
 });
 
-// Authentication (UC-01)
 router.use('/auth', authRoutes);
-
-// End-to-End PoC Endpoints (UC-01 s.d. UC-12)
-router.use('/poc', pocRoutes);
+router.use('/wms', wmsRoutes);
 
 module.exports = router;

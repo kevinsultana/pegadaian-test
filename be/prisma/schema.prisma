@@ -8,31 +8,42 @@ generator client {
 }
 
 // -------------------------------------------------------------
-// ENUMS PoC (VAULT QR & HUB RFID)
+// ENUMS BRD WMS-PGD v4.0 (MVP)
 // -------------------------------------------------------------
 
 enum LocationType {
   VAULT
   HUB
+  VIRTUAL_TRANSIT
 }
 
 enum Role {
   SUPER_ADMIN
-  ROLE_RCV // Petugas Penerimaan & Pengeluaran
-  ROLE_CST // Petugas Penyimpan (Custodian)
-  ROLE_ADM // Supervisor / Admin Vault
+  ROLE_RCV // Petugas Penerimaan & Pengeluaran (Meja QC / Preparasi / Transisi)
+  ROLE_CST // Petugas Penyimpan (Ruang Brankas Vault & Hub)
+  ROLE_SPV // SPV Operasional & Procurement
+  ROLE_ADM // Supervisor / Kepala Gudang / Admin
+  ROLE_AUD // Auditor / Internal Control (Read-Only)
+}
+
+enum OwnershipType {
+  COMPANY
+  CUSTOMER
 }
 
 enum BoxStatus {
   OPEN
   SEALED
   IN_VAULT
+  HOLD
+  QUARANTINE
   EMPTY
 }
 
 enum SealStatus {
   UNUSED
   ACTIVE
+  HOLD_ACTIVE
   VOID
   RELEASED
 }
@@ -45,29 +56,61 @@ enum RfidTagStatus {
 }
 
 enum ItemStatus {
+  PENDING_RCV
+  HOLD_QUARANTINE
+  QC_DEFECT
   IN_BOX
+  IN_STAGING
   IN_VAULT
+  RESERVED
   IN_TRANSIT
   IN_HUB
   RELEASED
+  RETURNED
+}
+
+enum WoType {
+  WO_RCV
+  WO_HLD
+  WO_RSM
+  WO_TQC
+  WO_QRT
+  WO_STG
+  WO_PTW
+  WO_TOP
+  WO_MOV
+  WO_TRF
+  WO_SLS
+  WO_WDR
+  WO_OUT
+  WO_OPN
+}
+
+enum WoStatus {
+  DRAFT
+  RELEASED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
 }
 
 // -------------------------------------------------------------
-// MASTER DATA OUTLET, USER & ROLE (UC-01)
+// MASTER DATA OUTLET, USER, SUPPLIER, CUSTOMER, SEQUENCE
 // -------------------------------------------------------------
 
 model Location {
-  id         String       @id @default(uuid())
-  code       String       @unique // "OUTLET-VAULT", "OUTLET-HUB"
-  name       String
-  type       LocationType
-  address    String?
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  id            String       @id @default(uuid())
+  code          String       @unique // "OUTLET-VAULT", "OUTLET-HUB", "VIRTUAL-TRANSIT"
+  warehouseCode String       @unique // "10", "20", "90"
+  name          String
+  type          LocationType
+  address       String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
-  users      User[]
-  cabinets   Cabinet[]
-  rfidTags   RfidTagPool[]
+  users         User[]
+  cabinets      Cabinet[]
+  rfidTags      RfidTagPool[]
 
   @@map("locations")
 }
@@ -101,8 +144,50 @@ model RoleMaster {
   @@map("role_masters")
 }
 
+model Supplier {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  contact   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  procurementOrders ProcurementOrder[]
+
+  @@map("suppliers")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  idNumber  String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  customerOrders CustomerOrder[]
+  saleOrders     VaultSaleOrder[]
+  boxes          VaultBox[]
+  items          Item[]
+
+  @@map("customers")
+}
+
+model DocumentSequence {
+  id          String   @id @default(uuid())
+  docType     String   // e.g. "PO-GLD", "DEP-CST", "WO-RCV", "SJ-TRF"
+  whCode      String   // "10", "20", "90"
+  periodYm    String   // "202612"
+  lastSeq     Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([docType, whCode, periodYm])
+  @@map("document_sequences")
+}
+
 // -------------------------------------------------------------
-// MASTER MEREK, DENOMINASI & LEMARI FILTER DINAMIS (UC-02)
+// MASTER MEREK, DENOMINASI & LEMARI 10-DIGIT (OPSI 1A)
 // -------------------------------------------------------------
 
 model Product {
@@ -122,7 +207,7 @@ model SkuMaster {
   name          String
   productCode   String
   product       Product  @relation(fields: [productCode], references: [code], onDelete: Restrict)
-  nominalWeight Float
+  nominalWeight Decimal  @db.Decimal(18, 4)
   purity        String   @default("999.9")
   items         Item[]
   createdAt     DateTime @default(now())
@@ -131,54 +216,193 @@ model SkuMaster {
   @@map("sku_masters")
 }
 
-model Cabinet {
-  id           String     @id @default(uuid())
-  code         String     @unique // "LEMARI-01", "LEMARI-02", "LEMARI-HUB-01"
-  name         String
-  qrCode       String     @unique // QR statis permanen pada lemari (misal "QR-LEMARI-01")
-  locationId   String
-  location     Location   @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  // Filter dinamis kombinasi Merek & Denominasi: [{ "brand": "A", "weights": [500, 1000] }]
-  allowedRules Json       @default("[]")
-  status       String     @default("ACTIVE")
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+model GoldDenomination {
+  id          String   @id @default(uuid())
+  weightGrams Decimal  @unique @db.Decimal(18, 4)
+  label       String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  boxes        VaultBox[]
-  items        Item[]
+  @@map("gold_denominations")
+}
+
+model Cabinet {
+  id            String     @id @default(uuid())
+  code          String     @unique // Prefix Lemari Opsi 1A: "10V3A01", "10Q1A01", "20H1A01"
+  locationCode10 String    @unique // Contoh 10-Digit: "10V3A011A1"
+  warehouseCode String     // "10", "20"
+  zoneType      String     // "R", "T", "S", "Q", "V", "H"
+  subZone       String     @default("1") // Digit 4: 1..9
+  productCode   String     @default("A") // Digit 5: A, B, C, 0
+  cabinetNumber String     // Digit 6-7: 01..99
+  levels        Int        @default(5)
+  binCols       String[]   @default(["A", "B", "C"])
+  binRows       Int[]      @default([1, 2, 3])
+  name          String
+  qrCode        String     @unique // Stiker QR Statis: "QR-10V3A01"
+  locationId    String
+  location      Location   @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  allowedRules  Json       @default("[]") // Filter Dinamis: [{ brand: "A", weights: [500, 1000] }]
+  status        String     @default("ACTIVE")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  boxes         VaultBox[]
+  items         Item[]
 
   @@map("cabinets")
 }
 
 // -------------------------------------------------------------
-// VAULT QR: BOX & SEGEL QR SEKALI PAKAI (UC-03 s.d. UC-09)
+// DOKUMEN SUMBER HULU & WORK ORDER ENGINE (NO WO, NO MOVEMENT)
 // -------------------------------------------------------------
 
-model VaultBox {
+model ProcurementOrder {
   id           String    @id @default(uuid())
-  boxCode      String    @unique // e.g. "BOX-01"
-  brandCode    String    // "A", "B", "C"
-  weightGrams  Float     // Denominasi per keping (e.g. 500)
-  status       BoxStatus @default(OPEN)
-  outletCode   String    @default("OUTLET-VAULT")
-  cabinetId    String?
-  cabinet      Cabinet?  @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
-  activeSealId String?
+  docNumber    String    @unique // PO-GLD-10-202612-0001
+  prNumber     String?   // PR-GLD-10-202612-0001
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  whCode       String    @default("10")
+  brandCode    String
+  weightGrams  Decimal   @db.Decimal(18, 4)
+  qtyOrdered   Int
+  qtyReceived  Int       @default(0)
+  status       String    @default("SUBMITTED") // DRAFT | SUBMITTED | APPROVED | PARTIAL | COMPLETED
+  createdBy    String
+  approvedBy   String?
+  approvedAt   DateTime?
+  notes        String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  seals        QrSeal[]
-  items        Item[]
+  @@map("procurement_orders")
+}
+
+model CustomerOrder {
+  id          String   @id @default(uuid())
+  docNumber   String   @unique // DEP-CST-10-... | WDR-CST-10-...
+  orderType   String   // "DEPOSIT" | "WITHDRAWAL"
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  whCode      String   @default("10")
+  brandCode   String
+  weightGrams Decimal  @db.Decimal(18, 4)
+  qty         Int
+  serialNotes String?
+  status      String   @default("RELEASED") // RELEASED | COMPLETED | CANCELLED
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("customer_orders")
+}
+
+model VaultSaleOrder {
+  id              String   @id @default(uuid())
+  docNumber       String   @unique // SO-VLT-10-202612-0001
+  customerId      String
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  whCode          String   @default("10")
+  brandCode       String
+  weightGrams     Decimal  @db.Decimal(18, 4)
+  qty             Int
+  reservedSerials String[]
+  paymentStatus   String   @default("UNPAID") // UNPAID | PAID
+  status          String   @default("RESERVED") // RESERVED | PAID | COMPLETED | CANCELLED
+  createdBy       String
+  paidAt          DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("vault_sale_orders")
+}
+
+model WorkOrder {
+  id                String        @id @default(uuid())
+  woNumber          String        @unique // WO-RCV-10-202612-0001
+  woType            WoType
+  status            WoStatus      @default(RELEASED)
+  whCode            String        // "10", "20", "90"
+  ownershipType     OwnershipType @default(COMPANY)
+  customerId        String?
+  parentWoId        String?
+  rootDocRef        String?       // PO-GLD / DEP-CST / WDR-CST / SO-VLT / SJ-TRF
+  brandCode         String?
+  weightGrams       Decimal?      @db.Decimal(18, 4)
+  qtyTarget         Int           @default(0)
+  targetCabinetCode String?
+  payload           Json          @default("{}")
+  createdBy         String
+  approvedBy        String?
+  executedBy        String?
+  executedAt        DateTime?
+  notes             String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@map("work_orders")
+}
+
+model DeliveryNote {
+  id           String   @id @default(uuid())
+  sjNumber     String   @unique // SJ-TRF-10-202612-0001
+  sjType       String   // TRF | OUT | SLS | WDR | RTR
+  whCode       String
+  woNumber     String
+  rootDocRef   String?
+  origin       String
+  destination  String
+  shippingSeal String?
+  brandCode    String
+  weightGrams  Decimal  @db.Decimal(18, 4)
+  qty          Int
+  totalGrams   Decimal  @db.Decimal(18, 4)
+  serialList   String[]
+  rfidList     String[]
+  issuedBy     String
+  receiverName String?
+  qrPayload    String
+  createdAt    DateTime @default(now())
+
+  @@map("delivery_notes")
+}
+
+// -------------------------------------------------------------
+// VAULT QR (BOX & SEGEL), KEPING EMAS, RFID & STOCK CARD LEDGER
+// -------------------------------------------------------------
+
+model VaultBox {
+  id            String        @id @default(uuid())
+  boxCode       String        @unique // e.g. "BOX-01", "HLD-01"
+  brandCode     String
+  weightGrams   Decimal       @db.Decimal(18, 4)
+  ownershipType OwnershipType @default(COMPANY)
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status        BoxStatus     @default(OPEN)
+  outletCode    String        @default("OUTLET-VAULT")
+  cabinetId     String?
+  cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  activeSealId  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  seals         QrSeal[]
+  items         Item[]
 
   @@map("vault_boxes")
 }
 
 model QrSeal {
   id          String     @id @default(uuid())
-  sealCode    String     @unique // e.g. "SEAL-0001"
+  sealCode    String     @unique
   boxId       String?
   box         VaultBox?  @relation(fields: [boxId], references: [id], onDelete: SetNull)
   status      SealStatus @default(UNUSED)
+  woNumber    String?
   activatedBy String?
   activatedAt DateTime?
   voidedBy    String?
@@ -189,10 +413,6 @@ model QrSeal {
 
   @@map("qr_seals")
 }
-
-// -------------------------------------------------------------
-// KEPING EMAS, RFID POOL & RIWAYAT KRONOLOGIS (UC-10, UC-11)
-// -------------------------------------------------------------
 
 model RfidTagPool {
   id             String        @id @default(uuid())
@@ -211,14 +431,17 @@ model RfidTagPool {
 }
 
 model Item {
-  id            String        @id // Serial Number bawaan keping emas
+  id            String        @id // Serial Number bawaan pabrik
   productCode   String
   product       Product       @relation(fields: [productCode], references: [code], onDelete: Restrict)
   skuCode       String?
   sku           SkuMaster?    @relation(fields: [skuCode], references: [code], onDelete: SetNull)
   brand         String
-  weight        Float
+  weight        Decimal       @db.Decimal(18, 4)
   purity        String        @default("999.9")
+  ownershipType OwnershipType @default(COMPANY)
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
   currentStatus ItemStatus    @default(IN_BOX)
   outletCode    String        @default("OUTLET-VAULT")
   boxId         String?
@@ -227,6 +450,8 @@ model Item {
   cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
   rfidTag       String?       @unique
   rfidTagPool   RfidTagPool?
+  defectPhoto   String?
+  defectReason  String?
   histories     ItemHistory[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -239,6 +464,7 @@ model ItemHistory {
   itemId      String
   item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
   timestamp   DateTime @default(now())
+  woNumber    String
   event       String
   actor       String
   actorRole   String?
@@ -253,12 +479,38 @@ model ItemHistory {
   @@map("item_histories")
 }
 
-// -------------------------------------------------------------
-// STOCK OPNAME & AUDIT TRAIL PoC (UC-12)
-// -------------------------------------------------------------
+model StockCardLedger {
+  id              String        @id @default(uuid())
+  timestamp       DateTime      @default(now())
+  woNumber        String
+  sourceDocNumber String?
+  sealOrRfid      String?
+  ownershipType   OwnershipType
+  customerId      String?
+  customerName    String?
+  whCode          String        // "10", "20", "90"
+  cabinetCode     String?
+  brandCode       String
+  weightPerPcs    Decimal       @db.Decimal(18, 4)
+  mutationType    String        // PUTAWAY_IN | TOPUP_IN | TRANSIT_OUT | TRANSIT_IN | HUB_IN | HUB_OUT | SLS_OUT | WDR_OUT | QRT_RETURN
+  openingPcs      Int
+  openingGrams    Decimal       @db.Decimal(18, 4)
+  inPcs           Int           @default(0)
+  inGrams         Decimal       @db.Decimal(18, 4) @default(0)
+  outPcs          Int           @default(0)
+  outGrams        Decimal       @db.Decimal(18, 4) @default(0)
+  closingPcs      Int
+  closingGrams    Decimal       @db.Decimal(18, 4)
+  officerRcv      String?
+  officerCst      String?
+  notes           String?
 
-model PocOpname {
+  @@map("stock_card_ledger")
+}
+
+model WmsOpname {
   id             String   @id @default(uuid())
+  woNumber       String
   outletCode     String
   cabinetCode    String
   mode           String   // "VAULT_QR" | "HUB_RFID"
@@ -269,15 +521,18 @@ model PocOpname {
   missingCodes   String[]
   misplacedCodes String[]
   status         String   // "MATCH" | "VARIANCE"
+  approvedBy     String?
+  approvalStatus String   @default("PENDING") // PENDING | APPROVED
   notes          String?
   createdAt      DateTime @default(now())
 
-  @@map("poc_opnames")
+  @@map("wms_opnames")
 }
 
 model AuditTrail {
   id         String   @id @default(uuid())
   timestamp  DateTime @default(now())
+  woNumber   String?
   action     String
   actor      String
   actorRole  String?
