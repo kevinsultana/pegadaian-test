@@ -15,9 +15,7 @@ const authenticate = async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      include: {
-        location: true,
-      },
+      include: { location: true },
     });
 
     if (!user || !user.isActive) {
@@ -25,6 +23,13 @@ const authenticate = async (req, res, next) => {
     }
 
     req.user = user;
+    req.scannerId = req.headers['x-scanner-id'] || decoded.scannerId || 'WEB-SCANNER-01';
+    req.outletCode =
+      (user.role === 'SUPER_ADMIN' && req.headers['x-outlet-code']) ||
+      decoded.outletCode ||
+      user.location?.code ||
+      'OUTLET-VAULT';
+
     next();
   } catch (err) {
     if (err.name === 'TokenExpiredError') {

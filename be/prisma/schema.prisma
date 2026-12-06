@@ -8,53 +8,33 @@ generator client {
 }
 
 // -------------------------------------------------------------
-// ENUMS
+// ENUMS PoC (VAULT QR & HUB RFID)
 // -------------------------------------------------------------
 
 enum LocationType {
-  HEAD_OFFICE
-  OUTLET_HUB
-  VIRTUAL_TRANSIT
+  VAULT
+  HUB
 }
 
 enum Role {
   SUPER_ADMIN
-  PETUGAS_VAULT
-  SUPERVISOR_VAULT
-  KEPALA_VAULT
-  PETUGAS_TAGGING_QC_VAULT
-  PETUGAS_HUB
-  SUPERVISOR_HUB
-  KEPALA_HUB
-  PENAKSIR_HUB
-  KASIR_HUB
-  TREASURY_PENGADAAN
-  LOGISTIK_CIT
-  SECURITY_HEAD
-  INVENTORY_CONTROLLER
-  FINANCE_OFFICER
-  RISK_OFFICER
-  INTERNAL_AUDITOR
+  ROLE_RCV // Petugas Penerimaan & Pengeluaran
+  ROLE_CST // Petugas Penyimpan (Custodian)
+  ROLE_ADM // Supervisor / Admin Vault
 }
 
-enum SlotModularType {
-  BIG_DRAWER       // 1 Laci Besar
-  SMALL_CLUSTER    // 8 Laci Kecil
+enum BoxStatus {
+  OPEN
+  SEALED
+  IN_VAULT
+  EMPTY
 }
 
-enum OwnershipType {
-  COMPANY          // Milik Perusahaan (masuk valuasi GL, boleh dijual / retur ke Vault)
-  PAWN             // Agunan Gadai (Zona G, tidak masuk valuasi, dilarang jual/transfer Vault)
-  CUSTODY          // Titipan Nasabah (Zona N, tidak masuk valuasi, dilarang jual/transfer Vault)
-  VENDOR_DEFECT    // Milik Produsen (Defect QC, Zona Q, keluar hanya via WO-DFR)
-}
-
-enum QcStatus {
-  PENDING
-  TAGGED
-  PASSED
-  DEFECT
-  REJECTED
+enum SealStatus {
+  UNUSED
+  ACTIVE
+  VOID
+  RELEASED
 }
 
 enum RfidTagStatus {
@@ -64,165 +44,46 @@ enum RfidTagStatus {
   VOID
 }
 
-enum WorkOrderType {
-  WO_RCV           // Penerimaan Barang dari Produsen (Vault)
-  WO_PTW           // Putaway Staging -> Lemari (Vault & Hub)
-  WO_INT           // Perpindahan Internal / Display / Karantina (Vault & Hub)
-  WO_TRF           // Transfer Vault ke Hub
-  WO_RTV           // Retur Hub ke Vault
-  WO_DFR           // Pengambilan Barang Defect oleh Produsen (Vault)
-  WO_RCH           // Penerimaan dari Nasabah: Buyback / Gadai / Titipan (Hub)
-  WO_ISH           // Penyerahan ke Nasabah: Penjualan / Tebus Gadai / Ambil Titipan (Hub)
-}
-
-enum WorkOrderStatus {
-  DRAFT
-  SUBMITTED        // Diajukan
-  VERIFIED         // Diverifikasi
-  APPROVED         // Disetujui (terkunci & reservasi serial)
-  IN_EXECUTION     // Dalam Eksekusi
-  COMPLETED        // Selesai
-  REJECTED         // Ditolak
-  CANCELLED        // Dibatalkan
-  EXPIRED          // Kedaluwarsa
-  SUSPENDED        // Ditangguhkan (Stock Opname Freeze)
-}
-
-enum SignatureRole {
-  MAKER
-  VERIFIER
-  APPROVER
-  EXECUTOR_1
-  EXECUTOR_2
-  RECEIVER
-}
-
-enum SignatureMode {
-  E_SIGN
-  WET_SIGN
-}
-
-enum EmergencyWoStatus {
-  UNUSED
-  USED
-  CANCELLED
-}
-
-enum StockOpnameMethod {
-  FULL
-  CYCLE_ABC
-  SURPRISE
-  EXCEPTION
-}
-
-enum StockOpnameStatus {
-  DRAFT
-  APPROVED
-  IN_PROGRESS
-  COUNTING_DONE
-  RECOUNTING
-  CLOSED
-  CANCELLED
-}
-
-enum AdjustmentStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  POSTED
-}
-
 enum ItemStatus {
-  // V2.1 Statuses
-  EXPECTED
-  RECEIVED_UNTAGGED
-  TAGGED
-  PASSED_STAGING
+  IN_BOX
   IN_VAULT
-  IN_HUB
-  RESERVED
-  QUARANTINE
-  RETURNED_TO_VENDOR
-  RETURNED_TO_CUSTOMER
-  MISSING
-  // Legacy / Shared Statuses
-  IN_HO
-  ALLOCATED_PO
   IN_TRANSIT
-  IN_OUTLET
-  DITEBUS_NASABAH
-  RELOKASI_KELUAR
-  SOLD
-}
-
-enum InboundStatus {
-  DRAFT
-  PENDING_APPROVAL
-  APPROVED
-  RECEIVING
-  COMPLETED
-  REJECTED
-}
-
-enum POStatus {
-  DRAFT
-  PENDING_OUTLET_SPV
-  SUBMITTED_TO_HO
-  WAITING_RESTOCK
-  APPROVED_HO
-  PICKING
-  PARTIAL_HOLD
-  DISPATCHED
-  RECEIVED
-  REJECTED
-  REQUESTED
-  APPROVED
+  IN_HUB
+  RELEASED
 }
 
 // -------------------------------------------------------------
-// MASTER LOKASI, PENGGUNA, PRODUK, SKU & PARAMETER SISTEM
+// MASTER DATA OUTLET, USER & ROLE (UC-01)
 // -------------------------------------------------------------
 
 model Location {
-  id             String          @id @default(uuid())
-  code           String          @unique // e.g. "VAULT-10", "HUB-20", "TRANSIT-10-20"
-  warehouseCode  String?         @unique // e.g. "10", "20", "21"
-  name           String
-  type           LocationType
-  isVirtual      Boolean         @default(false)
-  insuranceLimit Float?          // Limit nilai stok Hub (e.g. 5000000000)
-  address        String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id         String       @id @default(uuid())
+  code       String       @unique // "OUTLET-VAULT", "OUTLET-HUB"
+  name       String
+  type       LocationType
+  address    String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 
-  users          User[]
-  cabinets       Cabinet[]
-  posFrom        PurchaseOrder[] @relation("SourceLocation")
-  posTo          PurchaseOrder[] @relation("DestLocation")
-  rfidTags       RfidTagPool[]
-  workOrders     WorkOrder[]     @relation("WoLocation")
-  destWorkOrders WorkOrder[]     @relation("WoDestLocation")
-  opnamePlans    StockOpnamePlan[]
+  users      User[]
+  cabinets   Cabinet[]
+  rfidTags   RfidTagPool[]
 
   @@map("locations")
 }
 
 model User {
-  id                  String       @id @default(uuid())
-  userCode            String?      @unique // e.g. "PV01", "SV01", "KV01"
-  username            String       @unique
-  passwordHash        String
-  fullName            String
-  role                Role
-  locationId          String
-  location            Location     @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  mfaEnabled          Boolean      @default(false)
-  eSignPinHash        String?
-  failedLoginAttempts Int          @default(0)
-  lockedUntil         DateTime?
-  isActive            Boolean      @default(true)
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  id           String   @id @default(uuid())
+  userCode     String?  @unique
+  username     String   @unique
+  passwordHash String
+  fullName     String
+  role         Role
+  locationId   String
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@map("users")
 }
@@ -240,77 +101,98 @@ model RoleMaster {
   @@map("role_masters")
 }
 
-model Product {
-  code              String        @id // "A", "B", "C"
-  name              String        // "Produk A - Logam Mulia ANTAM"
-  brandName         String        @default("") // "ANTAM", "UBS", "GALERI 24"
-  vendorName        String        // "PT Produsen A", etc.
-  vendorCode        String?
-  authorizedPickers Json?         // Daftar petugas produsen yang berwenang mengambil barang defect
-  isActive          Boolean       @default(true)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+// -------------------------------------------------------------
+// MASTER MEREK, DENOMINASI & LEMARI FILTER DINAMIS (UC-02)
+// -------------------------------------------------------------
 
-  skus              SkuMaster[]
-  items             Item[]
-  cabinets          Cabinet[]
-  zones             StorageZone[]
-  workOrders        WorkOrder[]
+model Product {
+  code      String      @id // "A", "B", "C"
+  name      String
+  brandName String
+  skus      SkuMaster[]
+  items     Item[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
 
   @@map("products")
 }
 
-model StorageZone {
-  id               String        @id @default(uuid())
-  code             String        // e.g. "V1A", "V1B", "V1C", "S1A", "Q1A", "H1A", "D1A", "G1A", "N1A"
-  warehouseCode    String        // "10", "20", "21"
-  name             String
-  zoneType         String        // VAULT_STORAGE, STAGING, QUARANTINE, RECEIVING, TAGGING_QC, HUB_STORAGE, DISPLAY, PAWN_COLLATERAL, CUSTODY
-  productCode      String
-  product          Product       @relation(fields: [productCode], references: [code], onDelete: Restrict)
-  allowedOwnership OwnershipType @default(COMPANY)
-  isActive         Boolean       @default(true)
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-
-  cabinets         Cabinet[]
-
-  @@unique([warehouseCode, code])
-  @@map("storage_zones")
-}
-
 model SkuMaster {
-  code            String   @id // e.g. "PA-005G", "PA-100G", "PA-1000G"
-  name            String
-  productCode     String
-  product         Product  @relation(fields: [productCode], references: [code], onDelete: Restrict)
-  nominalWeight   Float
-  weightTolerance Float    @default(0.01) // +/- 0.01g (<=100g) or +/- 0.05g (500g, 1000g)
-  purity          String   @default("999.9")
-  purityTolerance Float    @default(0.0)
-  trackingMethod  String   @default("SERIAL")
-  abcClass        String   @default("B") // "A", "B", "C" untuk cycle count
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-
-  items           Item[]
+  code          String   @id // e.g. "PA-500G"
+  name          String
+  productCode   String
+  product       Product  @relation(fields: [productCode], references: [code], onDelete: Restrict)
+  nominalWeight Float
+  purity        String   @default("999.9")
+  items         Item[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@map("sku_masters")
 }
 
-model SystemParameter {
-  key         String   @id
-  value       String
-  dataType    String   @default("NUMBER") // "NUMBER", "STRING", "BOOLEAN", "JSON"
-  description String?
-  updatedBy   String?
-  approvedBy  String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model Cabinet {
+  id           String     @id @default(uuid())
+  code         String     @unique // "LEMARI-01", "LEMARI-02", "LEMARI-HUB-01"
+  name         String
+  qrCode       String     @unique // QR statis permanen pada lemari (misal "QR-LEMARI-01")
+  locationId   String
+  location     Location   @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  // Filter dinamis kombinasi Merek & Denominasi: [{ "brand": "A", "weights": [500, 1000] }]
+  allowedRules Json       @default("[]")
+  status       String     @default("ACTIVE")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
-  @@map("system_parameters")
+  boxes        VaultBox[]
+  items        Item[]
+
+  @@map("cabinets")
 }
+
+// -------------------------------------------------------------
+// VAULT QR: BOX & SEGEL QR SEKALI PAKAI (UC-03 s.d. UC-09)
+// -------------------------------------------------------------
+
+model VaultBox {
+  id           String    @id @default(uuid())
+  boxCode      String    @unique // e.g. "BOX-01"
+  brandCode    String    // "A", "B", "C"
+  weightGrams  Float     // Denominasi per keping (e.g. 500)
+  status       BoxStatus @default(OPEN)
+  outletCode   String    @default("OUTLET-VAULT")
+  cabinetId    String?
+  cabinet      Cabinet?  @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  activeSealId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  seals        QrSeal[]
+  items        Item[]
+
+  @@map("vault_boxes")
+}
+
+model QrSeal {
+  id          String     @id @default(uuid())
+  sealCode    String     @unique // e.g. "SEAL-0001"
+  boxId       String?
+  box         VaultBox?  @relation(fields: [boxId], references: [id], onDelete: SetNull)
+  status      SealStatus @default(UNUSED)
+  activatedBy String?
+  activatedAt DateTime?
+  voidedBy    String?
+  voidReason  String?
+  voidedAt    DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@map("qr_seals")
+}
+
+// -------------------------------------------------------------
+// KEPING EMAS, RFID POOL & RIWAYAT KRONOLOGIS (UC-10, UC-11)
+// -------------------------------------------------------------
 
 model RfidTagPool {
   id             String        @id @default(uuid())
@@ -322,514 +204,87 @@ model RfidTagPool {
   assignedItemId String?       @unique
   assignedItem   Item?         @relation(fields: [assignedItemId], references: [id], onDelete: SetNull)
   assignedAt     DateTime?
-  releasedAt     DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
   @@map("rfid_tag_pool")
 }
 
-// -------------------------------------------------------------
-// MASTER STRUKTUR FISIK VAULT & HUB (UNOTEK 10-CHAR)
-// -------------------------------------------------------------
-
-model Cabinet {
-  id                 String         @id @default(uuid())
-  code               String         @unique // e.g. "10-V1A-01", "20-H1A-01"
-  name               String
-  locationId         String
-  location           Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  warehouseCode      String?        // e.g. "10", "20"
-  zoneCode           String?        // e.g. "V1A", "R1A", "H1A", "G1A", "N1A", "Q1A", "S1A", "T1A", "D1A"
-  storageZoneId      String?
-  storageZone        StorageZone?   @relation(fields: [storageZoneId], references: [id], onDelete: SetNull)
-  cabinetNumber      String?        // e.g. "01".."32"
-  zoneType           String?        // RECEIVING, TAGGING_QC, STAGING, QUARANTINE, VAULT_STORAGE, HUB_STORAGE, DISPLAY, PAWN_COLLATERAL, CUSTODY
-  lockedProduct      String?        // "A", "B", "C"
-  product            Product?       @relation(fields: [lockedProduct], references: [code], onDelete: Restrict)
-  allowedOwnership   OwnershipType? // COMPANY, PAWN, CUSTODY, VENDOR_DEFECT
-  maxCabinetWeightKg Float          @default(400.0)
-  maxLevelWeightKg   Float          @default(80.0)
-  currentWeightKg    Float          @default(0.0)
-  isFrozen           Boolean        @default(false)
-  posX               Float          @default(0.0)
-  posY               Float          @default(0.0)
-  posZ               Float          @default(0.0)
-  status             String         @default("ACTIVE") // DRAFT, ACTIVE
-  qrCode             String         @unique
-  totalSlots         Int            @default(5)
-  description        String?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-
-  slots              CabinetSlot[]
-
-  @@map("cabinets")
-}
-
-model CabinetSlot {
-  id           String          @id @default(uuid())
-  slotNumber   Int             // Level 1 s/d 5 (atau 1 s/d 8)
-  cabinetId    String
-  cabinet      Cabinet         @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
-  modularType  SlotModularType @default(BIG_DRAWER)
-  qrCode       String?         @unique
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-
-  drawers      Drawer[]
-
-  @@unique([cabinetId, slotNumber])
-  @@map("cabinet_slots")
-}
-
-model Drawer {
-  id                 String         @id @default(uuid())
-  code               String         @unique // Format tampilan: "10-V1A-02-3-B2"
-  unotekCode         String?        @unique // Format simpan 10 karakter: "10V1A023B2"
-  displayCode        String?        @unique // Format tampilan 14 karakter: "10-V1A-02-3-B2"
-  name               String
-  slotId             String
-  slot               CabinetSlot    @relation(fields: [slotId], references: [id], onDelete: Cascade)
-  level              Int            @default(1) // Sumbu Z: 1..5
-  binX               String?        // Sumbu X: "A", "B", "C"
-  binY               Int?           // Sumbu Y: 1..5
-  lockedProduct      String?        // "A", "B", "C"
-  allowedOwnership   OwnershipType? // COMPANY, PAWN, CUSTODY, VENDOR_DEFECT
-  maxCabinetWeightKg Float          @default(400.0)
-  maxLevelWeightKg   Float          @default(80.0)
-  currentWeightKg    Float          @default(0.0)
-  isFrozen           Boolean        @default(false)
-  posX               Float          @default(0.0)
-  posY               Float          @default(0.0)
-  posZ               Float          @default(0.0)
-  status             String         @default("ACTIVE")
-  qrCode             String?        @unique
-  rfidAntenna        String?
-  category           String?
-  capacity           Int            @default(12)
-  rows               Int            @default(3)
-  cols               Int            @default(4)
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-
-  items              Item[]
-
-  @@map("drawers")
-}
-
-// -------------------------------------------------------------
-// INVENTORI KEPING EMAS & HISTORY LIFECYCLE
-// -------------------------------------------------------------
-
 model Item {
-  id              String          @id // Serial number unik e.g. "PA100-26-0001"
-  qrCode          String          @unique
-  qrHash          String?         // Hash verifikasi keaslian QR Code
-  rfidTag         String?         @unique
-  productCode     String?         // "A", "B", "C"
-  product         Product?        @relation(fields: [productCode], references: [code], onDelete: Restrict)
-  skuCode         String?         // e.g. "PA-100G"
-  sku             SkuMaster?      @relation(fields: [skuCode], references: [code], onDelete: Restrict)
-  brand           String          // Legacy/display label
-  weight          Float           // Berat nominal dalam gram
-  actualWeight    Float?          // Berat aktual hasil QC timbang
-  purity          String          @default("999.9")
-  actualPurity    String?         // Kadar aktual hasil uji XRF
-  ownershipType   OwnershipType   @default(COMPANY)
-  qcStatus        QcStatus        @default(PENDING)
-  sbgNumber       String?         // Nomor SBG jika Agunan Gadai
-  custodyNumber   String?         // Nomor akad titipan jika Titipan Nasabah
-  cifNumber       String?         // Nomor CIF nasabah
-  currentStatus   ItemStatus      @default(IN_VAULT)
-  drawerId        String?
-  drawer          Drawer?         @relation(fields: [drawerId], references: [id], onDelete: SetNull)
-  slotPosition    String?
-  notes           String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-
-  histories       ItemHistory[]
-  poItems         POItem[]
-  sales           CustomerSale[]
-  workOrderItems  WorkOrderItem[]
-  rfidTagPool     RfidTagPool?
-  inboundOrderId  String?
-  inboundOrder    InboundOrder?   @relation("InboundItems", fields: [inboundOrderId], references: [id], onDelete: SetNull)
+  id            String        @id // Serial Number bawaan keping emas
+  productCode   String
+  product       Product       @relation(fields: [productCode], references: [code], onDelete: Restrict)
+  skuCode       String?
+  sku           SkuMaster?    @relation(fields: [skuCode], references: [code], onDelete: SetNull)
+  brand         String
+  weight        Float
+  purity        String        @default("999.9")
+  currentStatus ItemStatus    @default(IN_BOX)
+  outletCode    String        @default("OUTLET-VAULT")
+  boxId         String?
+  box           VaultBox?     @relation(fields: [boxId], references: [id], onDelete: SetNull)
+  cabinetId     String?
+  cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  rfidTag       String?       @unique
+  rfidTagPool   RfidTagPool?
+  histories     ItemHistory[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
   @@map("items")
 }
 
 model ItemHistory {
-  id           String   @id @default(uuid())
-  itemId       String
-  item         Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  timestamp    DateTime @default(now())
-  event        String
-  actor        String
-  locationCode String
-  woNumber     String?
-  details      String
+  id          String   @id @default(uuid())
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  timestamp   DateTime @default(now())
+  event       String
+  actor       String
+  actorRole   String?
+  outletCode  String
+  scannerId   String?
+  boxCode     String?
+  sealCode    String?
+  cabinetCode String?
+  rfidEpc     String?
+  details     String
 
   @@map("item_histories")
 }
 
 // -------------------------------------------------------------
-// WORK ORDER ENGINE, E-SIGN & MODE DARURAT (V2.1)
+// STOCK OPNAME & AUDIT TRAIL PoC (UC-12)
 // -------------------------------------------------------------
 
-model WorkOrder {
-  id                String              @id @default(uuid())
-  woNumber          String              @unique // WO-<JENIS>-<GUDANG>-<YYMM>-<NNNN>
-  woType            WorkOrderType
-  status            WorkOrderStatus     @default(DRAFT)
-  revisionNo        Int                 @default(1)
-  warehouseCode     String              // "10", "20", "21"
-  locationId        String
-  location          Location            @relation("WoLocation", fields: [locationId], references: [id], onDelete: Restrict)
-  destLocationId    String?
-  destLocation      Location?           @relation("WoDestLocation", fields: [destLocationId], references: [id], onDelete: Restrict)
-  productCode       String?             // Kode produk tunggal ("A"/"B"/"C") atau null jika multi-produk
-  product           Product?            @relation(fields: [productCode], references: [code], onDelete: Restrict)
-  ownershipType     OwnershipType       @default(COMPANY)
-  referenceDoc      String?             // PO / ASN / GRN / SBG / SO / Surat Produsen
-  sourceZoneCode    String?
-  destZoneCode      String?
-  plannedStart      DateTime?
-  plannedEnd        DateTime?
-  actualStart       DateTime?
-  actualEnd         DateTime?
-  totalPieces       Int                 @default(0)
-  totalWeightGrams  Float               @default(0.0)
-  makerId           String
-  verifierId        String?
-  approverId        String?
-  executor1Id       String?
-  executor2Id       String?
-  rejectedReason    String?
-  cancelledReason   String?
-  printCount        Int                 @default(0)
-  isLocked          Boolean             @default(false)
-  isEmergency       Boolean             @default(false)
-  wodNumber         String?
-  externalPartyName String?
-  externalPartyIdNo String?
-  externalOrg       String?
-  letterNumber      String?
-  letterSentAt      DateTime?
-  letterReceivedAt  DateTime?
-  securityBagNo     String?
-  sealNo            String?
-  notes             String?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-
-  lines             WorkOrderLine[]
-  items             WorkOrderItem[]
-  signatures        WorkOrderSignature[]
-  emergencyRegister EmergencyWoRegister?
-
-  @@map("work_orders")
-}
-
-model WorkOrderLine {
-  id               String    @id @default(uuid())
-  workOrderId      String
-  workOrder        WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  productCode      String    // "A", "B", "C"
-  skuCode          String?   // e.g. "PA-010G", "PB-050G"
-  nominalWeight    Float     @default(0.0)
-  qty              Int       @default(1)
-  totalWeightGrams Float     @default(0.0)
-  destDrawerCode   String?   // Rekomendasi bin tujuan per baris produk
-  notes            String?
-  createdAt        DateTime  @default(now())
-
-  @@map("work_order_lines")
-}
-
-model WorkOrderItem {
-  id               String    @id @default(uuid())
-  workOrderId      String
-  workOrder        WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  itemId           String
-  item             Item      @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  skuCode          String
-  nominalWeight    Float
-  actualWeight     Float?
-  sourceDrawerCode String?
-  destDrawerCode   String?
-  isChecked        Boolean   @default(false)
-  checkedAt        DateTime?
-  notes            String?
-
-  @@unique([workOrderId, itemId])
-  @@map("work_order_items")
-}
-
-model WorkOrderSignature {
-  id            String        @id @default(uuid())
-  workOrderId   String
-  workOrder     WorkOrder     @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  userId        String
-  userName      String
-  userRole      String
-  signRole      SignatureRole
-  signMode      SignatureMode @default(E_SIGN)
-  deviceId      String?
-  otpVerified   Boolean       @default(false)
-  pinVerified   Boolean       @default(false)
-  signatureHash String?
-  signedAt      DateTime      @default(now())
-
-  @@map("work_order_signatures")
-}
-
-model EmergencyWoRegister {
-  id                String            @id @default(uuid())
-  wodNumber         String            @unique // e.g. "WOD-10-0001"
-  warehouseCode     String            // "10", "20"
-  holderUserId      String?
-  status            EmergencyWoStatus @default(UNUSED)
-  workOrderId       String?           @unique
-  workOrder         WorkOrder?        @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
-  actualExecutedAt  DateTime?
-  backEntryAt       DateTime?
-  isLateBackEntry   Boolean           @default(false)
-  scanAttachmentUrl String?
-  notes             String?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-
-  @@map("emergency_wo_registers")
-}
-
-// -------------------------------------------------------------
-// STOCK OPNAME, CHECK & COUNTING (UAT-02)
-// -------------------------------------------------------------
-
-model StockOpnamePlan {
-  id            String                  @id @default(uuid())
-  planNumber    String                  @unique // e.g. "SO-10-2026-12"
-  warehouseCode String
-  locationId    String
-  location      Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  method        StockOpnameMethod
-  status        StockOpnameStatus       @default(DRAFT)
-  isBlindCount  Boolean                 @default(true)
-  scopeZones    String[]
-  scopeProducts String[]
-  cutoffAt      DateTime
-  makerId       String
-  approverId    String?
-  auditorId     String?
-  closedAt      DateTime?
-  basoNumber    String?                 @unique
-  notes         String?
-  createdAt     DateTime                @default(now())
-  updatedAt     DateTime                @updatedAt
-
-  snapshots     StockOpnameSnapshot[]
-  counts        StockOpnameCount[]
-  adjustments   StockOpnameAdjustment[]
-
-  @@map("stock_opname_plans")
-}
-
-model StockOpnameSnapshot {
-  id            String          @id @default(uuid())
-  planId        String
-  plan          StockOpnamePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  itemId        String
-  qrCode        String?
-  rfidTag       String?
-  productCode   String
-  skuCode       String
-  ownershipType OwnershipType
-  drawerCode    String
-  weightGrams   Float
-  valuationIdr  Float           @default(0)
-  itemStatus    String
-  snapshotAt    DateTime        @default(now())
-
-  @@unique([planId, itemId])
-  @@map("stock_opname_snapshots")
-}
-
-model StockOpnameCount {
-  id           String          @id @default(uuid())
-  planId       String
-  plan         StockOpnamePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  drawerCode   String
-  itemId       String
-  countedBy    String
-  countRound   Int             @default(1) // 1 = awal, 2 = recount
-  scanMethod   String          @default("QR") // QR, RFID, MANUAL
-  actualWeight Float?
-  varianceType String?         // MATCH, MISSING, SURPLUS, MISPLACED, SEGREGATION_BREACH
-  deviceId     String?
-  photoUrl     String?
-  notes        String?
-  countedAt    DateTime        @default(now())
-
-  @@map("stock_opname_counts")
-}
-
-model StockOpnameAdjustment {
-  id                String           @id @default(uuid())
-  planId            String
-  plan              StockOpnamePlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
-  adjustmentNumber  String           @unique
-  itemId            String?
-  varianceType      String
-  amountIdr         Float            @default(0)
-  rootCauseCategory String
-  rootCauseDetails  String
-  evidenceUrl       String?
-  status            AdjustmentStatus @default(PENDING)
-  makerId           String
-  approverId        String?
-  approvedAt        DateTime?
-  postedAt          DateTime?
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-
-  @@map("stock_opname_adjustments")
-}
-
-// -------------------------------------------------------------
-// DISTRIBUSI & PURCHASE ORDER (LEGACY / TRANSITION)
-// -------------------------------------------------------------
-
-model PurchaseOrder {
-  id                  String          @id
-  sourceLocId         String
-  sourceLocation      Location        @relation("SourceLocation", fields: [sourceLocId], references: [id], onDelete: Restrict)
-  destLocId           String
-  destLocation        Location        @relation("DestLocation", fields: [destLocId], references: [id], onDelete: Restrict)
-  status              POStatus        @default(DRAFT)
-  notes               String?
-  trackingNumber      String?
-  requestedBy         String
-  approvedBy          String?
-  outletApprovedBy    String?
-  hoApprovedBy        String?
-  dispatchedBy        String?
-  receivedBy          String?
-  kurirName           String?
-  vehicleNumber       String?
-  pickerName          String?
-  partialDispatchNote String?
-  hoNote              String?
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
-
-  requestLines        PORequestLine[]
-  items               POItem[]
-
-  @@map("purchase_orders")
-}
-
-model PORequestLine {
-  id           String        @id @default(uuid())
-  poId         String
-  po           PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
-  goldBrand    String
-  weightGrams  Float
-  qtyRequested Int
-  qtyFulfilled Int           @default(0)
-  qtyApproved  Int?
-  notes        String?
-  createdAt    DateTime      @default(now())
-
-  @@map("po_request_lines")
-}
-
-model POItem {
-  id       String        @id @default(uuid())
-  poId     String
-  po       PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
-  itemId   String
-  item     Item          @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  isPicked Boolean       @default(false)
-  pickedAt DateTime?
-
-  @@unique([poId, itemId])
-  @@map("po_items")
-}
-
-// -------------------------------------------------------------
-// PENGADAAN & INBOUND VAULT HO
-// -------------------------------------------------------------
-
-model InboundOrder {
-  id           String             @id
-  supplierName String
-  status       InboundStatus      @default(DRAFT)
-  notes        String?
-  requestedBy  String
-  approvedBy   String?
-  receivedBy   String?
-  expectedDate DateTime?
-  completedAt  DateTime?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-
-  lines        InboundOrderLine[]
-  items        Item[]             @relation("InboundItems")
-
-  @@map("inbound_orders")
-}
-
-model InboundOrderLine {
-  id             String       @id @default(uuid())
-  inboundOrderId String
-  inboundOrder   InboundOrder @relation(fields: [inboundOrderId], references: [id], onDelete: Cascade)
-  goldBrand      String
-  weightGrams    Float
-  purity         String       @default("999.9")
-  qtyRequested   Int
-  qtyReceived    Int          @default(0)
+model PocOpname {
+  id             String   @id @default(uuid())
+  outletCode     String
+  cabinetCode    String
+  mode           String   // "VAULT_QR" | "HUB_RFID"
+  scannedBy      String
+  scannerId      String?
+  scannedCodes   String[]
+  matchedCodes   String[]
+  missingCodes   String[]
+  misplacedCodes String[]
+  status         String   // "MATCH" | "VARIANCE"
   notes          String?
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime @default(now())
 
-  @@map("inbound_order_lines")
+  @@map("poc_opnames")
 }
-
-// -------------------------------------------------------------
-// AUDIT TRAIL LOGGING
-// -------------------------------------------------------------
 
 model AuditTrail {
-  id           String   @id @default(uuid())
-  timestamp    DateTime @default(now())
-  action       String
-  actor        String
-  locationCode String
-  details      String
-  ipAddress    String?
+  id         String   @id @default(uuid())
+  timestamp  DateTime @default(now())
+  action     String
+  actor      String
+  actorRole  String?
+  outletCode String
+  scannerId  String?
+  details    String
+  ipAddress  String?
 
   @@map("audit_trails")
-}
-
-// -------------------------------------------------------------
-// PENJUALAN KE NASABAH
-// -------------------------------------------------------------
-
-model CustomerSale {
-  id               String   @id @default(uuid())
-  invoiceNumber    String   @unique
-  itemId           String
-  item             Item     @relation(fields: [itemId], references: [id], onDelete: Restrict)
-  outletLocationId String
-  customerName     String
-  customerNik      String
-  customerPhone    String?
-  salePrice        Float
-  totalWeight      Float
-  notes            String?
-  soldBy           String
-  soldAt           DateTime @default(now())
-
-  @@map("customer_sales")
 }

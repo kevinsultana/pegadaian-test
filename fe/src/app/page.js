@@ -1,34 +1,26 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
-import { Loader2 } from 'lucide-react';
+import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
 
 export default function HomePage() {
-  const { user, loading } = useAuth();
+  const { user, loading, isAuthenticated } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
     if (!loading) {
-      if (!user) {
-        router.push('/login');
-      } else if (user.role === 'SUPER_ADMIN') {
-        router.push('/admin/dashboard');
-      } else if (user.location?.type === 'HEAD_OFFICE' || user.role.startsWith('HO_')) {
-        router.push('/ho/dashboard');
+      if (isAuthenticated && user) {
+        router.replace(getHomeRouteForUser(user));
       } else {
-        router.push('/outlet/dashboard');
+        router.replace('/login');
       }
     }
-  }, [user, loading, router]);
+  }, [loading, isAuthenticated, user, router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#f4f6f8] text-slate-900">
-      <div className="flex flex-col items-center gap-3">
-        <Loader2 className="w-7 h-7 animate-spin text-[#006838]" />
-        <p className="text-xs font-medium text-slate-500">Memuat Pegadaian Smart Vault...</p>
-      </div>
+    <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
+      Mengalihkan ke halaman PoC...
     </div>
   );
 }

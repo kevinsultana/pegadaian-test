@@ -26,6 +26,14 @@ apiClient.interceptors.request.use(
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+      const scannerId = localStorage.getItem('pegadaian_scanner_id');
+      if (scannerId) {
+        config.headers['X-Scanner-Id'] = scannerId;
+      }
+      const outletCode = localStorage.getItem('pegadaian_outlet_code');
+      if (outletCode) {
+        config.headers['X-Outlet-Code'] = outletCode;
+      }
     }
     return config;
   },

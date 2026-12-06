@@ -1,246 +1,151 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { showToast, alertError } from '@/lib/alerts';
-import {
-  ShieldCheck,
-  Lock,
-  User,
-  AlertCircle,
-  Loader2,
-  ArrowRight,
-  Eye,
-  EyeOff,
-} from 'lucide-react';
+import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
+import apiClient from '@/lib/api';
+import { showToast } from '@/lib/alerts';
+import { ShieldCheck, Lock, User, ScanLine, MapPin } from 'lucide-react';
+
+const POC_DEMO_ACCOUNTS = [
+  { label: 'Penerimaan Vault (ROLE_RCV)', username: 'rcv_vault', outlet: 'OUTLET-VAULT', scanner: 'SCN-RCV-01' },
+  { label: 'Penyimpan Vault (ROLE_CST)', username: 'cst_vault', outlet: 'OUTLET-VAULT', scanner: 'SCN-CST-01' },
+  { label: 'Penyimpan Hub RFID (ROLE_CST)', username: 'cst_hub', outlet: 'OUTLET-HUB', scanner: 'SCN-HUB-01' },
+  { label: 'Supervisor / Admin (ROLE_ADM)', username: 'adm_vault', outlet: 'OUTLET-VAULT', scanner: 'WEB-ADM-01' },
+  { label: 'Super Admin (Testing All)', username: 'admin', outlet: 'OUTLET-VAULT', scanner: 'WEB-SUPER-01' },
+];
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
   const router = useRouter();
-
+  const { login } = useAuth();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('Password123!');
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  // Quick switch role preset untuk akun uji V2.1 (Master Data Uji)
-  const presets = [
-    { label: 'System Admin (AD01)', u: 'admin', desc: 'Konfigurasi Sistem, Lokasi Unotek, & 16 Role' },
-    { label: 'Kepala Vault (KV01)', u: 'kv01', desc: 'Approver MFA WO-RCV, WO-TRF, WO-RTV, WO-DFR' },
-    { label: 'Supervisor Vault (SV01)', u: 'sv01', desc: 'Verifikator WO Vault & Approver Putaway/Internal' },
-    { label: 'Petugas Vault (PV01)', u: 'pv01', desc: 'Maker WO & Pelaksana Operasional Gudang 10' },
-    { label: 'QC Vault (QV01)', u: 'qv01', desc: 'Tagging QR & Quality Check (10-T1x)' },
-    { label: 'Kepala Hub H01 (KH01)', u: 'kh01', desc: 'Pengesahan WO-TRF/WO-RTV & EOD Hub (20)' },
-    { label: 'Kasir Hub H01 (KS01)', u: 'ks01', desc: 'WO-RCH (Buyback/Gadai/Titipan) & WO-ISH' },
-    { label: 'Internal Auditor (IA01)', u: 'ia01', desc: 'Akses Baca Penuh (Read-Only) & Audit Trail' },
-  ];
-
-  useEffect(() => {
-    if (user) {
-      router.push(getHomeRouteForUser(user));
-    }
-  }, [user, router]);
+  const [outletCode, setOutletCode] = useState('OUTLET-VAULT');
+  const [scannerId, setScannerId] = useState('SCN-01');
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
-    const toastId = showToast.loading('Memverifikasi kredensial...');
-
+    setSubmitting(true);
     try {
-      const res = await login(username, password);
-      showToast.dismiss(toastId);
-      showToast.success(`Selamat datang, ${res.user?.fullName || username}`);
+      const res = await apiClient.post('/auth/login', {
+        username,
+        password,
+        outletCode,
+        scannerId,
+      });
+      const { token, user } = res.data;
+      login(token, user);
+      showToast.success(`Login berhasil: ${user.fullName} (${user.outletCode} • ${user.scannerId})`);
+      router.push(getHomeRouteForUser(user));
     } catch (err) {
-      showToast.dismiss(toastId);
-      const errMsg = err.message || 'Gagal masuk. Periksa username dan password.';
-      setError(errMsg);
-      showToast.error(errMsg);
-      alertError('Autentikasi Gagal', errMsg);
+      showToast.error(err.response?.data?.message || 'Login gagal');
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const selectPreset = (presetUsername) => {
-    setUsername(presetUsername);
-    setPassword('Password123!');
-    setError('');
-  };
-
   return (
-    <div className="min-h-screen bg-[#f4f6f8] flex flex-col justify-center items-center px-4 py-6 sm:py-10">
-      <div className="w-full max-w-5xl bg-white border border-[#e2e5e9] rounded-lg shadow-xs overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Brand & System Context Panel */}
-        <div className="lg:col-span-5 bg-[#00522c] text-white p-6 sm:p-8 flex flex-col justify-between">
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl max-w-md w-full p-7 shadow-2xl space-y-6">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white flex items-center justify-center shadow-md">
+            <ShieldCheck className="w-7 h-7" />
+          </div>
           <div>
-            <div className="inline-flex items-center gap-2.5 mb-6">
-              <div className="w-9 h-9 rounded-md bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <div className="text-xs font-mono uppercase tracking-wider text-emerald-200">
-                  PT Pegadaian
-                </div>
-                <div className="text-sm font-semibold text-white">Smart Vault</div>
-              </div>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
-              Sistem Khazanah Emas Terintegrasi
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/85 mt-2 leading-relaxed">
-              Portal operasional penyimpanan logam mulia Vault Pusat (QR Code) dan Hub Cabang (RFID UHF) dengan kontrol Work Order &amp; Audit Trail terpadu.
-            </p>
-          </div>
-
-          <div className="hidden lg:block pt-6 mt-8 border-t border-white/15 space-y-2 text-xs text-emerald-100/80">
-            <div className="flex items-center justify-between">
-              <span>Vault Sentral (10)</span>
-              <span className="font-mono text-white">QR + QC XRF</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Hub Cabang (20+)</span>
-              <span className="font-mono text-white">RFID UHF + Exit Gate</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Kontrol Transaksi</span>
-              <span className="font-mono text-white">Work Order &amp; BASO</span>
-            </div>
-            <div className="pt-3 text-[11px] text-emerald-200/70">
-              &copy; 2026 PT Pegadaian &bull; Internal Enterprise Portal
-            </div>
+            <h1 className="text-lg font-bold text-slate-900">Pegadaian Digital Storage Vault</h1>
+            <p className="text-xs font-semibold text-emerald-700">PoC Vault QR (Segel Box) &amp; Hub RFID (UC-01 s.d. UC-12)</p>
           </div>
         </div>
 
-        {/* Right Form & Quick Demo Role Picker */}
-        <div className="lg:col-span-7 p-6 sm:p-8">
-          <div className="mb-5">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-900">
-              Masuk Akun Petugas
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Gunakan kredensial sesuai lokasi unit dan peran RBAC Anda.
-            </p>
+        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-600 mb-1">Username</label>
+            <div className="relative">
+              <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200"
+              />
+            </div>
           </div>
 
-          {error && (
-            <div className="mb-4 flex items-center gap-2.5 bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-md text-xs sm:text-sm">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+          <div>
+            <label className="block font-semibold text-slate-600 mb-1">Password</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                required
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200"
+              />
             </div>
-          )}
+          </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="login-username" className="block text-xs font-medium text-slate-700 mb-1.5">
-                Username
-              </label>
+              <label className="block font-semibold text-slate-600 mb-1">Kode Outlet (UC-01)</label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                  <User className="w-4 h-4" />
-                </div>
-                <input
-                  id="login-username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Masukkan username"
-                  className="w-full min-h-[44px] pl-9 pr-3.5 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="login-password" className="block text-xs font-medium text-slate-700 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <input
-                  id="login-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan password"
-                  className="w-full min-h-[44px] pl-9 pr-11 bg-white border border-slate-300 rounded-md placeholder-slate-400 text-sm text-slate-900 focus:outline-none focus:border-[#006838] focus:ring-2 focus:ring-[#006838]/15"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-600"
-                  aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <select
+                  value={outletCode}
+                  onChange={(e) => setOutletCode(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  <option value="OUTLET-VAULT">OUTLET-VAULT (QR)</option>
+                  <option value="OUTLET-HUB">OUTLET-HUB (RFID)</option>
+                </select>
               </div>
             </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-11 px-4 bg-[#006838] hover:bg-[#00522c] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Memverifikasi Akses...</span>
-                </>
-              ) : (
-                <>
-                  <span>Masuk ke Sistem</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Quick Demo Role Picker */}
-          <div className="mt-6 pt-5 border-t border-[#e2e5e9]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Simulasi Akses Cepat (Akun Demo)
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {presets.map((p) => {
-                const selected = username === p.u;
-                return (
-                  <button
-                    key={p.u}
-                    type="button"
-                    onClick={() => selectPreset(p.u)}
-                    className={`text-left px-3 py-2 min-h-[44px] rounded-md border text-xs transition-colors flex items-center justify-between gap-2 ${
-                      selected
-                        ? 'bg-[#edf7f1] border-[#006838] text-slate-900'
-                        : 'bg-slate-50 border-[#e2e5e9] hover:border-slate-300 text-slate-700'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 truncate">{p.label}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{p.desc}</div>
-                    </div>
-                    <span className="text-[10px] font-mono bg-white text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
-                      {p.u}
-                    </span>
-                  </button>
-                );
-              })}
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">ID Scanner (UC-01)</label>
+              <div className="relative">
+                <ScanLine className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  required
+                  value={scannerId}
+                  onChange={(e) => setScannerId(e.target.value.toUpperCase())}
+                  placeholder="SCN-01"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 font-mono"
+                />
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div className="lg:hidden text-center mt-4 text-[11px] text-slate-400">
-        &copy; 2026 PT Pegadaian &bull; Sistem Khazanah Emas Terintegrasi
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shadow-sm transition"
+          >
+            {submitting ? 'Memproses...' : 'Masuk ke Aplikasi PoC'}
+          </button>
+        </form>
+
+        <div className="pt-3 border-t border-slate-100 space-y-2">
+          <div className="text-[11px] font-bold text-slate-500 uppercase">Akun Cepat Pengujian PoC (Pass: Password123!):</div>
+          <div className="grid grid-cols-1 gap-1.5">
+            {POC_DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.username}
+                type="button"
+                onClick={() => {
+                  setUsername(acc.username);
+                  setPassword('Password123!');
+                  setOutletCode(acc.outlet);
+                  setScannerId(acc.scanner);
+                }}
+                className="text-left px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[11px] flex justify-between items-center"
+              >
+                <span className="font-semibold text-slate-800">{acc.label}</span>
+                <span className="font-mono text-emerald-700">{acc.username}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
