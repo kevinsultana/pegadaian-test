@@ -2,6 +2,10 @@ const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
 const {
   nextSequenceNumber,
+  nextAutoSealCode,
+  activateOrCreateBox,
+  allocateCabinetBin,
+  setBoxBinPosition,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,
@@ -63,12 +67,16 @@ async function createDeliveryNoteTx(tx, {
 
 const execReceiveVault = async (req, res) => {
   try {
-    const { woNumber, serialNumbers, isCutOffHold = false } = req.body;
+    const { woNumber, serialNumbers, boxCode, sealCode } = req.body;
     const sns = normalizeSerials(serialNumbers);
+    const bCode = String(boxCode || '').trim().toUpperCase();
+    const rawSeal = String(sealCode || '').trim().toUpperCase();
     if (sns.length === 0) return sendError(res, 'Minimal 1 serialNumbers wajib diisi', 400);
+    if (!bCode) return sendError(res, 'Kode Box penerimaan wajib diisi', 400);
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_RCV']);
+      const sCode = !rawSeal || rawSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawSeal;
       const brandCode = wo.brandCode || 'A';
       const weight = Number(wo.weightGrams || 500);
       const product = await tx.product.findUnique({ where: { code: brandCode } });
@@ -79,32 +87,63 @@ const execReceiveVault = async (req, res) => {
         throw Object.assign(new Error(`SN sudah terdaftar: ${dup.map((d) => d.id).join(', ')}`), { statusCode: 409 });
       }
 
-      for (const sn of sns) {
-        await tx.item.create({
-          data: {
-            id: sn,
-            productCode: brandCode,
-            brand: product.brandName,
-            weight,
-            ownershipType: wo.ownershipType,
-            customerId: wo.customerId || null,
-            currentStatus: 'PENDING_RCV',
-            outletCode: 'OUTLET-VAULT',
-          },
-        });
-        await tx.itemHistory.create({
-          data: {
-            itemId: sn,
-            woNumber: wo.woNumber,
-            event: 'RECEIVED_AT_VAULT',
-            actor: req.user.username,
-            actorRole: req.user.role,
-            outletCode: req.outletCode || 'OUTLET-VAULT',
-            scannerId: req.scannerId,
-            details: `Diterima di Receiving Area (${wo.rootDocRef || wo.woNumber})`,
-          },
-        });
+      const sealCheck = await tx.qrSeal.findUnique({ where: { sealCode: sCode } });
+      if (sealCheck && sealCheck.status !== 'UNUSED') {
+        throw Object.assign(new Error(`Segel QR ${sCode} sudah terpakai (${sealCheck.status})`), { statusCode: 409 });
       }
+
+      const seal = sealCheck
+        ? await tx.qrSeal.update({ where: { id: sealCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
+        : await tx.qrSeal.create({ data: { sealCode: sCode, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+
+      const rCab = await tx.cabinet.findFirst({ where: { warehouseCode: wo.whCode, zoneType: 'R' } });
+
+      const box = await activateOrCreateBox(tx, bCode, {
+        brandCode,
+        weightGrams: weight,
+        ownershipType: wo.ownershipType,
+        customerId: wo.customerId,
+        status: 'SEALED',
+        outletCode: 'OUTLET-VAULT',
+        cabinetId: rCab?.id || null,
+        activeSealId: seal.id,
+      });
+      if (rCab) {
+        const slot = await allocateCabinetBin(tx, rCab.id, null, null, box.id);
+        await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
+      } else {
+        await setBoxBinPosition(tx, box.id, null, null);
+      }
+      await tx.qrSeal.update({ where: { id: seal.id }, data: { boxId: box.id } });
+
+      await tx.item.createMany({
+        data: sns.map((sn) => ({
+          id: sn,
+          productCode: brandCode,
+          brand: product.brandName,
+          weight,
+          ownershipType: wo.ownershipType,
+          customerId: wo.customerId || null,
+          currentStatus: 'IN_BOX',
+          boxId: box.id,
+          cabinetId: rCab?.id || null,
+          outletCode: 'OUTLET-VAULT',
+        })),
+      });
+      await tx.itemHistory.createMany({
+        data: sns.map((sn) => ({
+          itemId: sn,
+          woNumber: wo.woNumber,
+          event: 'RECEIVED_AT_VAULT',
+          actor: req.user.username,
+          actorRole: req.user.role,
+          outletCode: req.outletCode || 'OUTLET-VAULT',
+          scannerId: req.scannerId,
+          boxCode: bCode,
+          sealCode: sCode,
+          details: `Diterima fisik & masuk ke ${bCode} (${sCode}) (${wo.rootDocRef || wo.woNumber})`,
+        })),
+      });
 
       // Update PO jika dari PO-GLD
       if (wo.rootDocRef && wo.rootDocRef.startsWith('PO-GLD')) {
@@ -120,16 +159,19 @@ const execReceiveVault = async (req, res) => {
 
       await tx.workOrder.update({
         where: { id: wo.id },
-        data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date(), payload: { serialNumbers: sns } },
+        data: {
+          status: 'COMPLETED',
+          executedBy: req.user.username,
+          executedAt: new Date(),
+          payload: { serialNumbers: sns, boxCode: bCode, sealCode: sCode },
+        },
       });
 
-      const nextType = isCutOffHold ? 'WO_HLD' : 'WO_TQC';
-      const nextPrefix = isCutOffHold ? 'WO-HLD' : 'WO-TQC';
-      const nextWoNum = await nextSequenceNumber(tx, nextPrefix, wo.whCode);
+      const nextWoNum = await nextSequenceNumber(tx, 'WO-TQC', wo.whCode);
       const spawnedWo = await tx.workOrder.create({
         data: {
           woNumber: nextWoNum,
-          woType: nextType,
+          woType: 'WO_TQC',
           status: 'RELEASED',
           whCode: wo.whCode,
           ownershipType: wo.ownershipType,
@@ -139,17 +181,17 @@ const execReceiveVault = async (req, res) => {
           brandCode,
           weightGrams: weight,
           qtyTarget: sns.length,
-          payload: { serialNumbers: sns },
+          payload: { serialNumbers: sns, boxCode: bCode, sealCode: sCode },
           createdBy: req.user.username,
-          notes: `Auto-Spawn dari ${wo.woNumber}`,
+          notes: `Auto-Spawn dari ${wo.woNumber} (${bCode} / ${sCode})`,
         },
       });
 
-      await logAudit(tx, req, 'WO_RCV_EXECUTED', `${wo.woNumber} selesai (${sns.length} SN) -> Auto-Spawn ${spawnedWo.woNumber}`, wo.woNumber);
-      return { completedWo: wo.woNumber, spawnedWo, serialNumbers: sns };
-    });
+      await logAudit(tx, req, 'WO_RCV_EXECUTED', `${wo.woNumber} selesai (${sns.length} SN masuk ${bCode}/${sCode}) -> Auto-Spawn ${spawnedWo.woNumber}`, wo.woNumber);
+      return { completedWo: wo.woNumber, spawnedWo, serialNumbers: sns, boxCode: bCode, sealCode: sCode };
+    }, { maxWait: 10000, timeout: 30000 });
 
-    return sendSuccess(res, result, `Penerimaan selesai (${result.serialNumbers.length} SN) & menerbitkan ${result.spawnedWo.woNumber}`);
+    return sendSuccess(res, result, `Penerimaan selesai (${result.serialNumbers.length} SN masuk ${result.boxCode} / ${result.sealCode}) & menerbitkan ${result.spawnedWo.woNumber}`);
   } catch (err) {
     return handleErr(res, err, 'Gagal eksekusi WO-RCV');
   }
@@ -164,13 +206,14 @@ const execHoldCutoff = async (req, res) => {
     const { woNumber, boxCode, sealCode, serialNumbers, quarantineCabinetCode = '10Q1A01' } = req.body;
     const sns = normalizeSerials(serialNumbers);
     const bCode = String(boxCode || '').trim().toUpperCase();
-    const sCode = String(sealCode || '').trim().toUpperCase();
-    if (!bCode || !sCode || sns.length === 0) {
-      return sendError(res, 'boxCode, sealCode, dan serialNumbers wajib diisi', 400);
+    const rawSeal = String(sealCode || '').trim().toUpperCase();
+    if (!bCode || sns.length === 0) {
+      return sendError(res, 'boxCode dan serialNumbers wajib diisi', 400);
     }
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_HLD']);
+      const sCode = !rawSeal || rawSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawSeal;
       const cab = await tx.cabinet.findFirst({ where: { OR: [{ code: quarantineCabinetCode }, { qrCode: quarantineCabinetCode }] } });
       if (!cab) throw Object.assign(new Error(`Lemari Quarantine ${quarantineCabinetCode} tidak ditemukan`), { statusCode: 404 });
 
@@ -183,18 +226,15 @@ const execHoldCutoff = async (req, res) => {
         ? await tx.qrSeal.update({ where: { id: sealCheck.id }, data: { status: 'HOLD_ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
         : await tx.qrSeal.create({ data: { sealCode: sCode, status: 'HOLD_ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
 
-      const box = await tx.vaultBox.create({
-        data: {
-          boxCode: bCode,
-          brandCode: wo.brandCode || 'A',
-          weightGrams: Number(wo.weightGrams || 500),
-          ownershipType: wo.ownershipType,
-          customerId: wo.customerId,
-          status: 'HOLD',
-          outletCode: 'OUTLET-VAULT',
-          cabinetId: cab.id,
-          activeSealId: seal.id,
-        },
+      const box = await activateOrCreateBox(tx, bCode, {
+        brandCode: wo.brandCode || 'A',
+        weightGrams: Number(wo.weightGrams || 500),
+        ownershipType: wo.ownershipType,
+        customerId: wo.customerId,
+        status: 'HOLD',
+        outletCode: 'OUTLET-VAULT',
+        cabinetId: cab.id,
+        activeSealId: seal.id,
       });
       await tx.qrSeal.update({ where: { id: seal.id }, data: { boxId: box.id } });
 
@@ -336,55 +376,92 @@ const execTagQc = async (req, res) => {
   try {
     const {
       woNumber,
+      sourceSealCode,
       passedSerials = [],
       boxCode,
       sealCode,
+      stagingCabinetCode,
       defectSerials = [],
+      defectBoxCode,
+      defectSealCode,
+      quarantineCabinetCode,
       defectReason = 'Cacat fisik / berat di luar toleransi',
       defectPhoto = '',
+      holdSerials = [],
+      holdBoxCode,
+      holdSealCode,
+      qcCabinetCode,
     } = req.body;
 
     const passSns = normalizeSerials(passedSerials);
     const defSns = normalizeSerials(defectSerials);
-    if (passSns.length === 0 && defSns.length === 0) {
-      return sendError(res, 'Minimal isi passedSerials atau defectSerials', 400);
+    const holdSns = normalizeSerials(holdSerials);
+    if (passSns.length === 0 && defSns.length === 0 && holdSns.length === 0) {
+      return sendError(res, 'Minimal isi salah satu: item lolos QC, defect, atau hold H+1', 400);
     }
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_TQC']);
       const spawned = [];
 
+      // Buka (VOID) segel box sumber yang sedang di-QC jika ada
+      const srcSealStr = String(sourceSealCode || wo.payload?.sealCode || '').trim().toUpperCase();
+      if (srcSealStr) {
+        const srcSeal = await tx.qrSeal.findUnique({ where: { sealCode: srcSealStr }, include: { box: true } });
+        if (srcSeal && (srcSeal.status === 'ACTIVE' || srcSeal.status === 'HOLD_ACTIVE')) {
+          await tx.qrSeal.update({
+            where: { id: srcSeal.id },
+            data: { status: 'VOID', voidedBy: req.user.username, voidReason: 'OPENED_FOR_QC', voidedAt: new Date() },
+          });
+          if (srcSeal.box) {
+            await tx.vaultBox.update({
+              where: { id: srcSeal.box.id },
+              data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
+            });
+          }
+        }
+      }
+
       if (passSns.length > 0) {
         const bCode = String(boxCode || '').trim().toUpperCase();
-        const sCode = String(sealCode || '').trim().toUpperCase();
-        if (!bCode || !sCode) throw Object.assign(new Error('boxCode & sealCode wajib diisi untuk keping lolos QC'), { statusCode: 400 });
+        const rawPassSeal = String(sealCode || '').trim().toUpperCase();
+        if (!bCode) throw Object.assign(new Error('Kode Box Lolos QC wajib diisi'), { statusCode: 400 });
+        const sCode = !rawPassSeal || rawPassSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawPassSeal;
 
         const sealCheck = await tx.qrSeal.findUnique({ where: { sealCode: sCode } });
         if (sealCheck && sealCheck.status !== 'UNUSED') {
           throw Object.assign(new Error(`Segel QR ${sCode} sudah terpakai (${sealCheck.status})`), { statusCode: 409 });
         }
 
+        const sCab = stagingCabinetCode
+          ? await tx.cabinet.findFirst({ where: { OR: [{ code: stagingCabinetCode }, { qrCode: stagingCabinetCode }] } })
+          : await tx.cabinet.findFirst({ where: { warehouseCode: wo.whCode, zoneType: 'S' } });
+
         const seal = sealCheck
           ? await tx.qrSeal.update({ where: { id: sealCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
           : await tx.qrSeal.create({ data: { sealCode: sCode, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
 
-        const box = await tx.vaultBox.create({
-          data: {
-            boxCode: bCode,
-            brandCode: wo.brandCode || 'A',
-            weightGrams: Number(wo.weightGrams || 500),
-            ownershipType: wo.ownershipType,
-            customerId: wo.customerId,
-            status: 'SEALED',
-            outletCode: 'OUTLET-VAULT',
-            activeSealId: seal.id,
-          },
+        const box = await activateOrCreateBox(tx, bCode, {
+          brandCode: wo.brandCode || 'A',
+          weightGrams: Number(wo.weightGrams || 500),
+          ownershipType: wo.ownershipType,
+          customerId: wo.customerId,
+          status: 'SEALED',
+          outletCode: 'OUTLET-VAULT',
+          cabinetId: sCab?.id || null,
+          activeSealId: seal.id,
         });
+        if (sCab) {
+          const slot = await allocateCabinetBin(tx, sCab.id, null, null, box.id);
+          await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
+        } else {
+          await setBoxBinPosition(tx, box.id, null, null);
+        }
         await tx.qrSeal.update({ where: { id: seal.id }, data: { boxId: box.id } });
 
         await tx.item.updateMany({
           where: { id: { in: passSns } },
-          data: { currentStatus: 'IN_BOX', boxId: box.id },
+          data: { currentStatus: 'IN_BOX', boxId: box.id, cabinetId: sCab?.id || null },
         });
 
         for (const sn of passSns) {
@@ -427,9 +504,53 @@ const execTagQc = async (req, res) => {
       }
 
       if (defSns.length > 0) {
+        const dbCode = String(defectBoxCode || '').trim().toUpperCase();
+        const rawDefSeal = String(defectSealCode || '').trim().toUpperCase();
+        if (!dbCode) {
+          throw Object.assign(new Error('Kode Box Defect wajib diisi untuk keping tidak lolos QC'), { statusCode: 400 });
+        }
+        const dsCode = !rawDefSeal || rawDefSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawDefSeal;
+
+        const defSealCheck = await tx.qrSeal.findUnique({ where: { sealCode: dsCode } });
+        if (defSealCheck && defSealCheck.status !== 'UNUSED') {
+          throw Object.assign(new Error(`Segel QR Defect ${dsCode} sudah terpakai (${defSealCheck.status})`), { statusCode: 409 });
+        }
+
+        const qCab = quarantineCabinetCode
+          ? await tx.cabinet.findFirst({ where: { OR: [{ code: quarantineCabinetCode }, { qrCode: quarantineCabinetCode }] } })
+          : await tx.cabinet.findFirst({ where: { warehouseCode: wo.whCode, zoneType: 'Q' } });
+
+        const defSeal = defSealCheck
+          ? await tx.qrSeal.update({ where: { id: defSealCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
+          : await tx.qrSeal.create({ data: { sealCode: dsCode, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+
+        const defBox = await activateOrCreateBox(tx, dbCode, {
+          brandCode: wo.brandCode || 'A',
+          weightGrams: Number(wo.weightGrams || 500),
+          ownershipType: wo.ownershipType,
+          customerId: wo.customerId,
+          status: 'QUARANTINE',
+          outletCode: 'OUTLET-VAULT',
+          cabinetId: qCab?.id || null,
+          activeSealId: defSeal.id,
+        });
+        if (qCab) {
+          const slot = await allocateCabinetBin(tx, qCab.id, null, null, defBox.id);
+          await setBoxBinPosition(tx, defBox.id, slot.level, slot.binCode);
+        } else {
+          await setBoxBinPosition(tx, defBox.id, null, null);
+        }
+        await tx.qrSeal.update({ where: { id: defSeal.id }, data: { boxId: defBox.id } });
+
         await tx.item.updateMany({
           where: { id: { in: defSns } },
-          data: { currentStatus: 'QC_DEFECT', defectReason, defectPhoto: defectPhoto || null },
+          data: {
+            currentStatus: 'QC_DEFECT',
+            boxId: defBox.id,
+            cabinetId: qCab?.id || null,
+            defectReason,
+            defectPhoto: defectPhoto || null,
+          },
         });
         for (const sn of defSns) {
           await tx.itemHistory.create({
@@ -441,7 +562,10 @@ const execTagQc = async (req, res) => {
               actorRole: req.user.role,
               outletCode: req.outletCode || 'OUTLET-VAULT',
               scannerId: req.scannerId,
-              details: `Gagal QC (Defect): ${defectReason}`,
+              boxCode: dbCode,
+              sealCode: dsCode,
+              cabinetCode: qCab?.code || null,
+              details: `Gagal QC (Defect): ${defectReason} → masuk ${dbCode} (${dsCode})${qCab ? ` di ${qCab.code}` : ''}`,
             },
           });
         }
@@ -460,7 +584,8 @@ const execTagQc = async (req, res) => {
             brandCode: wo.brandCode,
             weightGrams: wo.weightGrams,
             qtyTarget: defSns.length,
-            payload: { defectSerials: defSns, defectReason },
+            targetCabinetCode: qCab?.code || null,
+            payload: { boxCode: dbCode, sealCode: dsCode, defectSerials: defSns, defectReason },
             createdBy: req.user.username,
             notes: `Auto-Spawn Karantina Defect dari ${wo.woNumber}`,
           },
@@ -468,10 +593,101 @@ const execTagQc = async (req, res) => {
         spawned.push(qrtWo);
       }
 
+      if (holdSns.length > 0) {
+        const hbCode = String(holdBoxCode || '').trim().toUpperCase();
+        const rawHoldSeal = String(holdSealCode || '').trim().toUpperCase();
+        if (!hbCode) {
+          throw Object.assign(new Error('Kode Box Hold QC wajib diisi untuk keping yang di-Hold sampai besok'), { statusCode: 400 });
+        }
+        const hsCode = !rawHoldSeal || rawHoldSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawHoldSeal;
+
+        const holdSealCheck = await tx.qrSeal.findUnique({ where: { sealCode: hsCode } });
+        if (holdSealCheck && holdSealCheck.status !== 'UNUSED') {
+          throw Object.assign(new Error(`Segel Hold ${hsCode} sudah terpakai (${holdSealCheck.status})`), { statusCode: 409 });
+        }
+
+        const qcCab = qcCabinetCode
+          ? await tx.cabinet.findFirst({ where: { OR: [{ code: qcCabinetCode }, { qrCode: qcCabinetCode }] } })
+          : await tx.cabinet.findFirst({ where: { warehouseCode: wo.whCode, zoneType: { in: ['C', 'Q'] } } });
+
+        const holdSeal = holdSealCheck
+          ? await tx.qrSeal.update({ where: { id: holdSealCheck.id }, data: { status: 'HOLD_ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
+          : await tx.qrSeal.create({ data: { sealCode: hsCode, status: 'HOLD_ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+
+        const holdBox = await activateOrCreateBox(tx, hbCode, {
+          brandCode: wo.brandCode || 'A',
+          weightGrams: Number(wo.weightGrams || 500),
+          ownershipType: wo.ownershipType,
+          customerId: wo.customerId,
+          status: 'HOLD',
+          outletCode: 'OUTLET-VAULT',
+          cabinetId: qcCab?.id || null,
+          activeSealId: holdSeal.id,
+        });
+        if (qcCab) {
+          const slot = await allocateCabinetBin(tx, qcCab.id, null, null, holdBox.id);
+          await setBoxBinPosition(tx, holdBox.id, slot.level, slot.binCode);
+        } else {
+          await setBoxBinPosition(tx, holdBox.id, null, null);
+        }
+        await tx.qrSeal.update({ where: { id: holdSeal.id }, data: { boxId: holdBox.id } });
+
+        await tx.item.updateMany({
+          where: { id: { in: holdSns } },
+          data: { currentStatus: 'HOLD_QUARANTINE', boxId: holdBox.id, cabinetId: qcCab?.id || null },
+        });
+
+        for (const sn of holdSns) {
+          await tx.itemHistory.create({
+            data: {
+              itemId: sn,
+              woNumber: wo.woNumber,
+              event: 'QC_HOLD_SEALED',
+              actor: req.user.username,
+              actorRole: req.user.role,
+              outletCode: req.outletCode || 'OUTLET-VAULT',
+              scannerId: req.scannerId,
+              boxCode: hbCode,
+              sealCode: hsCode,
+              cabinetCode: qcCab?.code || null,
+              details: `Hold QC H+1: dikemas ke ${hbCode} (${hsCode})${qcCab ? ` di lemari ${qcCab.code}` : ''}`,
+            },
+          });
+        }
+
+        const rsmNum = await nextSequenceNumber(tx, 'WO-RSM', wo.whCode);
+        const rsmWo = await tx.workOrder.create({
+          data: {
+            woNumber: rsmNum,
+            woType: 'WO_RSM',
+            status: 'RELEASED',
+            whCode: wo.whCode,
+            ownershipType: wo.ownershipType,
+            customerId: wo.customerId,
+            parentWoId: wo.id,
+            rootDocRef: wo.rootDocRef,
+            brandCode: wo.brandCode,
+            weightGrams: wo.weightGrams,
+            qtyTarget: holdSns.length,
+            targetCabinetCode: qcCab?.code || null,
+            payload: { boxCode: hbCode, sealCode: hsCode, serialNumbers: holdSns },
+            createdBy: req.user.username,
+            notes: `Auto-Spawn Hold QC H+1 dari ${wo.woNumber}`,
+          },
+        });
+        spawned.push(rsmWo);
+      }
+
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-      await logAudit(tx, req, 'WO_TQC_EXECUTED', `${wo.woNumber}: Pass ${passSns.length} (Segel ${sealCode || '-'}), Defect ${defSns.length}`, wo.woNumber);
+      await logAudit(
+        tx,
+        req,
+        'WO_TQC_EXECUTED',
+        `${wo.woNumber}: Pass ${passSns.length}, Defect ${defSns.length}, Hold H+1 ${holdSns.length}`,
+        wo.woNumber
+      );
       return { spawnedWos: spawned };
-    });
+    }, { maxWait: 10000, timeout: 30000 });
 
     return sendSuccess(res, result, `QC selesai, menerbitkan ${result.spawnedWos.map((w) => w.woNumber).join(', ')}`);
   } catch (err) {
@@ -493,8 +709,74 @@ const execQuarantine = async (req, res) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_QRT']);
       const cab = await tx.cabinet.findFirst({ where: { code: quarantineCabinetCode } });
 
+      // Catat box asal dari item sebelum dikeluarkan/disposisi
+      const itemsBefore = await tx.item.findMany({
+        where: { id: { in: sns } },
+        select: { id: true, boxId: true },
+      });
+      const affectedBoxIds = Array.from(new Set(itemsBefore.map((i) => i.boxId).filter(Boolean)));
+      // Sertakan juga boxCode dari payload WO-QRT jika ada
+      if (wo.payload?.boxCode) {
+        const payloadBox = await tx.vaultBox.findUnique({ where: { boxCode: wo.payload.boxCode } });
+        if (payloadBox && !affectedBoxIds.includes(payloadBox.id)) affectedBoxIds.push(payloadBox.id);
+      }
+
       if (action === 'RE_QC') {
-        await tx.item.updateMany({ where: { id: { in: sns } }, data: { currentStatus: 'PENDING_RCV', cabinetId: cab?.id || null } });
+        await tx.item.updateMany({
+          where: { id: { in: sns } },
+          data: { currentStatus: 'PENDING_RCV', boxId: null, cabinetId: cab?.id || null },
+        });
+      } else {
+        // RETURN_VENDOR -> keluarkan item dari box & lemari
+        await tx.item.updateMany({
+          where: { id: { in: sns } },
+          data: { currentStatus: 'RETURNED', cabinetId: null, boxId: null },
+        });
+      }
+
+      // Buka segel box (VOID permanen) & dispose box jika sudah kosong
+      for (const bId of affectedBoxIds) {
+        const activeSeals = await tx.qrSeal.findMany({
+          where: { boxId: bId, status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } },
+        });
+        for (const sl of activeSeals) {
+          await tx.qrSeal.update({
+            where: { id: sl.id },
+            data: {
+              status: 'VOID',
+              voidedBy: req.user.username,
+              voidReason: action === 'RE_QC' ? 'QUARANTINE_RE_QC' : 'QUARANTINE_RETURN_VENDOR',
+              voidedAt: new Date(),
+            },
+          });
+        }
+        const remainingCount = await tx.item.count({ where: { boxId: bId } });
+        if (remainingCount === 0) {
+          await tx.vaultBox.update({
+            where: { id: bId },
+            data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
+          });
+        } else {
+          // Jika masih ada sisa item di box, re-seal otomatis agar tetap terlindungi
+          const newSealCode = await nextAutoSealCode(tx);
+          const newSeal = await tx.qrSeal.create({
+            data: {
+              sealCode: newSealCode,
+              boxId: bId,
+              status: 'ACTIVE',
+              woNumber: wo.woNumber,
+              activatedBy: req.user.username,
+              activatedAt: new Date(),
+            },
+          });
+          await tx.vaultBox.update({
+            where: { id: bId },
+            data: { activeSealId: newSeal.id },
+          });
+        }
+      }
+
+      if (action === 'RE_QC') {
         const tqcNum = await nextSequenceNumber(tx, 'WO-TQC', wo.whCode);
         const reTqc = await tx.workOrder.create({
           data: {
@@ -515,18 +797,17 @@ const execQuarantine = async (req, res) => {
           },
         });
         await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-        await logAudit(tx, req, 'WO_QRT_REQC', `${wo.woNumber}: Disposisi Re-QC -> ${reTqc.woNumber}`, wo.woNumber);
+        await logAudit(tx, req, 'WO_QRT_REQC', `${wo.woNumber}: Disposisi Re-QC (segel VOID) -> ${reTqc.woNumber}`, wo.woNumber);
         return { spawnedWo: reTqc };
       }
 
       // RETURN_VENDOR -> Terbitkan SJ-RTR
-      await tx.item.updateMany({ where: { id: { in: sns } }, data: { currentStatus: 'RETURNED', cabinetId: null, boxId: null } });
       const sj = await createDeliveryNoteTx(tx, {
         sjType: 'RTR',
         whCode: wo.whCode,
         woNumber: wo.woNumber,
         rootDocRef: wo.rootDocRef,
-        origin: 'OUTLET-VAULT (Quarantine 10Q1A01)',
+        origin: `OUTLET-VAULT (Karantina ${wo.targetCabinetCode || quarantineCabinetCode})`,
         destination: receiverName,
         brandCode: wo.brandCode || 'A',
         weightGrams: Number(wo.weightGrams || 500),
@@ -535,25 +816,23 @@ const execQuarantine = async (req, res) => {
         receiverName,
       });
 
-      for (const sn of sns) {
-        await tx.itemHistory.create({
-          data: {
-            itemId: sn,
-            woNumber: wo.woNumber,
-            event: 'QUARANTINE_RETURNED',
-            actor: req.user.username,
-            actorRole: req.user.role,
-            outletCode: req.outletCode || 'OUTLET-VAULT',
-            scannerId: req.scannerId,
-            details: `Retur Defect via ${sj.sjNumber}`,
-          },
-        });
-      }
+      await tx.itemHistory.createMany({
+        data: sns.map((sn) => ({
+          itemId: sn,
+          woNumber: wo.woNumber,
+          event: 'QUARANTINE_RETURNED',
+          actor: req.user.username,
+          actorRole: req.user.role,
+          outletCode: req.outletCode || 'OUTLET-VAULT',
+          scannerId: req.scannerId,
+          details: `Retur Defect via ${sj.sjNumber} (box kosong di-dispose, segel VOID)`,
+        })),
+      });
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-      await logAudit(tx, req, 'WO_QRT_RETURN', `${wo.woNumber}: Retur ${sns.length} keping -> ${sj.sjNumber}`, wo.woNumber);
+      await logAudit(tx, req, 'WO_QRT_RETURN', `${wo.woNumber}: Retur ${sns.length} keping -> ${sj.sjNumber} (segel VOID, box disposed jika kosong)`, wo.woNumber);
       return { deliveryNote: sj };
-    });
+    }, { maxWait: 10000, timeout: 30000 });
 
     return sendSuccess(res, result, result.deliveryNote ? `Retur selesai dengan ${result.deliveryNote.sjNumber}` : `Re-QC dijadwalkan (${result.spawnedWo.woNumber})`);
   } catch (err) {
@@ -613,7 +892,7 @@ const execStaging = async (req, res) => {
 
 const execPutaway = async (req, res) => {
   try {
-    const { woNumber, cabinetQrOrCode, sealCode, epcList = [] } = req.body;
+    const { woNumber, cabinetQrOrCode, sealCode, epcList = [], level, binCode } = req.body;
     const cabKey = String(cabinetQrOrCode || '').trim().toUpperCase();
     if (!cabKey) return sendError(res, 'QR/Kode Lemari tujuan wajib diisi', 400);
 
@@ -694,7 +973,9 @@ const execPutaway = async (req, res) => {
         );
       }
 
+      const slot = await allocateCabinetBin(tx, cab.id, level, binCode, box.id);
       await tx.vaultBox.update({ where: { id: box.id }, data: { status: 'IN_VAULT', cabinetId: cab.id } });
+      await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
       await tx.item.updateMany({ where: { boxId: box.id }, data: { currentStatus: 'IN_VAULT', cabinetId: cab.id } });
 
       for (const it of box.items) {
@@ -852,35 +1133,41 @@ const execMoveBox = async (req, res) => {
       sealCode,
       destCabinetQrOrCode,
       moveSerialNumbers = [],
+      targetType = 'NEW_BOX', // NEW_BOX | EXISTING_BOX
       targetBoxCode,
       targetSealCode,
       remainingNewSealCode,
+      level,
+      binCode,
     } = req.body;
 
     const sCode = String(sealCode || '').trim().toUpperCase();
     const dstKey = String(destCabinetQrOrCode || '').trim().toUpperCase();
-    if (!sCode || !dstKey) return sendError(res, 'sealCode dan destCabinetQrOrCode wajib diisi', 400);
+    if (!sCode) return sendError(res, 'sealCode box asal wajib diisi', 400);
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_MOV']);
-      const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] } });
-      if (!dstCab) throw Object.assign(new Error(`Lemari tujuan ${dstKey} tidak ditemukan`), { statusCode: 404 });
-
       const seal = await tx.qrSeal.findUnique({ where: { sealCode: sCode }, include: { box: { include: { items: true } } } });
       if (!seal || seal.status !== 'ACTIVE' || !seal.box) {
         throw Object.assign(new Error(`Segel ${sCode} tidak aktif`), { statusCode: 400 });
       }
       const box = seal.box;
-      if (!isCabinetRuleAllowed(dstCab, box.brandCode, box.weightGrams)) {
-        throw Object.assign(new Error(`Ditolak Filter Lemari: ${dstCab.code} tidak mengizinkan Merk ${box.brandCode} ${box.weightGrams}g`), { statusCode: 400 });
-      }
 
       if (mode === 'FULL') {
+        if (!dstKey) throw Object.assign(new Error('Lemari tujuan wajib dipilih'), { statusCode: 400 });
+        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] } });
+        if (!dstCab) throw Object.assign(new Error(`Lemari tujuan ${dstKey} tidak ditemukan`), { statusCode: 404 });
+        if (!isCabinetRuleAllowed(dstCab, box.brandCode, box.weightGrams)) {
+          throw Object.assign(new Error(`Ditolak Filter Lemari: ${dstCab.code} tidak mengizinkan Merk ${box.brandCode} ${box.weightGrams}g`), { statusCode: 400 });
+        }
+
+        const slot = await allocateCabinetBin(tx, dstCab.id, level, binCode, box.id);
         await tx.vaultBox.update({ where: { id: box.id }, data: { cabinetId: dstCab.id, status: 'IN_VAULT' } });
+        await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
         await tx.item.updateMany({ where: { boxId: box.id }, data: { cabinetId: dstCab.id, currentStatus: 'IN_VAULT' } });
-        for (const it of box.items) {
-          await tx.itemHistory.create({
-            data: {
+        if (box.items.length > 0) {
+          await tx.itemHistory.createMany({
+            data: box.items.map((it) => ({
               itemId: it.id,
               woNumber: wo.woNumber,
               event: 'MUTATE_FULL_BOX',
@@ -892,7 +1179,7 @@ const execMoveBox = async (req, res) => {
               sealCode: sCode,
               cabinetCode: dstCab.code,
               details: `Mutasi penuh ke ${dstCab.code} (Segel ${sCode} tetap ACTIVE)`,
-            },
+            })),
           });
         }
         await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
@@ -900,60 +1187,208 @@ const execMoveBox = async (req, res) => {
         return { mode: 'FULL', boxCode: box.boxCode, destCabinet: dstCab.code };
       }
 
-      // PARTIAL MOVE (Unseal -> Pisah -> Re-Seal)
+      // PARTIAL MOVE / MERGE (Wajib rusak segel lama -> pindah per keping -> segel baru)
       const moveSns = normalizeSerials(moveSerialNumbers);
       const tgtBox = String(targetBoxCode || '').trim().toUpperCase();
-      const tgtSeal = String(targetSealCode || '').trim().toUpperCase();
-      const remSeal = String(remainingNewSealCode || '').trim().toUpperCase();
-      if (moveSns.length === 0 || !tgtBox || !tgtSeal) {
-        throw Object.assign(new Error('moveSerialNumbers, targetBoxCode, dan targetSealCode wajib untuk mutasi sebagian'), { statusCode: 400 });
+      if (moveSns.length === 0 || !tgtBox) {
+        throw Object.assign(new Error('Pilih minimal 1 keping (SN) dan targetBoxCode untuk mutasi per keping'), { statusCode: 400 });
       }
+      if (tgtBox === box.boxCode) {
+        throw Object.assign(new Error('Box tujuan tidak boleh sama dengan box asal'), { statusCode: 400 });
+      }
+
+      const sourceIds = new Set(box.items.map((i) => i.id));
+      const invalidSns = moveSns.filter((sn) => !sourceIds.has(sn));
+      if (invalidSns.length > 0) {
+        throw Object.assign(new Error(`SN berikut tidak berada di ${box.boxCode}: ${invalidSns.join(', ')}`), { statusCode: 400 });
+      }
+
+      const rawTgtSeal = String(targetSealCode || '').trim().toUpperCase();
+      const rawRemSeal = String(remainingNewSealCode || '').trim().toUpperCase();
       const remainingCount = box.items.length - moveSns.length;
-      if (remainingCount > 0 && !remSeal) {
-        throw Object.assign(new Error('remainingNewSealCode wajib diisi untuk sisa keping'), { statusCode: 400 });
+
+      const tgtSeal = !rawTgtSeal || rawTgtSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawTgtSeal;
+      const tCheck = await tx.qrSeal.findUnique({ where: { sealCode: tgtSeal } });
+      if (tCheck && tCheck.status !== 'UNUSED') {
+        throw Object.assign(new Error(`Segel tujuan ${tgtSeal} sudah dipakai`), { statusCode: 409 });
       }
 
-      await tx.qrSeal.update({ where: { id: seal.id }, data: { status: 'VOID', voidedBy: req.user.username, voidReason: `MOV_${wo.woNumber}`, voidedAt: new Date() } });
-
-      const tCheck = await tx.qrSeal.findUnique({ where: { sealCode: tgtSeal } });
-      if (tCheck && tCheck.status !== 'UNUSED') throw Object.assign(new Error(`Segel ${tgtSeal} sudah dipakai`), { statusCode: 409 });
-      const newTgtSeal = tCheck
-        ? await tx.qrSeal.update({ where: { id: tCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
-        : await tx.qrSeal.create({ data: { sealCode: tgtSeal, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
-
-      const createdBox = await tx.vaultBox.create({
-        data: {
-          boxCode: tgtBox,
-          brandCode: box.brandCode,
-          weightGrams: box.weightGrams,
-          ownershipType: box.ownershipType,
-          customerId: box.customerId,
-          status: 'IN_VAULT',
-          outletCode: 'OUTLET-VAULT',
-          cabinetId: dstCab.id,
-          activeSealId: newTgtSeal.id,
-        },
+      // Rusak (VOID) segel lama box asal
+      await tx.qrSeal.update({
+        where: { id: seal.id },
+        data: { status: 'VOID', voidedBy: req.user.username, voidReason: `MOV_${wo.woNumber}`, voidedAt: new Date() },
       });
-      await tx.qrSeal.update({ where: { id: newTgtSeal.id }, data: { boxId: createdBox.id } });
-      await tx.item.updateMany({ where: { id: { in: moveSns } }, data: { boxId: createdBox.id, cabinetId: dstCab.id, currentStatus: 'IN_VAULT' } });
 
+      let finalBox = null;
+      let finalCabinet = null;
+      let mergedOldSeal = null;
+
+      if (targetType === 'EXISTING_BOX') {
+        const existingTarget = await tx.vaultBox.findUnique({
+          where: { boxCode: tgtBox },
+          include: {
+            cabinet: true,
+            items: true,
+            seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } },
+          },
+        });
+        if (!existingTarget || existingTarget.status === 'EMPTY') {
+          throw Object.assign(new Error(`Box tujuan ${tgtBox} tidak aktif ditemukan untuk penggabungan`), { statusCode: 404 });
+        }
+        if (
+          existingTarget.brandCode !== box.brandCode ||
+          Number(existingTarget.weightGrams) !== Number(box.weightGrams) ||
+          existingTarget.ownershipType !== box.ownershipType ||
+          (box.ownershipType === 'CUSTOMER' && existingTarget.customerId !== box.customerId)
+        ) {
+          throw Object.assign(
+            new Error(
+              `Ditolak Penggabungan: ${tgtBox} (Merk ${existingTarget.brandCode} ${Number(existingTarget.weightGrams)}g • ${existingTarget.ownershipType}) tidak cocok dengan ${box.boxCode} (Merk ${box.brandCode} ${Number(box.weightGrams)}g • ${box.ownershipType})`
+            ),
+            { statusCode: 400 }
+          );
+        }
+        if (!existingTarget.cabinet) {
+          throw Object.assign(new Error(`Box tujuan ${tgtBox} belum berada di lemari manapun`), { statusCode: 400 });
+        }
+        finalCabinet = existingTarget.cabinet;
+
+        // Rusak (VOID) segel lama box tujuan sebelum digabung & disegel ulang
+        for (const oldTgtSeal of existingTarget.seals) {
+          await tx.qrSeal.update({
+            where: { id: oldTgtSeal.id },
+            data: { status: 'VOID', voidedBy: req.user.username, voidReason: `MERGE_${wo.woNumber}`, voidedAt: new Date() },
+          });
+          mergedOldSeal = oldTgtSeal.sealCode;
+        }
+
+        const newTgtSeal = tCheck
+          ? await tx.qrSeal.update({ where: { id: tCheck.id }, data: { status: 'ACTIVE', boxId: existingTarget.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
+          : await tx.qrSeal.create({ data: { sealCode: tgtSeal, status: 'ACTIVE', boxId: existingTarget.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+
+        finalBox = await tx.vaultBox.update({
+          where: { id: existingTarget.id },
+          data: { activeSealId: newTgtSeal.id, status: 'IN_VAULT' },
+        });
+      } else {
+        // NEW_BOX (atau pakai ulang boxCode yang sebelumnya berstatus EMPTY)
+        if (!dstKey) throw Object.assign(new Error('Lemari tujuan wajib dipilih'), { statusCode: 400 });
+        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] } });
+        if (!dstCab) throw Object.assign(new Error(`Lemari tujuan ${dstKey} tidak ditemukan`), { statusCode: 404 });
+        if (!isCabinetRuleAllowed(dstCab, box.brandCode, box.weightGrams)) {
+          throw Object.assign(new Error(`Ditolak Filter Lemari: ${dstCab.code} tidak mengizinkan Merk ${box.brandCode} ${box.weightGrams}g`), { statusCode: 400 });
+        }
+        finalCabinet = dstCab;
+
+        const existingByCode = await tx.vaultBox.findUnique({ where: { boxCode: tgtBox } });
+        if (existingByCode && existingByCode.status !== 'EMPTY') {
+          throw Object.assign(new Error(`Kode box ${tgtBox} masih aktif digunakan (${existingByCode.status}). Pilih mode Gabung Box Eksisting atau pakai kode box lain.`), { statusCode: 409 });
+        }
+
+        const newTgtSeal = tCheck
+          ? await tx.qrSeal.update({ where: { id: tCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
+          : await tx.qrSeal.create({ data: { sealCode: tgtSeal, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+
+        if (existingByCode && existingByCode.status === 'EMPTY') {
+          finalBox = await tx.vaultBox.update({
+            where: { id: existingByCode.id },
+            data: {
+              brandCode: box.brandCode,
+              weightGrams: box.weightGrams,
+              ownershipType: box.ownershipType,
+              customerId: box.customerId,
+              status: 'IN_VAULT',
+              outletCode: 'OUTLET-VAULT',
+              cabinetId: dstCab.id,
+              activeSealId: newTgtSeal.id,
+            },
+          });
+        } else {
+          finalBox = await tx.vaultBox.create({
+            data: {
+              boxCode: tgtBox,
+              brandCode: box.brandCode,
+              weightGrams: box.weightGrams,
+              ownershipType: box.ownershipType,
+              customerId: box.customerId,
+              status: 'IN_VAULT',
+              outletCode: 'OUTLET-VAULT',
+              cabinetId: dstCab.id,
+              activeSealId: newTgtSeal.id,
+            },
+          });
+        }
+        await tx.qrSeal.update({ where: { id: newTgtSeal.id }, data: { boxId: finalBox.id } });
+        const slot = await allocateCabinetBin(tx, dstCab.id, level, binCode, finalBox.id);
+        await setBoxBinPosition(tx, finalBox.id, slot.level, slot.binCode);
+      }
+
+      // Pindahkan item ke box tujuan
+      await tx.item.updateMany({
+        where: { id: { in: moveSns } },
+        data: { boxId: finalBox.id, cabinetId: finalCabinet.id, currentStatus: 'IN_VAULT' },
+      });
+
+      await tx.itemHistory.createMany({
+        data: moveSns.map((sn) => ({
+          itemId: sn,
+          woNumber: wo.woNumber,
+          event: targetType === 'EXISTING_BOX' ? 'MUTATE_MERGE_BOX' : 'MUTATE_PARTIAL_BOX',
+          actor: req.user.username,
+          actorRole: req.user.role,
+          outletCode: 'OUTLET-VAULT',
+          scannerId: req.scannerId,
+          boxCode: finalBox.boxCode,
+          sealCode: tgtSeal,
+          cabinetCode: finalCabinet.code,
+          details:
+            targetType === 'EXISTING_BOX'
+              ? `Digabung dari ${box.boxCode} (${sCode} VOID) ke ${finalBox.boxCode} (${mergedOldSeal || '-'} VOID -> ${tgtSeal})`
+              : `Dipindah dari ${box.boxCode} (${sCode} VOID) ke ${finalBox.boxCode} (${tgtSeal}) di ${finalCabinet.code}`,
+        })),
+      });
+
+      let remSealUsed = null;
       if (remainingCount > 0) {
-        const rCheck = await tx.qrSeal.findUnique({ where: { sealCode: remSeal } });
-        if (rCheck && rCheck.status !== 'UNUSED') throw Object.assign(new Error(`Segel sisa ${remSeal} sudah dipakai`), { statusCode: 409 });
+        remSealUsed = !rawRemSeal || rawRemSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawRemSeal;
+        const rCheck = await tx.qrSeal.findUnique({ where: { sealCode: remSealUsed } });
+        if (rCheck && rCheck.status !== 'UNUSED') throw Object.assign(new Error(`Segel sisa ${remSealUsed} sudah dipakai`), { statusCode: 409 });
         const newRemSeal = rCheck
           ? await tx.qrSeal.update({ where: { id: rCheck.id }, data: { status: 'ACTIVE', boxId: box.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
-          : await tx.qrSeal.create({ data: { sealCode: remSeal, status: 'ACTIVE', boxId: box.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
+          : await tx.qrSeal.create({ data: { sealCode: remSealUsed, status: 'ACTIVE', boxId: box.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
         await tx.vaultBox.update({ where: { id: box.id }, data: { activeSealId: newRemSeal.id } });
       } else {
+        // Box asal kosong -> lepas dari lemari & set EMPTY agar bisa dipakai ulang lain waktu
         await tx.vaultBox.update({ where: { id: box.id }, data: { activeSealId: null, status: 'EMPTY', cabinetId: null } });
+        await setBoxBinPosition(tx, box.id, null, null);
       }
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-      await logAudit(tx, req, 'WO_MOV_PARTIAL', `${wo.woNumber}: ${moveSns.length} pindah ke ${tgtBox}/${dstCab.code} (${tgtSeal}), sisa ${remainingCount} (${remSeal || '-'})`, wo.woNumber);
-      return { mode: 'PARTIAL', moved: moveSns.length, remainingCount, targetBoxCode: tgtBox };
-    });
+      await logAudit(
+        tx,
+        req,
+        targetType === 'EXISTING_BOX' ? 'WO_MOV_MERGE' : 'WO_MOV_PARTIAL',
+        `${wo.woNumber}: ${moveSns.length} keping dari ${box.boxCode} (${sCode} VOID) -> ${finalBox.boxCode}/${finalCabinet.code} (${tgtSeal}), sisa ${box.boxCode}: ${remainingCount} (${remSealUsed || 'EMPTY/DISPOSED'})`,
+        wo.woNumber
+      );
 
-    return sendSuccess(res, result, `Mutasi ${result.mode} berhasil`);
+      return {
+        mode: 'PARTIAL',
+        targetType,
+        moved: moveSns.length,
+        remainingCount,
+        sourceBoxCode: box.boxCode,
+        targetBoxCode: finalBox.boxCode,
+        targetSealCode: tgtSeal,
+        remainingNewSealCode: remSealUsed,
+      };
+    }, { maxWait: 10000, timeout: 30000 });
+
+    return sendSuccess(
+      res,
+      result,
+      `Mutasi ${result.targetType === 'EXISTING_BOX' ? 'gabung box' : 'sebagian'} berhasil (${result.moved} keping → ${result.targetBoxCode}, segel ${result.targetSealCode})`
+    );
   } catch (err) {
     return handleErr(res, err, 'Gagal eksekusi Mutasi');
   }
@@ -1536,12 +1971,69 @@ const syncOfflineQueue = async (req, res) => {
   }
 };
 
+const completeDeliveryNote = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { receiverName } = req.body || {};
+
+    const result = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw`SELECT * FROM "delivery_notes" WHERE "id" = ${id} LIMIT 1`;
+      const sj = rows[0];
+      if (!sj) throw Object.assign(new Error('Surat Jalan tidak ditemukan'), { statusCode: 404 });
+      if (sj.status === 'COMPLETED') {
+        throw Object.assign(new Error(`Surat Jalan ${sj.sjNumber} sudah ditandai selesai diambil`), { statusCode: 400 });
+      }
+
+      const finalReceiver = receiverName?.trim() ? receiverName.trim() : sj.receiverName;
+      const now = new Date();
+      await tx.$executeRaw`
+        UPDATE "delivery_notes"
+        SET "status" = 'COMPLETED',
+            "completedBy" = ${req.user.username},
+            "completedAt" = ${now},
+            "receiverName" = ${finalReceiver}
+        WHERE "id" = ${id}
+      `;
+      const updated = { ...sj, status: 'COMPLETED', completedBy: req.user.username, completedAt: now, receiverName: finalReceiver };
+
+      if (Array.isArray(sj.serialList) && sj.serialList.length > 0) {
+        await tx.itemHistory.createMany({
+          data: sj.serialList.map((sn) => ({
+            itemId: sn,
+            woNumber: sj.woNumber,
+            event: 'SJ_PICKED_UP_COMPLETED',
+            actor: req.user.username,
+            actorRole: req.user.role,
+            outletCode: req.outletCode || 'OUTLET-VAULT',
+            scannerId: req.scannerId,
+            details: `Surat Jalan ${sj.sjNumber} selesai diambil oleh ${updated.receiverName || sj.destination}`,
+          })),
+        });
+      }
+
+      await logAudit(
+        tx,
+        req,
+        'SJ_COMPLETED',
+        `Surat Jalan ${sj.sjNumber} (${sj.qty} pcs) selesai diambil oleh ${updated.receiverName || sj.destination}`,
+        sj.woNumber
+      );
+      return updated;
+    }, { maxWait: 10000, timeout: 20000 });
+
+    return sendSuccess(res, result, `Surat Jalan ${result.sjNumber} ditandai selesai diambil`);
+  } catch (err) {
+    return handleErr(res, err, 'Gagal menyelesaikan Surat Jalan');
+  }
+};
+
 module.exports = {
   execReceiveVault,
   execHoldCutoff,
   execResumeHold,
   execTagQc,
   execQuarantine,
+  completeDeliveryNote,
   execStaging,
   execPutaway,
   execTopupBox,

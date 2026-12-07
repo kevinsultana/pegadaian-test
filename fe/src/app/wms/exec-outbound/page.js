@@ -4,8 +4,9 @@ import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
+import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
-import { Truck, Printer, X } from 'lucide-react';
+import { Truck, Printer, X, CheckCircle2 } from 'lucide-react';
 
 export default function WmsExecOutboundPage() {
   const [tab, setTab] = useState('TRF'); // TRF | HUB | SLS_WDR | SJ
@@ -87,15 +88,15 @@ export default function WmsExecOutboundPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Truck className="w-6 h-6 text-emerald-700" />
-              Transisi RFID, Operasional Hub, Penjualan, Penarikan &amp; Surat Jalan
+              Pengiriman, Hub &amp; Penjualan
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">WO-TRF-10 → Virtual 90 → Hub Bulk RFID (WO-RCV/PTW/OUT-20) • WO-SLS-10 • WO-WDR • SJ-*</p>
+            <p className="text-xs text-slate-500 mt-0.5">Transfer RFID ke Hub, penerimaan &amp; outbound Hub, penjualan Vault, penarikan nasabah, dan Surat Jalan.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
-              { id: 'TRF', label: 'Transfer & Encode RFID (WO-TRF)' },
-              { id: 'HUB', label: 'Hub Bulk RFID (WH 20)' },
-              { id: 'SLS_WDR', label: 'Sales & Penarikan Customer' },
+              { id: 'TRF', label: 'Transfer ke Hub' },
+              { id: 'HUB', label: 'Operasional Hub' },
+              { id: 'SLS_WDR', label: 'Penjualan & Penarikan' },
               { id: 'SJ', label: `Surat Jalan (${sjList.length})` },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
@@ -121,10 +122,12 @@ export default function WmsExecOutboundPage() {
               <h2 className="text-sm font-bold">WO-TRF-10: Unseal Box, Encode RFID 1-to-1 &amp; Kirim ke Virtual 90</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Transfer (WO-TRF Aktif)</label>
-                <select required value={trfForm.woNumber} onChange={(e) => setTrfForm({ ...trfForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih WO-TRF Aktif --</option>
-                  {wos.filter((w) => w.woType === 'WO_TRF').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                </select>
+                <AppSelect
+                  value={trfForm.woNumber}
+                  onValueChange={(val) => setTrfForm({ ...trfForm, woNumber: val })}
+                  options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                  placeholder="-- Pilih WO-TRF Aktif --"
+                />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -157,10 +160,12 @@ export default function WmsExecOutboundPage() {
                 <h2 className="text-sm font-bold text-indigo-700">1. WO-RCV-20 (Bulk Read Hub)</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penerimaan Hub (WO-RCV-20)</label>
-                  <select required value={hubRcvWo} onChange={(e) => setHubRcvWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    <option value="">-- Pilih WO-RCV-20 --</option>
-                    {wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === '20').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                  </select>
+                  <AppSelect
+                    value={hubRcvWo}
+                    onValueChange={(val) => setHubRcvWo(val)}
+                    options={wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === '20').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder="-- Pilih WO-RCV-20 --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca Massal (1 per baris)</label>
@@ -176,16 +181,21 @@ export default function WmsExecOutboundPage() {
                 <h2 className="text-sm font-bold text-emerald-700">2. WO-PTW-20 (Put-Away Lemari Hub)</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away Hub (WO-PTW-20)</label>
-                  <select required value={hubPtwWo} onChange={(e) => setHubPtwWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    <option value="">-- Pilih WO-PTW-20 --</option>
-                    {wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '20').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                  </select>
+                  <AppSelect
+                    value={hubPtwWo}
+                    onValueChange={(val) => setHubPtwWo(val)}
+                    options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '20').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder="-- Pilih WO-PTW-20 --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Lemari Hub Tujuan (WH 20)</label>
-                  <select value={hubCab} onChange={(e) => setHubCab(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    {(master.cabinets || []).filter((c) => c.warehouseCode === '20').map((c) => <option key={c.id} value={c.code}>{c.code}</option>)}
-                  </select>
+                  <AppSelect
+                    value={hubCab}
+                    onValueChange={(val) => setHubCab(val)}
+                    options={(master.cabinets || []).filter((c) => c.warehouseCode === '20').map((c) => ({ value: c.code, label: c.code }))}
+                    placeholder="-- Pilih Lemari Hub --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC yang Disimpan (1 per baris)</label>
@@ -201,10 +211,12 @@ export default function WmsExecOutboundPage() {
                 <h2 className="text-sm font-bold text-rose-700">3. WO-OUT-20 (Outbound Hub)</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Outbound Hub (WO-OUT-20)</label>
-                  <select required value={hubOutWo} onChange={(e) => setHubOutWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    <option value="">-- Pilih WO-OUT-20 --</option>
-                    {wos.filter((w) => w.woType === 'WO_OUT').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                  </select>
+                  <AppSelect
+                    value={hubOutWo}
+                    onValueChange={(val) => setHubOutWo(val)}
+                    options={wos.filter((w) => w.woType === 'WO_OUT').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder="-- Pilih WO-OUT-20 --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Outbound (1 per baris)</label>
@@ -224,10 +236,12 @@ export default function WmsExecOutboundPage() {
                 <h2 className="text-sm font-bold text-emerald-700">WO-SLS-10: Penyerahan Penjualan Langsung Vault</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penjualan (WO-SLS Aktif)</label>
-                  <select required value={slsWo} onChange={(e) => setSlsWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    <option value="">-- Pilih WO-SLS Aktif --</option>
-                    {wos.filter((w) => w.woType === 'WO_SLS').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} ({w.rootDocRef})</option>)}
-                  </select>
+                  <AppSelect
+                    value={slsWo}
+                    onValueChange={(val) => setSlsWo(val)}
+                    options={wos.filter((w) => w.woType === 'WO_SLS').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.rootDocRef})` }))}
+                    placeholder="-- Pilih WO-SLS Aktif --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Asal (SEAL-XXXX)</label>
@@ -251,10 +265,12 @@ export default function WmsExecOutboundPage() {
                 <h2 className="text-sm font-bold text-purple-700">WO-WDR: Penarikan Simpanan Customer</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penarikan (WO-WDR Aktif)</label>
-                  <select required value={wdrWo} onChange={(e) => setWdrWo(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                    <option value="">-- Pilih WO-WDR Aktif --</option>
-                    {wos.filter((w) => w.woType === 'WO_WDR').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} ({w.rootDocRef})</option>)}
-                  </select>
+                  <AppSelect
+                    value={wdrWo}
+                    onValueChange={(val) => setWdrWo(val)}
+                    options={wos.filter((w) => w.woType === 'WO_WDR').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.rootDocRef})` }))}
+                    placeholder="-- Pilih WO-WDR Aktif --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Customer</label>
@@ -279,7 +295,7 @@ export default function WmsExecOutboundPage() {
           <div className="bg-white rounded-2xl border overflow-hidden">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                <tr><th className="px-4 py-3">No. Surat Jalan</th><th className="px-4 py-3">WO / Sumber</th><th className="px-4 py-3">Asal → Tujuan</th><th className="px-4 py-3">Qty / Gram</th><th className="px-4 py-3 text-right">Cetak</th></tr>
+                <tr><th className="px-4 py-3">No. Surat Jalan</th><th className="px-4 py-3">WO / Sumber</th><th className="px-4 py-3">Asal → Tujuan</th><th className="px-4 py-3">Qty / Gram</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {sjList.map((sj) => (
@@ -288,8 +304,24 @@ export default function WmsExecOutboundPage() {
                     <td className="px-4 py-3 font-mono">{sj.woNumber}</td>
                     <td className="px-4 py-3">{sj.origin} → {sj.destination}</td>
                     <td className="px-4 py-3 font-bold">{sj.qty} pcs / {sj.totalGrams} g</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sj.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                        {sj.status === 'COMPLETED' ? 'Selesai Diambil' : 'Menunggu Diambil'}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-right">
-                      <button onClick={() => setPreviewSj(sj)} className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1"><Printer className="w-3 h-3" /> Cetak SJ</button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {sj.status !== 'COMPLETED' && (
+                          <button
+                            type="button"
+                            onClick={() => execPost(`/wms/delivery-notes/${sj.id}/complete`, {})}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-semibold inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> Selesai Diambil
+                          </button>
+                        )}
+                        <button onClick={() => setPreviewSj(sj)} className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1"><Printer className="w-3 h-3" /> Cetak SJ</button>
+                      </div>
                     </td>
                   </tr>
                 ))}

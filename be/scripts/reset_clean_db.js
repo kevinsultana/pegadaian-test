@@ -1,34 +1,29 @@
 require('dotenv').config();
 const bcrypt = require('bcryptjs');
 const prisma = require('../src/config/prisma');
-const { ALL_PERMISSIONS } = require('../src/scripts/setupRoles');
 
 const ALL_TABLES = [
-  'stock_opname_adjustments',
-  'stock_opname_counts',
-  'stock_opname_snapshots',
-  'stock_opname_plans',
-  'emergency_wo_registers',
-  'work_order_signatures',
-  'work_order_items',
-  'work_orders',
-  'rfid_tag_pool',
-  'customer_sales',
+  'audit_trails',
+  'wms_opnames',
+  'stock_card_ledger',
   'item_histories',
+  'rfid_tag_pool',
   'items',
-  'po_items',
-  'po_request_lines',
-  'purchase_orders',
-  'inbound_order_lines',
-  'inbound_orders',
-  'drawers',
-  'cabinet_slots',
+  'qr_seals',
+  'vault_boxes',
+  'delivery_notes',
+  'work_orders',
+  'vault_sale_orders',
+  'customer_orders',
+  'procurement_orders',
+  'document_sequences',
   'cabinets',
-  'storage_zones',
+  'zone_types',
+  'gold_denominations',
   'sku_masters',
   'products',
-  'system_parameters',
-  'audit_trails',
+  'customers',
+  'suppliers',
   'users',
   'role_masters',
   'locations',
@@ -36,79 +31,59 @@ const ALL_TABLES = [
 
 async function main() {
   console.log('====================================================');
-  console.log('RESET TOTAL DATABASE (0 DATA MODE) - PEGADAIAN WMS');
+  console.log('RESET TOTAL DATABASE (SISAKAN SUPER_ADMIN) - WMS v4.0');
   console.log('====================================================');
 
-  // 1. Kosongkan 100% seluruh tabel
   const truncateSql = `TRUNCATE TABLE ${ALL_TABLES.map((t) => `"${t}"`).join(', ')} RESTART IDENTITY CASCADE;`;
   await prisma.$executeRawUnsafe(truncateSql);
   console.log('[OK] Seluruh tabel berhasil dikosongkan (TRUNCATE CASCADE).');
-
-  // 2. Buat definisi role SUPER_ADMIN dengan seluruh permission aktif
-  const allPermKeys = Array.from(
-    new Set([
-      ...ALL_PERMISSIONS.map((p) => p.key),
-      'MENU_ADMIN_ZONES',
-      'MENU_ADMIN_CABINETS',
-    ])
-  );
 
   await prisma.roleMaster.create({
     data: {
       code: 'SUPER_ADMIN',
       name: 'Super Administrator',
-      description: 'Akses penuh seluruh modul, workflow, dan master data (bypass SoD & RLS)',
-      permissions: allPermKeys,
+      description: 'Akses penuh seluruh modul, workflow, dan master data',
+      permissions: ['ALL_ACCESS'],
       isSystem: true,
     },
   });
-  console.log(`[OK] Role SUPER_ADMIN dibuat (${allPermKeys.length} permissions aktif).`);
+  console.log('[OK] Role SUPER_ADMIN dibuat.');
 
-  // 3. Buat tepat 1 lokasi minimal (wajib karena User.locationId non-nullable di schema.prisma)
-  const hoLocation = await prisma.location.create({
+  const vaultLocation = await prisma.location.create({
     data: {
-      code: 'HO-CENTRAL',
+      code: 'OUTLET-VAULT',
       warehouseCode: '10',
-      name: 'Vault Pusat (HO-CENTRAL)',
-      type: 'HEAD_OFFICE',
-      isVirtual: false,
+      name: 'Warehouse 10 — Vault Pusat',
+      type: 'VAULT',
       address: 'Kantor Pusat Pegadaian',
     },
   });
-  console.log(`[OK] Lokasi minimal dibuat: ${hoLocation.code} (id=${hoLocation.id}).`);
+  console.log(`[OK] Lokasi minimal dibuat: ${vaultLocation.code} (WH ${vaultLocation.warehouseCode}).`);
 
-  // 4. Buat tepat 1 akun SUPER_ADMIN
   const passwordHash = await bcrypt.hash('Password123!', 10);
-  const eSignPinHash = await bcrypt.hash('123456', 10);
-
   const adminUser = await prisma.user.create({
     data: {
-      userCode: 'SA01',
+      userCode: 'SA-01',
       username: 'admin',
       passwordHash,
-      eSignPinHash,
-      fullName: 'Super Admin',
+      fullName: 'Super Administrator',
       role: 'SUPER_ADMIN',
-      locationId: hoLocation.id,
-      mfaEnabled: true,
+      locationId: vaultLocation.id,
       isActive: true,
     },
   });
-  console.log(`[OK] User SUPER_ADMIN dibuat: username="${adminUser.username}", role="${adminUser.role}".`);
+  console.log(`[OK] User SUPER_ADMIN dibuat: username="${adminUser.username}", password="Password123!".`);
 
-  // 5. Verifikasi COUNT(*) seluruh tabel
   console.log('\n--- VERIFIKASI JUMLAH BARIS PER TABEL ---');
-  for (const table of ALL_TABLES) {
-    const rows = await prisma.$queryRawUnsafe(`SELECT COUNT(*)::int AS count FROM "${table}";`);
-    const count = rows[0]?.count ?? 0;
-    console.log(`${table.padEnd(28, ' ')} : ${count}`);
+  for (const tbl of ALL_TABLES) {
+    const res = await prisma.$queryRawUnsafe(`SELECT COUNT(*)::int AS cnt FROM "${tbl}";`);
+    console.log(`  - ${tbl}: ${res[0].cnt}`);
   }
-  console.log('====================================================');
 }
 
 main()
   .catch((err) => {
-    console.error('Reset Clean DB gagal:', err);
+    console.error('Reset DB gagal:', err);
     process.exit(1);
   })
   .finally(async () => {

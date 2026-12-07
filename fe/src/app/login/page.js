@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { ShieldCheck, Lock, User, ScanLine, MapPin } from 'lucide-react';
+import { AppSelect } from '@/components/ui';
+import { ShieldCheck, Lock, User, ScanLine } from 'lucide-react';
 
 const DEMO_ACCOUNTS = [
   { label: 'Super Admin (All Access)', username: 'admin', outlet: 'OUTLET-VAULT', scanner: 'WEB-SUPER-01' },
@@ -75,13 +76,15 @@ export default function LoginPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-slate-600 mb-1">Kode Outlet</label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <select value={outletCode} onChange={(e) => setOutletCode(e.target.value)} className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold">
-                  <option value="OUTLET-VAULT">OUTLET-VAULT (10)</option>
-                  <option value="OUTLET-HUB">OUTLET-HUB (20)</option>
-                </select>
-              </div>
+              <AppSelect
+                isSearchable={false}
+                value={outletCode}
+                onValueChange={(val) => setOutletCode(val)}
+                options={[
+                  { value: 'OUTLET-VAULT', label: 'OUTLET-VAULT (10)' },
+                  { value: 'OUTLET-HUB', label: 'OUTLET-HUB (20)' },
+                ]}
+              />
             </div>
             <div>
               <label className="block font-semibold text-slate-600 mb-1">ID Scanner</label>

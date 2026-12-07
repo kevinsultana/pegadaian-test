@@ -4,10 +4,13 @@ import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
+import { AppSelect } from '@/components/ui';
 import { FileSpreadsheet, Download, Printer } from 'lucide-react';
 
 export default function WmsStockCardPage() {
   const [rows, setRows] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [whCode, setWhCode] = useState('');
   const [ownershipType, setOwnershipType] = useState('');
   const [brandCode, setBrandCode] = useState('');
@@ -18,10 +21,16 @@ export default function WmsStockCardPage() {
       if (whCode) p.set('whCode', whCode);
       if (ownershipType) p.set('ownershipType', ownershipType);
       if (brandCode) p.set('brandCode', brandCode);
-      const res = await apiClient.get(`/wms/stock-card?${p.toString()}`);
+      const [res, prodRes, locRes] = await Promise.all([
+        apiClient.get(`/wms/stock-card?${p.toString()}`),
+        apiClient.get('/wms/products'),
+        apiClient.get('/wms/locations'),
+      ]);
       setRows(res.data || []);
+      setProducts(prodRes.data || []);
+      setLocations(locRes.data || []);
     } catch {
-      showToast.error('Gagal memuat Report Stock Card');
+      showToast.error('Gagal memuat Kartu Stok');
     }
   };
 
@@ -65,38 +74,52 @@ export default function WmsStockCardPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <FileSpreadsheet className="w-6 h-6 text-emerald-700" />
-              Report Stock Card Dual-Unit (Pcs &amp; Gram — COMPANY vs CUSTOMER)
+              Kartu Stok
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Presisi fixed-point NUMERIC(18,4) per Work Order, Segel QR / RFID, dan Kepemilikan.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Mutasi masuk, keluar, dan saldo akhir per Work Order, segel QR/RFID, serta kepemilikan.</p>
           </div>
           <div className="flex gap-2 text-xs">
             <button onClick={exportCsv} className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1.5">
-              <Download className="w-3.5 h-3.5" /> Ekspor Excel (CSV)
+              <Download className="w-3.5 h-3.5" /> Unduh CSV
             </button>
             <button onClick={() => window.print()} className="px-3.5 py-2 rounded-xl border bg-white font-semibold inline-flex items-center gap-1.5">
-              <Printer className="w-3.5 h-3.5" /> Cetak PDF
+              <Printer className="w-3.5 h-3.5" /> Cetak Kartu Stok
             </button>
           </div>
         </div>
 
         <div className="bg-white p-4 rounded-2xl border flex flex-wrap gap-3 text-xs">
-          <select value={whCode} onChange={(e) => setWhCode(e.target.value)} className="px-3 py-1.5 rounded-xl border">
-            <option value="">Semua Outlet (10 / 20 / 90)</option>
-            <option value="10">WH 10 — Vault Utama</option>
-            <option value="20">WH 20 — Vault Hub</option>
-            <option value="90">WH 90 — In-Transit</option>
-          </select>
-          <select value={ownershipType} onChange={(e) => setOwnershipType(e.target.value)} className="px-3 py-1.5 rounded-xl border">
-            <option value="">Semua Kepemilikan</option>
-            <option value="COMPANY">COMPANY (Stok Perusahaan)</option>
-            <option value="CUSTOMER">CUSTOMER (Titipan Nasabah)</option>
-          </select>
-          <select value={brandCode} onChange={(e) => setBrandCode(e.target.value)} className="px-3 py-1.5 rounded-xl border">
-            <option value="">Semua Merek</option>
-            <option value="A">Merk A</option>
-            <option value="B">Merk B</option>
-            <option value="C">Merk C</option>
-          </select>
+          <div className="min-w-[200px]">
+            <AppSelect
+              isClearable
+              value={whCode}
+              onValueChange={(val) => setWhCode(val)}
+              options={locations.map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+              placeholder="Semua Gudang"
+            />
+          </div>
+          <div className="min-w-[210px]">
+            <AppSelect
+              isClearable
+              isSearchable={false}
+              value={ownershipType}
+              onValueChange={(val) => setOwnershipType(val)}
+              options={[
+                { value: 'COMPANY', label: 'COMPANY (Stok Perusahaan)' },
+                { value: 'CUSTOMER', label: 'CUSTOMER (Titipan Nasabah)' },
+              ]}
+              placeholder="Semua Kepemilikan"
+            />
+          </div>
+          <div className="min-w-[190px]">
+            <AppSelect
+              isClearable
+              value={brandCode}
+              onValueChange={(val) => setBrandCode(val)}
+              options={products.map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }))}
+              placeholder="Semua Merek"
+            />
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border overflow-x-auto">

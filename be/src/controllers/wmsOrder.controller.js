@@ -25,6 +25,16 @@ const WO_SHORT_MAP = {
 // =====================================================================
 
 const DEFAULT_GOLD_DENOMINATIONS = [1, 2, 3, 5, 10, 20, 25, 50, 100, 500, 1000];
+const DEFAULT_ZONE_TYPES = [
+  { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
+  { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
+  { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
+];
+const DEFAULT_PRODUCTS = [
+  { code: 'A', name: 'Merk A - Logam Mulia ANTAM', brandName: 'Merk A (ANTAM)' },
+  { code: 'B', name: 'Merk B - Logam Mulia UBS', brandName: 'Merk B (UBS)' },
+  { code: 'C', name: 'Merk C - Logam Mulia Galeri 24', brandName: 'Merk C (Galeri 24)' },
+];
 
 const ensureDefaultDenominations = async () => {
   const count = await prisma.goldDenomination.count();
@@ -41,28 +51,143 @@ const ensureDefaultDenominations = async () => {
   }
 };
 
+const ensureDefaultZoneTypes = async () => {
+  const count = await prisma.zoneType.count();
+  if (count === 0) {
+    await prisma.zoneType.createMany({ data: DEFAULT_ZONE_TYPES, skipDuplicates: true });
+  }
+};
+
+const ensureDefaultProducts = async () => {
+  const count = await prisma.product.count();
+  if (count === 0) {
+    await prisma.product.createMany({ data: DEFAULT_PRODUCTS, skipDuplicates: true });
+  }
+};
+
+const ensureDefaultLocations = async () => {
+  const defaultVault = await prisma.location.findUnique({ where: { warehouseCode: '10' } });
+  if (!defaultVault) {
+    await prisma.location.create({
+      data: {
+        code: 'OUTLET-VAULT',
+        warehouseCode: '10',
+        name: 'Warehouse 10 — Vault Utama',
+        type: 'VAULT',
+        address: 'Kantor Pusat Pegadaian',
+      },
+    });
+  }
+};
+
+const ensureDefaultMasterCabinets = async () => {
+  const countRows = await prisma.$queryRaw`SELECT COUNT(*)::int AS cnt FROM "master_cabinets"`;
+  if ((countRows[0]?.cnt || 0) === 0) {
+    const defaultConfigs = [1, 2, 3, 4].map((lvl) => ({ level: lvl, widthType: 'SINGLE', capacity: 8 }));
+    for (let i = 1; i <= 10; i++) {
+      const code = `LEMARI-${String(i).padStart(2, '0')}`;
+      const name = `Lemari Fisik ${String(i).padStart(2, '0')}`;
+      await prisma.$executeRaw`
+        INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", "description", "createdAt", "updatedAt")
+        VALUES (
+          gen_random_uuid()::text,
+          ${code},
+          ${name},
+          4,
+          ARRAY['A','B','C','D']::text[],
+          ARRAY[1,2]::int[],
+          8,
+          ${JSON.stringify(defaultConfigs)}::jsonb,
+          '4 Level, Axis X (A-D) x Axis Y (1-2), kapasitas 8 box per level',
+          NOW(),
+          NOW()
+        )
+        ON CONFLICT ("code") DO NOTHING
+      `;
+    }
+  }
+};
+
+let defaultsInitialized = false;
+
+const ensureAllMasterDefaults = async () => {
+  if (defaultsInitialized) return;
+  await ensureDefaultDenominations();
+  await ensureDefaultZoneTypes();
+  await ensureDefaultProducts();
+  await ensureDefaultLocations();
+  await ensureDefaultMasterCabinets();
+  defaultsInitialized = true;
+};
+
+const isTransientDbError = (err) =>
+  ['P1001', 'P1002', 'P1017'].includes(err?.code) ||
+  String(err?.message || '').includes("Can't reach database server");
+
+const withDbRetry = async (fn, retries = 2) => {
+  let lastErr;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientDbError(err) || i === retries) throw err;
+      await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+  throw lastErr;
+};
+
 const listMasterBundle = async (req, res) => {
   try {
-    await ensureDefaultDenominations();
-    const [locations, suppliers, customers, products, cabinets, seals, rfidTags, denominations] = await Promise.all([
-      prisma.location.findMany({ orderBy: { warehouseCode: 'asc' } }),
-      prisma.supplier.findMany({ orderBy: { code: 'asc' } }),
-      prisma.customer.findMany({ orderBy: { code: 'asc' } }),
-      prisma.product.findMany({ include: { skus: { orderBy: { nominalWeight: 'asc' } } }, orderBy: { code: 'asc' } }),
-      prisma.cabinet.findMany({
+    const data = await withDbRetry(async () => {
+      await ensureAllMasterDefaults();
+
+      const locations = await prisma.location.findMany({
+        include: { _count: { select: { cabinets: true, users: true, rfidTags: true } } },
+        orderBy: { warehouseCode: 'asc' },
+      });
+      const suppliers = await prisma.supplier.findMany({ orderBy: { code: 'asc' } });
+      const customers = await prisma.customer.findMany({ orderBy: { code: 'asc' } });
+      const products = await prisma.product.findMany({
+        include: { skus: { orderBy: { nominalWeight: 'asc' } } },
+        orderBy: { code: 'asc' },
+      });
+      const denominations = await prisma.goldDenomination.findMany({ orderBy: [{ weightGrams: 'asc' }] });
+      const zoneTypes = await prisma.zoneType.findMany({ orderBy: { code: 'asc' } });
+      const cabinets = await prisma.cabinet.findMany({
         include: {
           location: true,
           boxes: { include: { items: true, seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } } } },
           items: { where: { currentStatus: 'IN_HUB' } },
         },
         orderBy: { code: 'asc' },
-      }),
-      prisma.qrSeal.findMany({ orderBy: { sealCode: 'asc' } }),
-      prisma.rfidTagPool.findMany({ include: { assignedItem: true }, orderBy: { epc: 'asc' } }),
-      prisma.goldDenomination.findMany({ orderBy: [{ weightGrams: 'asc' }] }),
-    ]);
+      });
+      const seals = await prisma.qrSeal.findMany({ orderBy: { sealCode: 'asc' } });
+      const boxes = await prisma.vaultBox.findMany({
+        include: {
+          cabinet: true,
+          seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } },
+          _count: { select: { items: true } },
+        },
+        orderBy: { boxCode: 'asc' },
+      });
+      const rfidTags = await prisma.rfidTagPool.findMany({
+        include: { assignedItem: true, location: true },
+        orderBy: { epc: 'asc' },
+      });
+      const masterCabinets = await prisma.$queryRaw`
+        SELECT mc.*,
+               (SELECT c."code" FROM "cabinets" c WHERE c."masterCabinetId" = mc."id" LIMIT 1) AS "placedCabinetCode",
+               (SELECT c."id" FROM "cabinets" c WHERE c."masterCabinetId" = mc."id" LIMIT 1) AS "placedCabinetId"
+        FROM "master_cabinets" mc
+        ORDER BY mc."code" ASC
+      `;
 
-    return sendSuccess(res, { locations, suppliers, customers, products, cabinets, seals, rfidTags, denominations }, 'Master data WMS v4.0 berhasil diambil');
+      return { locations, suppliers, customers, products, cabinets, masterCabinets, boxes, seals, rfidTags, denominations, zoneTypes };
+    });
+
+    return sendSuccess(res, data, 'Master data WMS v4.0 berhasil diambil');
   } catch (err) {
     console.error('listMasterBundle error:', err);
     return sendError(res, 'Gagal mengambil master data', 500);
@@ -112,12 +237,15 @@ const createCustomer = async (req, res) => {
 const createCabinet10Digit = async (req, res) => {
   try {
     const {
+      masterCabinetId,
       warehouseCode = '10',
       zoneType = 'V',
-      subZone = '3',
-      productCode = 'A',
-      cabinetNumber = '04',
-      levels = 5,
+      subZone = '1',
+      productCode = '0',
+      cabinetNumber = '01',
+      levels = 4,
+      binCols,
+      binRows,
       name,
       allowedRules = [],
     } = req.body;
@@ -125,8 +253,20 @@ const createCabinet10Digit = async (req, res) => {
     const loc = await prisma.location.findUnique({ where: { warehouseCode: String(warehouseCode) } });
     if (!loc) return sendError(res, `Gudang ${warehouseCode} tidak ditemukan`, 404);
 
+    let mc = null;
+    if (masterCabinetId) {
+      const mcRows = await prisma.$queryRaw`SELECT * FROM "master_cabinets" WHERE "id" = ${masterCabinetId} LIMIT 1`;
+      mc = mcRows[0];
+      if (!mc) return sendError(res, 'Master Lemari tidak ditemukan', 404);
+      const alreadyPlaced = await prisma.$queryRaw`SELECT "code" FROM "cabinets" WHERE "masterCabinetId" = ${masterCabinetId} LIMIT 1`;
+      if (alreadyPlaced[0]) {
+        return sendError(res, `Master Lemari ${mc.code} sudah ditempatkan di ${alreadyPlaced[0].code}`, 409);
+      }
+    }
+
     const cabNum = String(cabinetNumber).padStart(2, '0');
-    const code = `${warehouseCode}${zoneType.toUpperCase()}${subZone}${productCode.toUpperCase()}${cabNum}`;
+    const cleanProd = String(productCode || '0').trim().toUpperCase();
+    const code = `${warehouseCode}${zoneType.toUpperCase()}${subZone}${cleanProd}${cabNum}`;
     const locationCode10 = `${code}1A1`;
     const qrCode = `QR-${code}`;
 
@@ -141,24 +281,29 @@ const createCabinet10Digit = async (req, res) => {
           warehouseCode: String(warehouseCode),
           zoneType: zoneType.toUpperCase(),
           subZone: String(subZone),
-          productCode: productCode.toUpperCase(),
+          productCode: cleanProd,
           cabinetNumber: cabNum,
-          levels: Number(levels) || 5,
-          name: name || `Lemari ${code}`,
+          levels: mc ? Number(mc.levels) : Number(levels) || 4,
+          binCols: mc?.binCols || (Array.isArray(binCols) ? binCols : ['A', 'B', 'C', 'D']),
+          binRows: mc?.binRows || (Array.isArray(binRows) ? binRows.map(Number) : [1, 2]),
+          name: name?.trim() || mc?.name || `Lemari ${code}`,
           qrCode,
           locationId: loc.id,
           allowedRules,
         },
         include: { location: true },
       });
+      if (mc) {
+        await tx.$executeRaw`UPDATE "cabinets" SET "masterCabinetId" = ${mc.id} WHERE "id" = ${cab.id}`;
+      }
       await logAudit(tx, req, 'CABINET_10DIGIT_CREATED', `Lemari 10-Digit ${cab.locationCode10} (${cab.qrCode}) dibuat`);
       return cab;
     });
 
-    return sendSuccess(res, created, `Lemari ${created.code} berhasil dibuat`, 201);
+    return sendSuccess(res, created, `Lemari ${created.code} berhasil ditempatkan`, 201);
   } catch (err) {
     console.error('createCabinet10Digit error:', err);
-    return sendError(res, 'Gagal membuat lemari 10-digit', 500);
+    return sendError(res, 'Gagal menempatkan lemari 10-digit', 500);
   }
 };
 
@@ -201,6 +346,17 @@ const createProcurementOrder = async (req, res) => {
     const { supplierId, brandCode, weightGrams, qtyOrdered, notes } = req.body;
     if (!supplierId || !brandCode || !weightGrams || !qtyOrdered) {
       return sendError(res, 'supplierId, brandCode, weightGrams, dan qtyOrdered wajib diisi', 400);
+    }
+
+    const supplier = await prisma.supplier.findUnique({ where: { id: supplierId } });
+    if (!supplier) return sendError(res, 'Produsen tidak ditemukan', 404);
+    const cleanBrand = brandCode.toUpperCase();
+    if (Array.isArray(supplier.productCodes) && supplier.productCodes.length > 0 && !supplier.productCodes.includes(cleanBrand)) {
+      return sendError(
+        res,
+        `Produsen ${supplier.name} hanya melayani merek: ${supplier.productCodes.join(', ')}`,
+        400
+      );
     }
 
     const created = await prisma.$transaction(async (tx) => {
@@ -504,6 +660,7 @@ const createRootWorkOrder = async (req, res) => {
       targetCabinetCode,
       rootDocRef,
       notes,
+      payload,
     } = req.body;
 
     if (!woType || !WO_SHORT_MAP[woType]) {
@@ -529,6 +686,7 @@ const createRootWorkOrder = async (req, res) => {
           weightGrams: weightGrams ? Number(weightGrams) : null,
           qtyTarget: Number(qtyTarget) || 0,
           targetCabinetCode: targetCabinetCode || null,
+          payload: payload && typeof payload === 'object' ? payload : {},
           createdBy: req.user.username,
           approvedBy: req.user.username,
           notes: notes || `Root WO diterbitkan oleh ${req.user.username}`,
@@ -652,8 +810,683 @@ const deleteDenomination = async (req, res) => {
   }
 };
 
+const listZoneTypes = async (req, res) => {
+  try {
+    await ensureDefaultZoneTypes();
+    const list = await prisma.zoneType.findMany({ orderBy: { code: 'asc' } });
+    return sendSuccess(res, list, 'Daftar tipe zona berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar tipe zona', 500);
+  }
+};
+
+const createZoneType = async (req, res) => {
+  try {
+    const { code, name, description, isActive = true } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode || !name?.trim()) {
+      return sendError(res, 'Kode dan nama tipe zona wajib diisi', 400);
+    }
+    const dup = await prisma.zoneType.findUnique({ where: { code: cleanCode } });
+    if (dup) return sendError(res, `Tipe zona ${cleanCode} sudah terdaftar`, 409);
+
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.zoneType.create({
+        data: {
+          code: cleanCode,
+          name: name.trim(),
+          description: description?.trim() || null,
+          isActive: Boolean(isActive),
+        },
+      });
+      await logAudit(tx, req, 'ZONE_TYPE_CREATED', `Tipe zona ${row.code} (${row.name}) ditambahkan`);
+      return row;
+    });
+    return sendSuccess(res, created, `Tipe zona ${created.code} berhasil ditambahkan`, 201);
+  } catch (err) {
+    console.error('createZoneType error:', err);
+    return sendError(res, 'Gagal menambahkan tipe zona', 500);
+  }
+};
+
+const updateZoneType = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const { name, description, isActive } = req.body;
+    const data = {};
+    if (name !== undefined) {
+      if (!name.trim()) return sendError(res, 'Nama tipe zona tidak boleh kosong', 400);
+      data.name = name.trim();
+    }
+    if (description !== undefined) data.description = description?.trim() || null;
+    if (isActive !== undefined) data.isActive = Boolean(isActive);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.zoneType.update({ where: { code }, data });
+      await logAudit(tx, req, 'ZONE_TYPE_UPDATED', `Tipe zona ${row.code} diperbarui`);
+      return row;
+    });
+    return sendSuccess(res, updated, `Tipe zona ${updated.code} berhasil diperbarui`);
+  } catch (err) {
+    return sendError(res, 'Gagal memperbarui tipe zona', 500);
+  }
+};
+
+const deleteZoneType = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const usedCount = await prisma.cabinet.count({ where: { zoneType: code } });
+    if (usedCount > 0) {
+      return sendError(res, `Tipe zona ${code} tidak dapat dihapus karena masih digunakan oleh ${usedCount} lemari`, 409);
+    }
+    const deleted = await prisma.$transaction(async (tx) => {
+      const row = await tx.zoneType.delete({ where: { code } });
+      await logAudit(tx, req, 'ZONE_TYPE_DELETED', `Tipe zona ${row.code} dihapus`);
+      return row;
+    });
+    return sendSuccess(res, deleted, `Tipe zona ${deleted.code} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus tipe zona', 500);
+  }
+};
+
+const listProducts = async (req, res) => {
+  try {
+    await ensureDefaultProducts();
+    const list = await prisma.product.findMany({
+      include: { skus: { orderBy: { nominalWeight: 'asc' } } },
+      orderBy: { code: 'asc' },
+    });
+    return sendSuccess(res, list, 'Daftar produk berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar produk', 500);
+  }
+};
+
+const createProduct = async (req, res) => {
+  try {
+    const { code, name, brandName } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode || !name?.trim() || !brandName?.trim()) {
+      return sendError(res, 'Kode, nama produk, dan nama merek wajib diisi', 400);
+    }
+    const dup = await prisma.product.findUnique({ where: { code: cleanCode } });
+    if (dup) return sendError(res, `Produk ${cleanCode} sudah terdaftar`, 409);
+
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.product.create({
+        data: { code: cleanCode, name: name.trim(), brandName: brandName.trim() },
+      });
+      await logAudit(tx, req, 'PRODUCT_CREATED', `Produk ${row.code} (${row.brandName}) ditambahkan`);
+      return row;
+    });
+    return sendSuccess(res, created, `Produk ${created.code} berhasil ditambahkan`, 201);
+  } catch (err) {
+    console.error('createProduct error:', err);
+    return sendError(res, 'Gagal menambahkan produk', 500);
+  }
+};
+
+const updateProduct = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const { name, brandName } = req.body;
+    const data = {};
+    if (name !== undefined) {
+      if (!name.trim()) return sendError(res, 'Nama produk tidak boleh kosong', 400);
+      data.name = name.trim();
+    }
+    if (brandName !== undefined) {
+      if (!brandName.trim()) return sendError(res, 'Nama merek tidak boleh kosong', 400);
+      data.brandName = brandName.trim();
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.product.update({ where: { code }, data });
+      await logAudit(tx, req, 'PRODUCT_UPDATED', `Produk ${row.code} (${row.brandName}) diperbarui`);
+      return row;
+    });
+    return sendSuccess(res, updated, `Produk ${updated.code} berhasil diperbarui`);
+  } catch (err) {
+    return sendError(res, 'Gagal memperbarui produk', 500);
+  }
+};
+
+const deleteProduct = async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const cabCount = await prisma.cabinet.count({ where: { productCode: code } });
+    if (cabCount > 0) {
+      return sendError(res, `Produk ${code} tidak dapat dihapus karena masih digunakan oleh ${cabCount} lemari`, 409);
+    }
+    const deleted = await prisma.$transaction(async (tx) => {
+      const row = await tx.product.delete({ where: { code } });
+      await logAudit(tx, req, 'PRODUCT_DELETED', `Produk ${row.code} dihapus`);
+      return row;
+    });
+    return sendSuccess(res, deleted, `Produk ${deleted.code} berhasil dihapus`);
+  } catch (err) {
+    if (err?.code === 'P2003') {
+      return sendError(res, 'Produk tidak dapat dihapus karena masih digunakan oleh data keping emas atau SKU', 409);
+    }
+    return sendError(res, 'Gagal menghapus produk', 500);
+  }
+};
+
+const listLocations = async (req, res) => {
+  try {
+    await ensureDefaultLocations();
+    const list = await prisma.location.findMany({
+      include: { _count: { select: { cabinets: true, users: true, rfidTags: true } } },
+      orderBy: { warehouseCode: 'asc' },
+    });
+    return sendSuccess(res, list, 'Daftar gudang berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar gudang', 500);
+  }
+};
+
+const createLocation = async (req, res) => {
+  try {
+    const { code, warehouseCode, name, type = 'HUB', address } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const cleanWh = String(warehouseCode || '').trim();
+    if (!cleanCode || !cleanWh || !name?.trim()) {
+      return sendError(res, 'Kode lokasi, kode WH, dan nama lokasi wajib diisi', 400);
+    }
+    if (!['VAULT', 'HUB', 'VIRTUAL_TRANSIT'].includes(type)) {
+      return sendError(res, 'Tipe lokasi harus VAULT, HUB, atau VIRTUAL_TRANSIT', 400);
+    }
+
+    const dup = await prisma.location.findFirst({
+      where: { OR: [{ code: cleanCode }, { warehouseCode: cleanWh }] },
+    });
+    if (dup) {
+      return sendError(res, `Kode lokasi ${cleanCode} atau WH ${cleanWh} sudah terdaftar`, 409);
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.location.create({
+        data: {
+          code: cleanCode,
+          warehouseCode: cleanWh,
+          name: name.trim(),
+          type,
+          address: address?.trim() || null,
+        },
+        include: { _count: { select: { cabinets: true, users: true, rfidTags: true } } },
+      });
+      await logAudit(tx, req, 'LOCATION_CREATED', `Gudang WH ${row.warehouseCode} (${row.name}) ditambahkan`);
+      return row;
+    });
+
+    return sendSuccess(res, created, `Gudang WH ${created.warehouseCode} berhasil ditambahkan`, 201);
+  } catch (err) {
+    console.error('createLocation error:', err);
+    return sendError(res, 'Gagal menambahkan gudang', 500);
+  }
+};
+
+const updateLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.location.findUnique({ where: { id } });
+    if (!existing) return sendError(res, 'Gudang tidak ditemukan', 404);
+
+    const { code, warehouseCode, name, type, address } = req.body;
+    const isDefaultVault = existing.warehouseCode === '10';
+    const data = {};
+
+    if (name !== undefined) {
+      if (!name.trim()) return sendError(res, 'Nama lokasi tidak boleh kosong', 400);
+      data.name = name.trim();
+    }
+    if (address !== undefined) {
+      data.address = address?.trim() || null;
+    }
+
+    if (!isDefaultVault) {
+      if (code !== undefined) data.code = String(code).trim().toUpperCase();
+      if (warehouseCode !== undefined) data.warehouseCode = String(warehouseCode).trim();
+      if (type !== undefined) {
+        if (!['VAULT', 'HUB', 'VIRTUAL_TRANSIT'].includes(type)) {
+          return sendError(res, 'Tipe lokasi tidak valid', 400);
+        }
+        data.type = type;
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.location.update({
+        where: { id },
+        data,
+        include: { _count: { select: { cabinets: true, users: true, rfidTags: true } } },
+      });
+      await logAudit(tx, req, 'LOCATION_UPDATED', `Gudang WH ${row.warehouseCode} (${row.name}) diperbarui`);
+      return row;
+    });
+
+    return sendSuccess(res, updated, `Gudang WH ${updated.warehouseCode} berhasil diperbarui`);
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      return sendError(res, 'Kode lokasi atau kode WH sudah digunakan', 409);
+    }
+    return sendError(res, 'Gagal memperbarui gudang', 500);
+  }
+};
+
+const deleteLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const existing = await prisma.location.findUnique({
+      where: { id },
+      include: { _count: { select: { cabinets: true, users: true, rfidTags: true } } },
+    });
+    if (!existing) return sendError(res, 'Gudang tidak ditemukan', 404);
+
+    if (existing.warehouseCode === '10' || existing.code === 'OUTLET-VAULT') {
+      return sendError(res, 'Gudang Vault Utama (WH 10) adalah master default wajib dan tidak dapat dihapus', 403);
+    }
+
+    const totalUsed = (existing._count?.cabinets || 0) + (existing._count?.users || 0) + (existing._count?.rfidTags || 0);
+    if (totalUsed > 0) {
+      return sendError(
+        res,
+        `Gudang WH ${existing.warehouseCode} tidak dapat dihapus karena masih digunakan oleh lemari, pengguna, atau tag RFID`,
+        409
+      );
+    }
+
+    const deleted = await prisma.$transaction(async (tx) => {
+      const row = await tx.location.delete({ where: { id } });
+      await logAudit(tx, req, 'LOCATION_DELETED', `Gudang WH ${row.warehouseCode} (${row.name}) dihapus`);
+      return row;
+    });
+
+    return sendSuccess(res, deleted, `Gudang WH ${deleted.warehouseCode} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus gudang', 500);
+  }
+};
+
+const listSuppliers = async (req, res) => {
+  try {
+    const list = await prisma.supplier.findMany({ orderBy: { code: 'asc' } });
+    return sendSuccess(res, list, 'Daftar produsen berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar produsen', 500);
+  }
+};
+
+const createSupplier = async (req, res) => {
+  try {
+    const { code, name, contact, productCodes = [] } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode || !name?.trim()) {
+      return sendError(res, 'Kode dan nama produsen wajib diisi', 400);
+    }
+    const cleanProductCodes = Array.isArray(productCodes)
+      ? Array.from(new Set(productCodes.map((p) => String(p).trim().toUpperCase()).filter(Boolean)))
+      : [];
+    const dup = await prisma.supplier.findUnique({ where: { code: cleanCode } });
+    if (dup) return sendError(res, `Kode produsen ${cleanCode} sudah terdaftar`, 409);
+
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.supplier.create({
+        data: { code: cleanCode, name: name.trim(), contact: contact?.trim() || null, productCodes: cleanProductCodes },
+      });
+      await logAudit(tx, req, 'SUPPLIER_CREATED', `Produsen ${row.code} (${row.name}) ditambahkan`);
+      return row;
+    });
+    return sendSuccess(res, created, `Produsen ${created.name} berhasil ditambahkan`, 201);
+  } catch (err) {
+    console.error('createSupplier error:', err);
+    return sendError(res, 'Gagal menambahkan produsen', 500);
+  }
+};
+
+const updateSupplier = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { code, name, contact, productCodes } = req.body;
+    const data = {};
+    if (code !== undefined) data.code = String(code).trim().toUpperCase();
+    if (name !== undefined) {
+      if (!name.trim()) return sendError(res, 'Nama produsen tidak boleh kosong', 400);
+      data.name = name.trim();
+    }
+    if (contact !== undefined) data.contact = contact?.trim() || null;
+    if (productCodes !== undefined) {
+      data.productCodes = Array.isArray(productCodes)
+        ? Array.from(new Set(productCodes.map((p) => String(p).trim().toUpperCase()).filter(Boolean)))
+        : [];
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.supplier.update({ where: { id }, data });
+      await logAudit(tx, req, 'SUPPLIER_UPDATED', `Produsen ${row.code} (${row.name}) diperbarui`);
+      return row;
+    });
+    return sendSuccess(res, updated, `Produsen ${updated.name} berhasil diperbarui`);
+  } catch (err) {
+    if (err?.code === 'P2002') {
+      return sendError(res, 'Kode produsen sudah digunakan', 409);
+    }
+    return sendError(res, 'Gagal memperbarui produsen', 500);
+  }
+};
+
+const deleteSupplier = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const usedCount = await prisma.procurementOrder.count({ where: { supplierId: id } });
+    if (usedCount > 0) {
+      return sendError(res, `Produsen tidak dapat dihapus karena masih digunakan oleh ${usedCount} PO Pengadaan`, 409);
+    }
+    const deleted = await prisma.$transaction(async (tx) => {
+      const row = await tx.supplier.delete({ where: { id } });
+      await logAudit(tx, req, 'SUPPLIER_DELETED', `Produsen ${row.code} (${row.name}) dihapus`);
+      return row;
+    });
+    return sendSuccess(res, deleted, `Produsen ${deleted.name} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus produsen', 500);
+  }
+};
+
+const generateBoxes = async (req, res) => {
+  try {
+    const count = Math.min(500, Math.max(1, Number(req.body?.count || 10)));
+    const prefix = String(req.body?.prefix || 'BOX-').trim().toUpperCase();
+    const existing = await prisma.vaultBox.findMany({
+      where: { boxCode: { startsWith: prefix } },
+      select: { boxCode: true },
+    });
+    const usedSet = new Set(existing.map((b) => b.boxCode));
+    let seq = 1;
+    const toCreate = [];
+    while (toCreate.length < count) {
+      const code = `${prefix}${String(seq).padStart(4, '0')}`;
+      seq += 1;
+      if (!usedSet.has(code)) {
+        usedSet.add(code);
+        toCreate.push({
+          boxCode: code,
+          brandCode: 'A',
+          weightGrams: 0,
+          ownershipType: 'COMPANY',
+          status: 'EMPTY',
+          outletCode: 'OUTLET-VAULT',
+        });
+      }
+    }
+    await prisma.vaultBox.createMany({ data: toCreate });
+    return sendSuccess(res, { created: toCreate.length }, `${toCreate.length} Master Box (${toCreate[0].boxCode} s/d ${toCreate[toCreate.length - 1].boxCode}) berhasil ditambahkan`, 201);
+  } catch (err) {
+    return sendError(res, 'Gagal generate Master Box', 500);
+  }
+};
+
+const deleteBox = async (req, res) => {
+  try {
+    const box = await prisma.vaultBox.findUnique({ where: { id: req.params.id }, include: { _count: { select: { items: true } } } });
+    if (!box) return sendError(res, 'Box tidak ditemukan', 404);
+    if (box.status !== 'EMPTY' || box._count.items > 0) {
+      return sendError(res, `Box ${box.boxCode} sedang dipakai (${box.status}) dan tidak dapat dihapus`, 409);
+    }
+    await prisma.vaultBox.delete({ where: { id: box.id } });
+    return sendSuccess(res, box, `Box ${box.boxCode} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus box', 500);
+  }
+};
+
+const generateSeals = async (req, res) => {
+  try {
+    const count = Math.min(500, Math.max(1, Number(req.body?.count || 20)));
+    const prefix = String(req.body?.prefix || 'SEAL-').trim().toUpperCase();
+    const existing = await prisma.qrSeal.findMany({
+      where: { sealCode: { startsWith: prefix } },
+      select: { sealCode: true },
+    });
+    const usedSet = new Set(existing.map((s) => s.sealCode));
+    let seq = 1;
+    const toCreate = [];
+    while (toCreate.length < count) {
+      const code = `${prefix}${String(seq).padStart(4, '0')}`;
+      seq += 1;
+      if (!usedSet.has(code)) {
+        usedSet.add(code);
+        toCreate.push({ sealCode: code, status: 'UNUSED' });
+      }
+    }
+    await prisma.qrSeal.createMany({ data: toCreate });
+    return sendSuccess(res, { created: toCreate.length }, `${toCreate.length} Segel QR (${toCreate[0].sealCode} s/d ${toCreate[toCreate.length - 1].sealCode}) berhasil ditambahkan`, 201);
+  } catch (err) {
+    return sendError(res, 'Gagal generate Segel QR', 500);
+  }
+};
+
+const deleteSeal = async (req, res) => {
+  try {
+    const seal = await prisma.qrSeal.findUnique({ where: { id: req.params.id } });
+    if (!seal) return sendError(res, 'Segel tidak ditemukan', 404);
+    if (seal.status !== 'UNUSED') {
+      return sendError(res, `Segel ${seal.sealCode} berstatus ${seal.status} dan tidak dapat dihapus`, 409);
+    }
+    await prisma.qrSeal.delete({ where: { id: seal.id } });
+    return sendSuccess(res, seal, `Segel ${seal.sealCode} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus segel', 500);
+  }
+};
+
+const generateRfidTags = async (req, res) => {
+  try {
+    const count = Math.min(1000, Math.max(1, Number(req.body?.count || 50)));
+    const batchCode = String(req.body?.batchCode || 'BATCH-MASTER-01').trim().toUpperCase();
+    let locationId = req.body?.locationId;
+    if (!locationId) {
+      const loc =
+        (await prisma.location.findFirst({ where: { warehouseCode: '20' } })) ||
+        (await prisma.location.findFirst({ orderBy: { warehouseCode: 'asc' } }));
+      locationId = loc?.id;
+    }
+    if (!locationId) return sendError(res, 'Lokasi gudang tidak ditemukan', 400);
+
+    const prefix = 'E28011606000020A1B';
+    const existing = await prisma.rfidTagPool.findMany({
+      where: { epc: { startsWith: prefix } },
+      select: { epc: true },
+    });
+    const usedSet = new Set(existing.map((t) => t.epc));
+    let seq = 1;
+    const toCreate = [];
+    while (toCreate.length < count) {
+      const epc = `${prefix}${String(seq).padStart(6, '0')}`;
+      seq += 1;
+      if (!usedSet.has(epc)) {
+        usedSet.add(epc);
+        toCreate.push({ epc, batchCode, locationId, status: 'AVAILABLE' });
+      }
+    }
+    await prisma.rfidTagPool.createMany({ data: toCreate });
+    return sendSuccess(res, { created: toCreate.length }, `${toCreate.length} Tag RFID berhasil ditambahkan`, 201);
+  } catch (err) {
+    return sendError(res, 'Gagal generate Tag RFID', 500);
+  }
+};
+
+const deleteRfidTag = async (req, res) => {
+  try {
+    const tag = await prisma.rfidTagPool.findUnique({ where: { id: req.params.id } });
+    if (!tag) return sendError(res, 'Tag RFID tidak ditemukan', 404);
+    if (tag.status !== 'AVAILABLE') {
+      return sendError(res, `Tag RFID ${tag.epc} berstatus ${tag.status} dan tidak dapat dihapus`, 409);
+    }
+    await prisma.rfidTagPool.delete({ where: { id: tag.id } });
+    return sendSuccess(res, tag, `Tag RFID ${tag.epc} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus Tag RFID', 500);
+  }
+};
+
+const listMasterCabinets = async (req, res) => {
+  try {
+    await ensureDefaultMasterCabinets();
+    const list = await prisma.$queryRaw`
+      SELECT mc.*,
+             (SELECT c."code" FROM "cabinets" c WHERE c."masterCabinetId" = mc."id" LIMIT 1) AS "placedCabinetCode",
+             (SELECT c."id" FROM "cabinets" c WHERE c."masterCabinetId" = mc."id" LIMIT 1) AS "placedCabinetId"
+      FROM "master_cabinets" mc
+      ORDER BY mc."code" ASC
+    `;
+    return sendSuccess(res, list, 'Daftar Master Lemari berhasil diambil');
+  } catch (err) {
+    return sendError(res, 'Gagal mengambil daftar Master Lemari', 500);
+  }
+};
+
+const createMasterCabinet = async (req, res) => {
+  try {
+    const {
+      code,
+      name,
+      levels = 4,
+      binCols = ['A', 'B', 'C', 'D'],
+      binRows = [1, 2],
+      maxBoxPerLevel = 8,
+      levelConfigs = [],
+      description = '',
+    } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode || !name?.trim()) {
+      return sendError(res, 'Kode dan nama Master Lemari wajib diisi', 400);
+    }
+    const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
+    const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
+    const lvlCount = Math.max(1, Number(levels) || 4);
+    const configs = Array.isArray(levelConfigs) && levelConfigs.length > 0
+      ? levelConfigs
+      : Array.from({ length: lvlCount }, (_, i) => ({ level: i + 1, widthType: 'SINGLE', capacity: Number(maxBoxPerLevel) || 8 }));
+
+    const dup = await prisma.$queryRaw`SELECT "id" FROM "master_cabinets" WHERE "code" = ${cleanCode} LIMIT 1`;
+    if (dup[0]) return sendError(res, `Master Lemari ${cleanCode} sudah terdaftar`, 409);
+
+    const inserted = await prisma.$queryRaw`
+      INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", "description", "createdAt", "updatedAt")
+      VALUES (
+        gen_random_uuid()::text,
+        ${cleanCode},
+        ${name.trim()},
+        ${lvlCount},
+        ${cols}::text[],
+        ${rows}::int[],
+        ${Math.max(1, Number(maxBoxPerLevel) || 8)},
+        ${JSON.stringify(configs)}::jsonb,
+        ${description?.trim() || null},
+        NOW(),
+        NOW()
+      )
+      RETURNING *
+    `;
+    return sendSuccess(res, inserted[0], `Master Lemari ${cleanCode} berhasil ditambahkan`, 201);
+  } catch (err) {
+    console.error('createMasterCabinet error:', err);
+    return sendError(res, 'Gagal menambahkan Master Lemari', 500);
+  }
+};
+
+const updateMasterCabinet = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      name,
+      levels = 4,
+      binCols = ['A', 'B', 'C', 'D'],
+      binRows = [1, 2],
+      maxBoxPerLevel = 8,
+      levelConfigs = [],
+      description = '',
+    } = req.body;
+    const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
+    const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
+    const lvlCount = Math.max(1, Number(levels) || 4);
+    const configs = Array.isArray(levelConfigs) && levelConfigs.length > 0
+      ? levelConfigs
+      : Array.from({ length: lvlCount }, (_, i) => ({ level: i + 1, widthType: 'SINGLE', capacity: Number(maxBoxPerLevel) || 8 }));
+
+    const updated = await prisma.$queryRaw`
+      UPDATE "master_cabinets"
+      SET "name" = ${name?.trim() || 'Lemari'},
+          "levels" = ${lvlCount},
+          "binCols" = ${cols}::text[],
+          "binRows" = ${rows}::int[],
+          "maxBoxPerLevel" = ${Math.max(1, Number(maxBoxPerLevel) || 8)},
+          "levelConfigs" = ${JSON.stringify(configs)}::jsonb,
+          "description" = ${description?.trim() || null},
+          "updatedAt" = NOW()
+      WHERE "id" = ${id}
+      RETURNING *
+    `;
+    if (!updated[0]) return sendError(res, 'Master Lemari tidak ditemukan', 404);
+
+    // Sinkronkan juga lemari yang sudah terpasang dari master ini
+    await prisma.cabinet.updateMany({
+      where: { masterCabinetId: id },
+      data: { levels: lvlCount, binCols: cols, binRows: rows },
+    });
+
+    return sendSuccess(res, updated[0], `Master Lemari ${updated[0].code} berhasil diperbarui`);
+  } catch (err) {
+    console.error('updateMasterCabinet error:', err);
+    return sendError(res, 'Gagal memperbarui Master Lemari', 500);
+  }
+};
+
+const deleteMasterCabinet = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const used = await prisma.$queryRaw`SELECT "code" FROM "cabinets" WHERE "masterCabinetId" = ${id} LIMIT 1`;
+    if (used[0]) {
+      return sendError(res, `Master Lemari sedang terpasang pada ${used[0].code} dan tidak dapat dihapus`, 409);
+    }
+    const deleted = await prisma.$queryRaw`DELETE FROM "master_cabinets" WHERE "id" = ${id} RETURNING *`;
+    if (!deleted[0]) return sendError(res, 'Master Lemari tidak ditemukan', 404);
+    return sendSuccess(res, deleted[0], `Master Lemari ${deleted[0].code} berhasil dihapus`);
+  } catch (err) {
+    return sendError(res, 'Gagal menghapus Master Lemari', 500);
+  }
+};
+
 module.exports = {
   listMasterBundle,
+  listMasterCabinets,
+  createMasterCabinet,
+  updateMasterCabinet,
+  deleteMasterCabinet,
+  generateBoxes,
+  deleteBox,
+  generateSeals,
+  deleteSeal,
+  generateRfidTags,
+  deleteRfidTag,
+  listSuppliers,
+  createSupplier,
+  updateSupplier,
+  deleteSupplier,
+  listLocations,
+  createLocation,
+  updateLocation,
+  deleteLocation,
+  listZoneTypes,
+  createZoneType,
+  updateZoneType,
+  deleteZoneType,
+  listProducts,
+  createProduct,
+  updateProduct,
+  deleteProduct,
   listDenominations,
   createDenomination,
   updateDenomination,

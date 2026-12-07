@@ -23,10 +23,36 @@ router.post('/users', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.creat
 router.post('/customers', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.createCustomer);
 router.post('/cabinets', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createCabinet10Digit);
 router.put('/cabinets/:id/filter', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateCabinetFilter);
+router.get('/master-cabinets', orderCtrl.listMasterCabinets);
+router.post('/master-cabinets', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createMasterCabinet);
+router.put('/master-cabinets/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateMasterCabinet);
+router.delete('/master-cabinets/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteMasterCabinet);
 router.get('/denominations', orderCtrl.listDenominations);
 router.post('/denominations', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createDenomination);
 router.put('/denominations/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateDenomination);
 router.delete('/denominations/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteDenomination);
+router.get('/zone-types', orderCtrl.listZoneTypes);
+router.post('/zone-types', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createZoneType);
+router.put('/zone-types/:code', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateZoneType);
+router.delete('/zone-types/:code', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteZoneType);
+router.get('/products', orderCtrl.listProducts);
+router.post('/products', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createProduct);
+router.put('/products/:code', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateProduct);
+router.delete('/products/:code', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteProduct);
+router.get('/locations', orderCtrl.listLocations);
+router.post('/locations', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createLocation);
+router.put('/locations/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateLocation);
+router.delete('/locations/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteLocation);
+router.get('/suppliers', orderCtrl.listSuppliers);
+router.post('/suppliers', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.createSupplier);
+router.put('/suppliers/:id', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.updateSupplier);
+router.delete('/suppliers/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteSupplier);
+router.post('/boxes/generate', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.generateBoxes);
+router.delete('/boxes/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteBox);
+router.post('/seals/generate', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.generateSeals);
+router.delete('/seals/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteSeal);
+router.post('/rfid-tags/generate', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.generateRfidTags);
+router.delete('/rfid-tags/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteRfidTag);
 
 // Order Hulu (PO-GLD, DEP-CST/WDR-CST, SO-VLT) & WO Center
 router.get('/procurement', orderCtrl.listProcurementOrders);
@@ -51,6 +77,7 @@ router.post('/exec/hold', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']),
 router.post('/exec/resume', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execResumeHold);
 router.post('/exec/tag-qc', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execTagQc);
 router.post('/exec/quarantine', requireRoles(['ROLE_RCV', 'ROLE_CST', 'ROLE_ADM', 'SUPER_ADMIN']), execCtrl.execQuarantine);
+router.post('/delivery-notes/:id/complete', requireRoles(['ROLE_RCV', 'ROLE_CST', 'ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), execCtrl.completeDeliveryNote);
 router.post('/exec/staging', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execStaging);
 
 router.post('/exec/putaway', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), execCtrl.execPutaway);

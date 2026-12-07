@@ -14,6 +14,7 @@ import {
   GoldEntityBadge,
   Modal,
   EmptyState,
+  AppSelect,
 } from '@/components/ui';
 import {
   History,
@@ -275,24 +276,18 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {(!isHO || isSuperAdmin) && locations.length > 0 && (
-                <div className="flex items-center gap-1.5 bg-white px-2.5 min-h-[40px] sm:min-h-[36px] rounded-md border border-slate-300">
-                  <Building2 className="w-4 h-4 text-[#006838] shrink-0" />
-                  <select
-                    id="traceLocSelect"
-                    aria-label="Filter unit lokasi"
+                <div className="min-w-[220px]">
+                  <AppSelect
                     value={selectedLocationId}
-                    onChange={(e) => setSelectedLocationId(e.target.value)}
-                    className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none"
-                  >
-                    {isHO && <option value="">Semua Lokasi Nasional</option>}
-                    {locations
-                      .filter((l) => (isHO ? true : l.type === 'OUTLET_HUB'))
-                      .map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.name} ({loc.code})
-                        </option>
-                      ))}
-                  </select>
+                    onValueChange={(val) => setSelectedLocationId(val)}
+                    options={[
+                      ...(isHO ? [{ value: '', label: 'Semua Lokasi Nasional' }] : []),
+                      ...locations
+                        .filter((l) => (isHO ? true : l.type === 'OUTLET_HUB'))
+                        .map((loc) => ({ value: loc.id, label: `${loc.name} (${loc.code})` })),
+                    ]}
+                    placeholder="Filter unit lokasi"
+                  />
                 </div>
               )}
 
@@ -321,34 +316,38 @@ export default function GoldTraceabilityView({ scope = 'HO' }) {
           onSearchChange={setSearch}
           searchPlaceholder="Cari Nomor Seri Emas, QR Payload, EPC Tag RFID, atau Brand..."
         >
-          <select
-            aria-label="Filter status keping emas"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className={selectCls}
-          >
-            <option value="ALL">Semua Status</option>
-            <option value="IN_VAULT">Di Vault Pusat (10)</option>
-            <option value="IN_HO">Tersimpan di HO</option>
-            <option value="IN_TRANSIT">Dalam Pengiriman</option>
-            <option value="IN_HUB">Di Hub Cabang (20+)</option>
-            <option value="IN_OUTLET">Tersimpan di Cabang</option>
-            <option value="QUARANTINE">Karantina / Defect</option>
-            <option value="SOLD">Terjual ke Nasabah</option>
-          </select>
+          <div className="min-w-[180px]">
+            <AppSelect
+              isSearchable={false}
+              value={statusFilter}
+              onValueChange={(val) => setStatusFilter(val)}
+              options={[
+                { value: 'ALL', label: 'Semua Status' },
+                { value: 'IN_VAULT', label: 'Di Vault Pusat (10)' },
+                { value: 'IN_HO', label: 'Tersimpan di HO' },
+                { value: 'IN_TRANSIT', label: 'Dalam Pengiriman' },
+                { value: 'IN_HUB', label: 'Di Hub Cabang (20+)' },
+                { value: 'IN_OUTLET', label: 'Tersimpan di Cabang' },
+                { value: 'QUARANTINE', label: 'Karantina / Defect' },
+                { value: 'SOLD', label: 'Terjual ke Nasabah' },
+              ]}
+            />
+          </div>
 
-          <select
-            aria-label="Filter brand logam mulia"
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className={selectCls}
-          >
-            <option value="ALL">Semua Brand</option>
-            <option value="ANTAM">ANTAM</option>
-            <option value="UBS">UBS</option>
-            <option value="LOTUS ARCHI">LOTUS ARCHI</option>
-            <option value="GALERI 24">GALERI 24</option>
-          </select>
+          <div className="min-w-[160px]">
+            <AppSelect
+              isSearchable={false}
+              value={brandFilter}
+              onValueChange={(val) => setBrandFilter(val)}
+              options={[
+                { value: 'ALL', label: 'Semua Brand' },
+                { value: 'ANTAM', label: 'ANTAM' },
+                { value: 'UBS', label: 'UBS' },
+                { value: 'LOTUS ARCHI', label: 'LOTUS ARCHI' },
+                { value: 'GALERI 24', label: 'GALERI 24' },
+              ]}
+            />
+          </div>
         </FilterBar>
 
         <DataTable

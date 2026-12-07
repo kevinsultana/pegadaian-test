@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { GoldEntityBadge, NumericInput } from '@/components/ui';
+import { GoldEntityBadge, NumericInput, AppSelect } from '@/components/ui';
 import { Plus, Trash2 } from 'lucide-react';
 
 const FALLBACK_PRODUCTS = ['A', 'B', 'C'];
@@ -67,10 +67,9 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                 <div className="sm:col-span-4">
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">Produk / Merek</label>
-                  <select
+                  <AppSelect
                     value={row.productCode}
-                    onChange={(e) => {
-                      const code = e.target.value;
+                    onValueChange={(code) => {
                       const prod = products.find((p) => p.code === code);
                       const firstSku = prod?.skus?.[0];
                       updateRow(idx, {
@@ -79,45 +78,29 @@ export default function WorkOrderLinesEditor({ linesList, onChangeLines, product
                         nominalWeight: firstSku?.nominalWeight || row.nominalWeight,
                       });
                     }}
-                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
-                  >
-                    {products.length > 0 ? (
-                      products.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          Produk {p.code} — {p.brandName || p.name}
-                        </option>
-                      ))
-                    ) : (
-                      FALLBACK_PRODUCTS.map((p) => (
-                        <option key={p} value={p}>
-                          Produk {p}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    options={
+                      products.length > 0
+                        ? products.map((p) => ({ value: p.code, label: `Produk ${p.code} — ${p.brandName || p.name}` }))
+                        : FALLBACK_PRODUCTS.map((p) => ({ value: p, label: `Produk ${p}` }))
+                    }
+                  />
                 </div>
 
                 <div className="sm:col-span-4">
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">SKU / Pecahan</label>
-                  <select
+                  <AppSelect
+                    isClearable
                     value={row.skuCode}
-                    onChange={(e) => {
-                      const sCode = e.target.value;
+                    onValueChange={(sCode) => {
                       const sku = rowSkus.find((s) => s.code === sCode);
                       updateRow(idx, {
                         skuCode: sCode,
                         nominalWeight: sku?.nominalWeight || row.nominalWeight,
                       });
                     }}
-                    className="w-full h-10 sm:h-8 px-2.5 rounded-md border border-slate-200 bg-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-[#006838]/20"
-                  >
-                    <option value="">-- Pilih SKU --</option>
-                    {rowSkus.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.code} ({s.nominalWeight}g)
-                      </option>
-                    ))}
-                  </select>
+                    options={rowSkus.map((s) => ({ value: s.code, label: `${s.code} (${s.nominalWeight}g)` }))}
+                    placeholder="-- Pilih SKU --"
+                  />
                 </div>
 
                 <div className="sm:col-span-3">

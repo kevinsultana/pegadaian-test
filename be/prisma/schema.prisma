@@ -145,12 +145,13 @@ model RoleMaster {
 }
 
 model Supplier {
-  id        String   @id @default(uuid())
-  code      String   @unique
-  name      String
-  contact   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  contact      String?
+  productCodes String[] @default([])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   procurementOrders ProcurementOrder[]
 
@@ -228,29 +229,60 @@ model GoldDenomination {
   @@map("gold_denominations")
 }
 
-model Cabinet {
-  id            String     @id @default(uuid())
-  code          String     @unique // Prefix Lemari Opsi 1A: "10V3A01", "10Q1A01", "20H1A01"
-  locationCode10 String    @unique // Contoh 10-Digit: "10V3A011A1"
-  warehouseCode String     // "10", "20"
-  zoneType      String     // "R", "T", "S", "Q", "V", "H"
-  subZone       String     @default("1") // Digit 4: 1..9
-  productCode   String     @default("A") // Digit 5: A, B, C, 0
-  cabinetNumber String     // Digit 6-7: 01..99
-  levels        Int        @default(5)
-  binCols       String[]   @default(["A", "B", "C"])
-  binRows       Int[]      @default([1, 2, 3])
-  name          String
-  qrCode        String     @unique // Stiker QR Statis: "QR-10V3A01"
-  locationId    String
-  location      Location   @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  allowedRules  Json       @default("[]") // Filter Dinamis: [{ brand: "A", weights: [500, 1000] }]
-  status        String     @default("ACTIVE")
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+model ZoneType {
+  code        String   @id // e.g. "V", "Q", "H"
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  boxes         VaultBox[]
-  items         Item[]
+  @@map("zone_types")
+}
+
+model MasterCabinet {
+  id             String   @id @default(uuid())
+  code           String   @unique // e.g. "LEMARI-01"
+  name           String
+  levels         Int      @default(4)
+  binCols        String[] @default(["A", "B", "C", "D"])
+  binRows        Int[]    @default([1, 2])
+  maxBoxPerLevel Int      @default(8)
+  levelConfigs   Json     @default("[]") // [{ level: 1, widthType: "SINGLE" | "DOUBLE", capacity: 8 }]
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  cabinets       Cabinet[]
+
+  @@map("master_cabinets")
+}
+
+model Cabinet {
+  id              String         @id @default(uuid())
+  code            String         @unique // Prefix Lemari Opsi 1A: "10V3A01", "10Q1A01", "20H1A01"
+  locationCode10  String         @unique // Contoh 10-Digit: "10V3A011A1"
+  warehouseCode   String         // "10", "20"
+  zoneType        String         // "R", "T", "S", "Q", "V", "H"
+  subZone         String         @default("1") // Digit 4: 1..9
+  productCode     String         @default("0") // Digit 5: 0 (multi-produk) atau A/B/C
+  cabinetNumber   String         // Digit 6-7: 01..99
+  levels          Int            @default(4)
+  binCols         String[]       @default(["A", "B", "C", "D"])
+  binRows         Int[]          @default([1, 2])
+  name            String
+  qrCode          String         @unique // Stiker QR Statis: "QR-10V3A01"
+  locationId      String
+  location        Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  masterCabinetId String?
+  masterCabinet   MasterCabinet? @relation(fields: [masterCabinetId], references: [id], onDelete: SetNull)
+  allowedRules    Json           @default("[]") // Filter Dinamis: [{ brand: "A", weights: [500, 1000] }]
+  status          String         @default("ACTIVE")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  boxes           VaultBox[]
+  items           Item[]
 
   @@map("cabinets")
 }
@@ -364,6 +396,9 @@ model DeliveryNote {
   rfidList     String[]
   issuedBy     String
   receiverName String?
+  status       String    @default("ISSUED") // ISSUED | COMPLETED
+  completedBy  String?
+  completedAt  DateTime?
   qrPayload    String
   createdAt    DateTime @default(now())
 
@@ -386,6 +421,8 @@ model VaultBox {
   outletCode    String        @default("OUTLET-VAULT")
   cabinetId     String?
   cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  level         Int?          // Level 1..N di dalam lemari
+  binCode       String?       // Koordinat Axis X-Y, mis. "A1", "B2"
   activeSealId  String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt

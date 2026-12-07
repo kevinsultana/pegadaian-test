@@ -7,3 +7,4 @@ export { default as FilterBar } from './FilterBar';
 export { default as EmptyState } from './EmptyState';
 export { default as FormField } from './FormField';
 export { default as NumericInput } from './NumericInput';
+export { default as AppSelect } from './AppSelect';

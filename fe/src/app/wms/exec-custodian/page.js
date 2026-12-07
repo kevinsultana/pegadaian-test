@@ -4,7 +4,8 @@ import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
-import { showToast } from '@/lib/alerts';
+import { showToast, confirmAction } from '@/lib/alerts';
+import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { getOfflineQueue, enqueueOfflineTx, clearOfflineQueue } from '@/lib/offlineQueue';
 import { Layers, Wifi, WifiOff, RefreshCw } from 'lucide-react';
@@ -16,20 +17,62 @@ export default function WmsExecCustodianPage() {
   const [queue, setQueue] = useState([]);
   const [wos, setWos] = useState([]);
   const [cabinets, setCabinets] = useState([]);
+  const [boxes, setBoxes] = useState([]);
   const [seals, setSeals] = useState([]);
 
-  const [ptwForm, setPtwForm] = useState({ woNumber: '', cabinetQrOrCode: '10V3A01', sealCode: '' });
+  const [ptwForm, setPtwForm] = useState({ woNumber: '', cabinetQrOrCode: '10V1A01', sealCode: '', level: '', binCode: '' });
   const [topForm, setTopForm] = useState({ woNumber: '', oldSealCode: '', newSealCode: '', addedText: '' });
   const [movForm, setMovForm] = useState({
     woNumber: '',
     mode: 'FULL',
     sealCode: '',
-    destCabinetQrOrCode: '10V3A02',
+    destCabinetQrOrCode: '10V1A02',
     moveText: '',
+    targetType: 'NEW_BOX',
     targetBoxCode: 'BOX-02',
     targetSealCode: '',
     remainingNewSealCode: '',
+    level: '',
+    binCode: '',
   });
+
+  const getCabinetSlotOptions = (cabCode) => {
+    const cab = cabinets.find((c) => c.code === cabCode || c.qrCode === cabCode);
+    const levels = Number(cab?.levels || cab?.masterCabinet?.levels) || 4;
+    const cols = Array.isArray(cab?.binCols) && cab.binCols.length ? cab.binCols : (cab?.masterCabinet?.binCols || ['A', 'B', 'C', 'D']);
+    const rows = Array.isArray(cab?.binRows) && cab.binRows.length ? cab.binRows : (cab?.masterCabinet?.binRows || [1, 2]);
+    const levelOptions = Array.from({ length: levels }, (_, idx) => ({
+      value: String(idx + 1),
+      label: `Level ${idx + 1}`,
+    }));
+    const binOptions = [];
+    rows.forEach((r) => {
+      cols.forEach((col) => {
+        const code = `${col}${r}`;
+        binOptions.push({ value: code, label: `Bin ${code}` });
+      });
+    });
+    return { levelOptions, binOptions };
+  };
+
+  const syncMovFromWo = (woObj) => {
+    if (!woObj) return;
+    const pl = woObj.payload || {};
+    setMovForm((prev) => ({
+      ...prev,
+      woNumber: woObj.woNumber,
+      mode: pl.moveMode || 'FULL',
+      sealCode: pl.sourceSealCode || prev.sealCode,
+      destCabinetQrOrCode: pl.destCabinetCode || woObj.targetCabinetCode || prev.destCabinetQrOrCode,
+      moveText: Array.isArray(pl.moveSerialNumbers) ? pl.moveSerialNumbers.join('\n') : prev.moveText,
+      targetType: pl.targetType === 'EXISTING_BOX' ? 'EXISTING_BOX' : 'NEW_BOX',
+      targetBoxCode: pl.targetBoxCode || prev.targetBoxCode,
+      targetSealCode: '',
+      remainingNewSealCode: '',
+      level: pl.level ? String(pl.level) : '',
+      binCode: pl.binCode || '',
+    }));
+  };
 
   const loadData = async () => {
     setQueue(getOfflineQueue());
@@ -38,6 +81,7 @@ export default function WmsExecCustodianPage() {
       const list = wRes.data || [];
       setWos(list);
       setCabinets((mRes.data?.cabinets || []).filter((c) => c.warehouseCode === '10'));
+      setBoxes(mRes.data?.boxes || []);
       setSeals(mRes.data?.seals || []);
       const firstPtw = list.find((w) => w.woType === 'WO_PTW' && w.whCode === '10');
       if (firstPtw) {
@@ -46,7 +90,7 @@ export default function WmsExecCustodianPage() {
       const firstTop = list.find((w) => w.woType === 'WO_TOP');
       if (firstTop) setTopForm((p) => ({ ...p, woNumber: firstTop.woNumber }));
       const firstMov = list.find((w) => w.woType === 'WO_MOV');
-      if (firstMov) setMovForm((p) => ({ ...p, woNumber: firstMov.woNumber }));
+      if (firstMov) syncMovFromWo(firstMov);
     } catch {
       showToast.error('Gagal memuat data Custodian');
     }
@@ -79,7 +123,11 @@ export default function WmsExecCustodianPage() {
       return;
     }
     try {
-      const res = await apiClient.post('/wms/exec/putaway', ptwForm);
+      const res = await apiClient.post('/wms/exec/putaway', {
+        ...ptwForm,
+        level: ptwForm.level ? Number(ptwForm.level) : undefined,
+        binCode: ptwForm.binCode || undefined,
+      });
       showToast.success(res.message);
       loadData();
     } catch (err) {
@@ -103,7 +151,32 @@ export default function WmsExecCustodianPage() {
 
   const handleMove = async (e) => {
     e.preventDefault();
-    const payload = { ...movForm, moveSerialNumbers: movForm.moveText.split(/[\n,]+/) };
+    const moveSerialNumbers = movForm.moveText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    const payload = {
+      ...movForm,
+      moveSerialNumbers,
+      level: movForm.level ? Number(movForm.level) : undefined,
+      binCode: movForm.binCode || undefined,
+    };
+
+    if (movForm.mode === 'PARTIAL') {
+      const selectedWo = wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === movForm.woNumber);
+      const pl = selectedWo?.payload || {};
+      const srcCode = pl.sourceBoxCode || 'Box Asal';
+      const srcBefore = Number(pl.sourceTotalPcs || moveSerialNumbers.length);
+      const srcAfter = Math.max(0, srcBefore - moveSerialNumbers.length);
+      const tgtBefore = Number(pl.targetBeforePcs || 0);
+      const tgtAfter = tgtBefore + moveSerialNumbers.length;
+
+      const msg =
+        movForm.targetType === 'EXISTING_BOX'
+          ? `Segel ${movForm.sealCode} (${srcCode}) dan segel lama ${pl.targetOldSealCode || movForm.targetBoxCode} akan dirusak (VOID).\n\nPerubahan isi:\n• ${srcCode}: ${srcBefore} pcs → ${srcAfter} pcs${srcAfter === 0 ? ' (Box kosong & dilepas dari lemari)' : ''}\n• ${movForm.targetBoxCode}: ${tgtBefore} pcs → ${tgtAfter} pcs (Disegel baru otomatis)`
+          : `Segel ${movForm.sealCode} (${srcCode}) akan dirusak (VOID).\n\nPerubahan isi:\n• ${srcCode}: ${srcBefore} pcs → ${srcAfter} pcs${srcAfter === 0 ? ' (Box kosong & dilepas dari lemari)' : ''}\n• ${movForm.targetBoxCode}: ${moveSerialNumbers.length} pcs di lemari ${movForm.destCabinetQrOrCode}`;
+
+      const ok = await confirmAction('Konfirmasi Rusak Segel & Perubahan Isi Box', msg, 'Ya, Rusak Segel & Mutasi');
+      if (!ok) return;
+    }
+
     if (offlineMode) {
       enqueueOfflineTx('MOVE', payload, scannerId);
       setQueue(getOfflineQueue());
@@ -126,9 +199,9 @@ export default function WmsExecCustodianPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Layers className="w-6 h-6 text-emerald-700" />
-              Eksekusi Penyimpanan, Top-Up &amp; Mutasi Vault (ROLE-CST)
+              Penyimpanan &amp; Mutasi Vault
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Mendukung Mode Offline-First Vault (FR-08) &amp; Sinkronisasi FIFO saat kembali online.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Put-away box bersegel, tambah isi box, dan mutasi antar-lemari (mendukung mode offline).</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
@@ -149,9 +222,9 @@ export default function WmsExecCustodianPage() {
 
         <div className="flex gap-2">
           {[
-            { id: 'PTW', label: 'WO-PTW (Put-Away Box)' },
-            { id: 'TOP', label: 'WO-TOP (Top-Up Box)' },
-            { id: 'MOV', label: 'WO-MOV (Mutasi Lemari)' },
+            { id: 'PTW', label: 'Simpan Box' },
+            { id: 'TOP', label: 'Tambah Isi Box' },
+            { id: 'MOV', label: 'Mutasi Lemari' },
           ].map((t) => (
             <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
               {t.label}
@@ -165,23 +238,55 @@ export default function WmsExecCustodianPage() {
               <h2 className="text-sm font-bold">WO-PTW: Put-Away Box Bersegel ke Lemari Vault</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away (WO-PTW Aktif)</label>
-                <select required value={ptwForm.woNumber} onChange={(e) => setPtwForm({ ...ptwForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih WO-PTW Vault --</option>
-                  {wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '10').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} ({w.payload?.boxCode || '-'})</option>)}
-                </select>
+                <AppSelect
+                  value={ptwForm.woNumber}
+                  onValueChange={(val) => setPtwForm({ ...ptwForm, woNumber: val })}
+                  options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '10').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
+                  placeholder="-- Pilih WO-PTW Vault --"
+                />
               </div>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Scan QR / Pilih Lemari Tujuan</label>
-                <select value={ptwForm.cabinetQrOrCode} onChange={(e) => setPtwForm({ ...ptwForm, cabinetQrOrCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  {cabinets.map((c) => <option key={c.id} value={c.code}>{c.code} ({c.qrCode}) — {JSON.stringify(c.allowedRules)}</option>)}
-                </select>
+                <AppSelect
+                  value={ptwForm.cabinetQrOrCode}
+                  onValueChange={(val) => setPtwForm({ ...ptwForm, cabinetQrOrCode: val, level: '', binCode: '' })}
+                  options={cabinets.map((c) => ({ value: c.code, label: `${c.code} (${c.qrCode})` }))}
+                  placeholder="-- Pilih Lemari --"
+                />
               </div>
+              {(() => {
+                const { levelOptions, binOptions } = getCabinetSlotOptions(ptwForm.cabinetQrOrCode);
+                return (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Level Rak (Opsional / Auto)</label>
+                      <AppSelect
+                        isClearable
+                        value={ptwForm.level}
+                        onValueChange={(val) => setPtwForm({ ...ptwForm, level: val || '' })}
+                        options={levelOptions}
+                        placeholder="Auto"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Bin X-Y (Opsional / Auto)</label>
+                      <AppSelect
+                        isClearable
+                        value={ptwForm.binCode}
+                        onValueChange={(val) => setPtwForm({ ...ptwForm, binCode: val || '' })}
+                        options={binOptions}
+                        placeholder="Auto"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Scan QR Segel Box</label>
                 <input required value={ptwForm.sealCode} onChange={(e) => setPtwForm({ ...ptwForm, sealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">
-                {offlineMode ? 'Simpan ke Antrian Offline' : 'Eksekusi Put-Away (IN-VAULT)'}
+                {offlineMode ? 'Simpan ke Antrian Offline' : 'Simpan Box ke Lemari'}
               </button>
             </form>
             <WoDetailPanel
@@ -198,17 +303,21 @@ export default function WmsExecCustodianPage() {
               <h2 className="text-sm font-bold">WO-TOP: Top-Up Box Eksisting (Unseal VOID → Re-Seal Baru)</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Top-Up (WO-TOP Aktif)</label>
-                <select required value={topForm.woNumber} onChange={(e) => setTopForm({ ...topForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih WO-TOP Aktif --</option>
-                  {wos.filter((w) => w.woType === 'WO_TOP').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                </select>
+                <AppSelect
+                  value={topForm.woNumber}
+                  onValueChange={(val) => setTopForm({ ...topForm, woNumber: val })}
+                  options={wos.filter((w) => w.woType === 'WO_TOP').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                  placeholder="-- Pilih WO-TOP Aktif --"
+                />
               </div>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Scan Segel Lama Aktif (Akan Di-VOID)</label>
-                <select required value={topForm.oldSealCode} onChange={(e) => setTopForm({ ...topForm, oldSealCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih Segel Lama Aktif --</option>
-                  {seals.filter((s) => s.status === 'ACTIVE').map((s) => <option key={s.id} value={s.sealCode}>{s.sealCode}</option>)}
-                </select>
+                <AppSelect
+                  value={topForm.oldSealCode}
+                  onValueChange={(val) => setTopForm({ ...topForm, oldSealCode: val })}
+                  options={seals.filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                  placeholder="-- Pilih Segel Lama Aktif --"
+                />
               </div>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number Tambahan (1 per baris)</label>
@@ -216,7 +325,12 @@ export default function WmsExecCustodianPage() {
               </div>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Scan Segel QR Baru (UNUSED)</label>
-                <input required value={topForm.newSealCode} onChange={(e) => setTopForm({ ...topForm, newSealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0002" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                <AppSelect
+                  value={topForm.newSealCode}
+                  onValueChange={(val) => setTopForm({ ...topForm, newSealCode: val })}
+                  options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                  placeholder="-- Pilih Segel Baru --"
+                />
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold">Unseal Segel Lama &amp; Aktivasi Segel Baru</button>
             </form>
@@ -228,68 +342,204 @@ export default function WmsExecCustodianPage() {
           </div>
         )}
 
-        {tab === 'MOV' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <form onSubmit={handleMove} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-              <h2 className="text-sm font-bold">WO-MOV: Mutasi Antar-Lemari (Penuh / Sebagian)</h2>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Mutasi (WO-MOV Aktif)</label>
-                <select required value={movForm.woNumber} onChange={(e) => setMovForm({ ...movForm, woNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih WO-MOV Aktif --</option>
-                  {wos.filter((w) => w.woType === 'WO_MOV').map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Metode Mutasi</label>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'FULL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'FULL' ? 'bg-sky-600 text-white' : ''}`}>Penuh (Tanpa Rusak Segel)</button>
-                  <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'PARTIAL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'PARTIAL' ? 'bg-amber-600 text-white' : ''}`}>Sebagian (Re-Seal)</button>
+        {tab === 'MOV' && (() => {
+          const selectedMovWo = wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === movForm.woNumber);
+          const movPl = selectedMovWo?.payload || {};
+          const movedCount = movForm.moveText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).length;
+          const srcBefore = Number(movPl.sourceTotalPcs || movedCount);
+          const srcAfter = Math.max(0, srcBefore - movedCount);
+          const tgtBefore = Number(movPl.targetBeforePcs || 0);
+          const tgtAfter = tgtBefore + movedCount;
+
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <form onSubmit={handleMove} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
+                <h2 className="text-sm font-bold">WO-MOV: Mutasi Antar-Lemari (Penuh / Per Keping)</h2>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Mutasi (WO-MOV Aktif)</label>
+                  <AppSelect
+                    value={movForm.woNumber}
+                    onValueChange={(val) => {
+                      const found = wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === val);
+                      if (found) syncMovFromWo(found);
+                      else setMovForm({ ...movForm, woNumber: val });
+                    }}
+                    options={wos.filter((w) => w.woType === 'WO_MOV').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.sourceBoxCode || '-'} → ${w.payload?.targetBoxCode || w.targetCabinetCode || '-'})` }))}
+                    placeholder="-- Pilih WO-MOV Aktif --"
+                  />
                 </div>
-              </div>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Scan Segel QR Box Sumber</label>
-                <select required value={movForm.sealCode} onChange={(e) => setMovForm({ ...movForm, sealCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  <option value="">-- Pilih Segel Box Aktif --</option>
-                  {seals.filter((s) => s.status === 'ACTIVE').map((s) => <option key={s.id} value={s.sealCode}>{s.sealCode}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi</label>
-                <select value={movForm.destCabinetQrOrCode} onChange={(e) => setMovForm({ ...movForm, destCabinetQrOrCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-mono">
-                  {cabinets.map((c) => <option key={c.id} value={c.code}>{c.code} — {JSON.stringify(c.allowedRules)}</option>)}
-                </select>
-              </div>
-              {movForm.mode === 'PARTIAL' && (
-                <>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number yang Dipindah (1 per baris)</label>
-                    <textarea rows={2} value={movForm.moveText} onChange={(e) => setMovForm({ ...movForm, moveText: e.target.value })} placeholder="SN-A500-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Metode Mutasi</label>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'FULL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'FULL' ? 'bg-sky-600 text-white' : ''}`}>Penuh (Tanpa Rusak Segel)</button>
+                    <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'PARTIAL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'PARTIAL' ? 'bg-amber-600 text-white' : ''}`}>Per Keping / Gabung Box</button>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Segel QR Box Sumber (Akan Di-VOID jika Per Keping)</label>
+                  <AppSelect
+                    value={movForm.sealCode}
+                    onValueChange={(val) => setMovForm({ ...movForm, sealCode: val })}
+                    options={seals.filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                    placeholder="-- Pilih Segel Box Aktif --"
+                  />
+                </div>
+                {movForm.mode === 'PARTIAL' && (
+                  <>
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Kode Box Tujuan</label>
-                      <input value={movForm.targetBoxCode} onChange={(e) => setMovForm({ ...movForm, targetBoxCode: e.target.value.toUpperCase() })} placeholder="BOX-02" className="w-full px-2 py-2 rounded-xl border font-mono" />
+                      <label className="block font-medium text-slate-600 mb-1">Tujuan Pengemasan</label>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'EXISTING_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'EXISTING_BOX' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white'}`}>Gabung Box Eksisting</button>
+                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'NEW_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'NEW_BOX' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white'}`}>Box Baru / Pakai Ulang</button>
+                      </div>
                     </div>
+                    {movForm.targetType === 'NEW_BOX' && (
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi</label>
+                          <AppSelect
+                            value={movForm.destCabinetQrOrCode}
+                            onValueChange={(val) => setMovForm({ ...movForm, destCabinetQrOrCode: val, level: '', binCode: '' })}
+                            options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
+                            placeholder="-- Pilih Lemari --"
+                          />
+                        </div>
+                        {(() => {
+                          const { levelOptions, binOptions } = getCabinetSlotOptions(movForm.destCabinetQrOrCode);
+                          return (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block font-medium text-slate-600 mb-1">Level Tujuan (Auto)</label>
+                                <AppSelect
+                                  isClearable
+                                  value={movForm.level}
+                                  onValueChange={(val) => setMovForm({ ...movForm, level: val || '' })}
+                                  options={levelOptions}
+                                  placeholder="Auto"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-medium text-slate-600 mb-1">Bin X-Y Tujuan (Auto)</label>
+                                <AppSelect
+                                  isClearable
+                                  value={movForm.binCode}
+                                  onValueChange={(val) => setMovForm({ ...movForm, binCode: val || '' })}
+                                  options={binOptions}
+                                  placeholder="Auto"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Segel Baru Box Tujuan</label>
-                      <input value={movForm.targetSealCode} onChange={(e) => setMovForm({ ...movForm, targetSealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0003" className="w-full px-2 py-2 rounded-xl border font-mono" />
+                      <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number yang Dipindah (1 per baris)</label>
+                      <textarea rows={2} value={movForm.moveText} onChange={(e) => setMovForm({ ...movForm, moveText: e.target.value })} placeholder="SN-A500-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                     </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Kode Box Tujuan</label>
+                        {movForm.targetType === 'NEW_BOX' ? (
+                          <AppSelect
+                            value={movForm.targetBoxCode}
+                            onValueChange={(val) => setMovForm({ ...movForm, targetBoxCode: val })}
+                            options={boxes.filter((b) => b.status === 'EMPTY').map((b) => ({ value: b.boxCode, label: b.boxCode }))}
+                            placeholder="-- Pilih Box Kosong --"
+                          />
+                        ) : (
+                          <input readOnly value={movForm.targetBoxCode} className="w-full px-2 py-2 rounded-xl border bg-slate-50 font-mono" />
+                        )}
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Segel Baru Box Tujuan</label>
+                        <AppSelect
+                          isClearable
+                          value={movForm.targetSealCode}
+                          onValueChange={(val) => setMovForm({ ...movForm, targetSealCode: val })}
+                          options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                          placeholder="Auto / Pilih"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Segel Baru Sisa Box Asal</label>
+                        <AppSelect
+                          isClearable
+                          value={movForm.remainingNewSealCode}
+                          onValueChange={(val) => setMovForm({ ...movForm, remainingNewSealCode: val })}
+                          options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                          placeholder="Auto / Pilih"
+                        />
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-1 text-[11px]">
+                      <div className="font-bold">Konfirmasi Perubahan Isi &amp; Segel Box:</div>
+                      <div>
+                        • Box Asal (<span className="font-mono font-bold">{movPl.sourceBoxCode || '-'}</span>):{' '}
+                        <span className="font-mono">{srcBefore} pcs → {srcAfter} pcs</span>{' '}
+                        {srcAfter === 0 ? '(Kosong & dilepas dari lemari)' : '(Disegel ulang otomatis)'}
+                      </div>
+                      <div>
+                        • Box Tujuan (<span className="font-mono font-bold">{movForm.targetBoxCode || '-'}</span>):{' '}
+                        {movForm.targetType === 'EXISTING_BOX' ? (
+                          <span className="font-mono">{tgtBefore} pcs → {tgtAfter} pcs (Segel lama di-VOID &amp; disegel baru)</span>
+                        ) : (
+                          <span className="font-mono">{movedCount} pcs di {movForm.destCabinetQrOrCode}</span>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {movForm.mode === 'FULL' && (
+                  <div className="space-y-2">
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Segel Baru Sisa Box Asal</label>
-                      <input value={movForm.remainingNewSealCode} onChange={(e) => setMovForm({ ...movForm, remainingNewSealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0004" className="w-full px-2 py-2 rounded-xl border font-mono" />
+                      <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi</label>
+                      <AppSelect
+                        value={movForm.destCabinetQrOrCode}
+                        onValueChange={(val) => setMovForm({ ...movForm, destCabinetQrOrCode: val, level: '', binCode: '' })}
+                        options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
+                        placeholder="-- Pilih Lemari --"
+                      />
                     </div>
+                    {(() => {
+                      const { levelOptions, binOptions } = getCabinetSlotOptions(movForm.destCabinetQrOrCode);
+                      return (
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block font-medium text-slate-600 mb-1">Level Tujuan (Auto)</label>
+                            <AppSelect
+                              isClearable
+                              value={movForm.level}
+                              onValueChange={(val) => setMovForm({ ...movForm, level: val || '' })}
+                              options={levelOptions}
+                              placeholder="Auto"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-medium text-slate-600 mb-1">Bin X-Y Tujuan (Auto)</label>
+                            <AppSelect
+                              isClearable
+                              value={movForm.binCode}
+                              onValueChange={(val) => setMovForm({ ...movForm, binCode: val || '' })}
+                              options={binOptions}
+                              placeholder="Auto"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
-                </>
-              )}
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-bold">Eksekusi Mutasi</button>
-            </form>
-            <WoDetailPanel
-              wo={wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === movForm.woNumber)}
-              title="Detail Work Order (WO-MOV)"
-              emptyText="Pilih WO-MOV aktif untuk melihat detail barang dan lemari tujuan mutasi."
-            />
-          </div>
-        )}
+                )}
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-bold">Simpan Mutasi Lemari</button>
+              </form>
+              <WoDetailPanel
+                wo={selectedMovWo}
+                title="Detail Work Order (WO-MOV)"
+                emptyText="Pilih WO-MOV aktif untuk melihat detail barang dan lemari tujuan mutasi."
+              />
+            </div>
+          );
+        })()}
       </div>
     </DashboardLayout>
   );

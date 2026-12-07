@@ -53,38 +53,38 @@ export default function DashboardLayout({ children }) {
 
   const menuSections = [
     {
-      title: '1. MONITORING',
+      title: 'Monitoring',
       items: [
-        ...(canMonitor ? [{ name: 'Dashboard Operasional', href: '/wms/dashboard', icon: LayoutDashboard }] : []),
-        ...(canMonitor ? [{ name: 'Grid Okupansi Lemari 2D', href: '/wms/grid-2d', icon: Grid }] : []),
+        ...(canMonitor ? [{ name: 'Dashboard', href: '/wms/dashboard', icon: LayoutDashboard }] : []),
+        ...(canMonitor ? [{ name: 'Peta Lemari', href: '/wms/grid-2d', icon: Grid }] : []),
       ],
     },
     {
-      title: '2. ORDER & PERINTAH KERJA',
+      title: 'Order & Work Order',
       items: [
-        ...(canOrders ? [{ name: 'PO, Customer, Sales & WO Center', href: '/wms/orders', icon: ClipboardList }] : []),
+        ...(canOrders ? [{ name: 'Order & WO', href: '/wms/orders', icon: ClipboardList }] : []),
       ],
     },
     {
-      title: '3. EKSEKUSI (COMMAND-DRIVEN)',
+      title: 'Operasional',
       items: [
-        ...(canExecRcv ? [{ name: 'Penerimaan, Hold, QC & Karantina', href: '/wms/exec-receiving', icon: QrCode }] : []),
-        ...(canExecCst ? [{ name: 'Put-Away, Top-Up & Mutasi Vault', href: '/wms/exec-custodian', icon: Layers }] : []),
-        ...(canExecOut ? [{ name: 'Transfer RFID, Hub, Sales & SJ', href: '/wms/exec-outbound', icon: Truck }] : []),
-        ...(canOpname ? [{ name: 'Stock Opname (WO-OPN)', href: '/wms/opname', icon: ClipboardCheck }] : []),
+        ...(canExecRcv ? [{ name: 'Penerimaan & QC', href: '/wms/exec-receiving', icon: QrCode }] : []),
+        ...(canExecCst ? [{ name: 'Penyimpanan Vault', href: '/wms/exec-custodian', icon: Layers }] : []),
+        ...(canExecOut ? [{ name: 'Pengiriman & Penjualan', href: '/wms/exec-outbound', icon: Truck }] : []),
+        ...(canOpname ? [{ name: 'Stock Opname', href: '/wms/opname', icon: ClipboardCheck }] : []),
       ],
     },
     {
-      title: '4. LAPORAN & JEJAK AUDIT',
+      title: 'Laporan & Audit',
       items: [
-        { name: 'Report Stock Card (Pcs & Gram)', href: '/wms/stock-card', icon: FileSpreadsheet },
-        { name: 'Audit Trail & Traceability', href: '/wms/audit', icon: FileText },
+        { name: 'Kartu Stok', href: '/wms/stock-card', icon: FileSpreadsheet },
+        { name: 'Jejak Audit', href: '/wms/audit', icon: FileText },
       ],
     },
     {
-      title: '5. PENGATURAN & MASTER',
+      title: 'Pengaturan',
       items: [
-        ...(canMaster ? [{ name: 'Master 10-Digit, Filter & User', href: '/wms/master', icon: Settings }] : []),
+        ...(canMaster ? [{ name: 'Master Data', href: '/wms/master', icon: Settings }] : []),
       ],
     },
   ].filter((sec) => sec.items.length > 0);

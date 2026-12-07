@@ -40,7 +40,7 @@ const getGridOccupancy2D = async (req, res) => {
       include: {
         location: true,
         boxes: {
-          where: { status: { in: ['IN_VAULT', 'HOLD', 'QUARANTINE'] } },
+          where: { status: { in: ['SEALED', 'IN_VAULT', 'HOLD', 'QUARANTINE'] } },
           include: {
             customer: true,
             items: true,
@@ -55,7 +55,19 @@ const getGridOccupancy2D = async (req, res) => {
       orderBy: [{ warehouseCode: 'asc' }, { code: 'asc' }],
     });
 
-    return sendSuccess(res, cabinets, 'Grid Okupansi 2D berhasil diambil');
+    // Lampirkan level & binCode terbaru dari vault_boxes serta master_cabinets
+    const binRows = await prisma.$queryRaw`SELECT "id", "level", "binCode" FROM "vault_boxes" WHERE "cabinetId" IS NOT NULL`;
+    const binMap = new Map(binRows.map((b) => [b.id, { level: b.level, binCode: b.binCode }]));
+    const enriched = cabinets.map((c) => ({
+      ...c,
+      boxes: (c.boxes || []).map((b) => ({
+        ...b,
+        level: binMap.get(b.id)?.level ?? b.level ?? null,
+        binCode: binMap.get(b.id)?.binCode ?? b.binCode ?? null,
+      })),
+    }));
+
+    return sendSuccess(res, enriched, 'Grid Okupansi 2D berhasil diambil');
   } catch (err) {
     return sendError(res, 'Gagal memuat Grid 2D', 500);
   }
@@ -88,7 +100,7 @@ const getStockCard = async (req, res) => {
 };
 
 const listDeliveryNotes = async (req, res) => {
-  const rows = await prisma.deliveryNote.findMany({ orderBy: { createdAt: 'desc' } });
+  const rows = await prisma.$queryRaw`SELECT * FROM "delivery_notes" ORDER BY "createdAt" DESC`;
   return sendSuccess(res, rows, 'Daftar Surat Jalan berhasil diambil');
 };
 

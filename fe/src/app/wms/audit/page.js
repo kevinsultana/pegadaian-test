@@ -30,9 +30,9 @@ export default function WmsAuditPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <FileText className="w-6 h-6 text-emerald-700" />
-              Audit Trail &amp; Traceability End-to-End (SN ↔ Segel QR ↔ RFID EPC)
+              Jejak Audit &amp; Telusur
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Jejak kronologis immutable terikat Work Order, Outlet, &amp; Scanner ID.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Riwayat kronologis per keping emas, Work Order, segel QR, RFID, outlet, dan scanner.</p>
           </div>
           <div className="flex gap-2 text-xs">
             <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari Serial Number..." className="px-3 py-1.5 rounded-xl border font-mono" />
@@ -41,7 +41,7 @@ export default function WmsAuditPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-          <div className="bg-white p-5 rounded-2xl border space-y-3 max-h-[540px] overflow-y-auto">
+          <div className="bg-white p-5 rounded-2xl border space-y-3 max-h-135 overflow-y-auto">
             <h2 className="text-sm font-bold">Kronologi Keping Emas ({data.items?.length || 0})</h2>
             {(data.items || []).map((it) => (
               <div key={it.id} className="p-3 rounded-xl border space-y-1.5">
@@ -62,8 +62,8 @@ export default function WmsAuditPage() {
             ))}
           </div>
 
-          <div className="bg-white p-5 rounded-2xl border space-y-2 max-h-[540px] overflow-y-auto">
-            <h2 className="text-sm font-bold">Log Audit Trail &amp; Segel VOID</h2>
+          <div className="bg-white p-5 rounded-2xl border space-y-2 max-h-135 overflow-y-auto">
+            <h2 className="text-sm font-bold">Log Aktivitas &amp; Segel Batal</h2>
             {(data.auditTrails || []).map((a) => (
               <div key={a.id} className="py-2 border-b border-slate-100 space-y-0.5">
                 <div className="flex justify-between">

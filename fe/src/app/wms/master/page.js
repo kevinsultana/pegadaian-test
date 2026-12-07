@@ -4,20 +4,108 @@ import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { NumericInput } from '@/components/ui';
-import { Settings, Plus, Save, Pencil, Trash2, X } from 'lucide-react';
+import { NumericInput, AppSelect } from '@/components/ui';
+import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp } from 'lucide-react';
 
-const BRANDS = ['A', 'B', 'C'];
+const ZONE_STYLE_MAP = {
+  V: {
+    card: 'border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/30',
+    badge: 'bg-emerald-100 text-emerald-800',
+    title: 'text-emerald-800',
+  },
+  Q: {
+    card: 'border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/30',
+    badge: 'bg-amber-100 text-amber-800',
+    title: 'text-amber-800',
+  },
+  H: {
+    card: 'border-indigo-200 border-l-4 border-l-indigo-600 bg-indigo-50/30',
+    badge: 'bg-indigo-100 text-indigo-800',
+    title: 'text-indigo-800',
+  },
+};
+
+const FALLBACK_ZONE_STYLES = [
+  {
+    card: 'border-sky-200 border-l-4 border-l-sky-600 bg-sky-50/30',
+    badge: 'bg-sky-100 text-sky-800',
+    title: 'text-sky-800',
+  },
+  {
+    card: 'border-purple-200 border-l-4 border-l-purple-600 bg-purple-50/30',
+    badge: 'bg-purple-100 text-purple-800',
+    title: 'text-purple-800',
+  },
+  {
+    card: 'border-teal-200 border-l-4 border-l-teal-600 bg-teal-50/30',
+    badge: 'bg-teal-100 text-teal-800',
+    title: 'text-teal-800',
+  },
+  {
+    card: 'border-rose-200 border-l-4 border-l-rose-600 bg-rose-50/30',
+    badge: 'bg-rose-100 text-rose-800',
+    title: 'text-rose-800',
+  },
+];
+
+function getZoneCardStyle(zoneType) {
+  const key = String(zoneType || '').toUpperCase();
+  if (ZONE_STYLE_MAP[key]) return ZONE_STYLE_MAP[key];
+  const hash = [...key].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  return FALLBACK_ZONE_STYLES[hash % FALLBACK_ZONE_STYLES.length];
+}
+
+const ALL_AXIS_X = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+const ALL_AXIS_Y = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8) {
+  const count = Math.max(1, Math.min(10, Number(levels) || 4));
+  const map = new Map((Array.isArray(existing) ? existing : []).map((c) => [Number(c.level), c]));
+  return Array.from({ length: count }, (_, idx) => {
+    const lvl = idx + 1;
+    const prev = map.get(lvl);
+    return {
+      level: lvl,
+      widthType: prev?.widthType === 'DOUBLE' ? 'DOUBLE' : 'SINGLE',
+      capacity: Number(prev?.capacity) > 0 ? Number(prev.capacity) : Number(defaultCap) || 8,
+    };
+  });
+}
 
 export default function WmsMasterPage() {
-  const [tab, setTab] = useState('CABINETS'); // CABINETS | DENOMINATIONS | CUSTOMERS | USERS
-  const [master, setMaster] = useState({ cabinets: [], customers: [], locations: [], denominations: [] });
+  const [tab, setTab] = useState('CABINETS'); // CABINETS | MASTER_CABINETS | WAREHOUSES | ZONES | PRODUCTS | DENOMINATIONS | CUSTOMERS | USERS
+  const [master, setMaster] = useState({ cabinets: [], masterCabinets: [], customers: [], suppliers: [], locations: [], denominations: [], zoneTypes: [], products: [], boxes: [], seals: [], rfidTags: [] });
+  const [editingMasterCabId, setEditingMasterCabId] = useState(null);
+  const [masterCabForm, setMasterCabForm] = useState({
+    code: '',
+    name: '',
+    levels: 4,
+    binCols: ['A', 'B', 'C', 'D'],
+    binRows: [1, 2],
+    maxBoxPerLevel: 8,
+    levelConfigs: buildDefaultLevelConfigs(4, [], 8),
+    description: '',
+  });
+  const [boxGenForm, setBoxGenForm] = useState({ count: 10, prefix: 'BOX-' });
+  const [sealGenForm, setSealGenForm] = useState({ count: 20, prefix: 'SEAL-' });
+  const [rfidGenForm, setRfidGenForm] = useState({ count: 50, batchCode: 'BATCH-MASTER-01', locationId: '' });
   const [users, setUsers] = useState([]);
   const [editingRules, setEditingRules] = useState({});
   const [editingDenomId, setEditingDenomId] = useState(null);
   const [denomForm, setDenomForm] = useState({ weightGrams: '', label: '', isActive: true });
+  const [editingZoneCode, setEditingZoneCode] = useState(null);
+  const [zoneForm, setZoneForm] = useState({ code: '', name: '', description: '', isActive: true });
+  const [editingProductCode, setEditingProductCode] = useState(null);
+  const [productForm, setProductForm] = useState({ code: '', name: '', brandName: '' });
+  const [editingSupplierId, setEditingSupplierId] = useState(null);
+  const [supplierForm, setSupplierForm] = useState({ code: '', name: '', contact: '', productCodes: [] });
+  const [editingLocationId, setEditingLocationId] = useState(null);
+  const [editingLocationWh, setEditingLocationWh] = useState('');
+  const [detailLocation, setDetailLocation] = useState(null);
+  const [locationForm, setLocationForm] = useState({ code: '', warehouseCode: '', name: '', type: 'HUB', address: '' });
+  const [expandedCabinets, setExpandedCabinets] = useState({});
 
-  const [cabForm, setCabForm] = useState({ warehouseCode: '10', zoneType: 'V', subZone: '3', productCode: 'A', cabinetNumber: '04', name: '' });
+  const [cabForm, setCabForm] = useState({ masterCabinetId: '', warehouseCode: '10', zoneType: 'V', subZone: '1', cabinetNumber: '01', name: '' });
   const [custForm, setCustForm] = useState({ code: 'CUST-003', name: '', idNumber: '', phone: '' });
   const [userForm, setUserForm] = useState({ userCode: '', username: '', fullName: '', role: 'ROLE_RCV', locationId: '' });
 
@@ -32,8 +120,27 @@ export default function WmsMasterPage() {
         map[c.id] = Array.isArray(c.allowedRules) ? c.allowedRules : [];
       });
       setEditingRules(map);
-      if (m.locations?.[0] && !userForm.locationId) {
-        setUserForm((p) => ({ ...p, locationId: m.locations[0].id }));
+      if (m.locations?.length) {
+        if (!userForm.locationId) {
+          setUserForm((p) => ({ ...p, locationId: m.locations[0].id }));
+        }
+        const nonVirtual = m.locations.filter((l) => l.type !== 'VIRTUAL_TRANSIT');
+        if (nonVirtual[0] && !nonVirtual.some((l) => l.warehouseCode === cabForm.warehouseCode)) {
+          setCabForm((p) => ({ ...p, warehouseCode: nonVirtual[0].warehouseCode }));
+        }
+        if (detailLocation) {
+          const refreshed = m.locations.find((l) => l.id === detailLocation.id);
+          setDetailLocation(refreshed || null);
+        }
+      }
+      if (m.zoneTypes?.length) {
+        const activeZ = m.zoneTypes.filter((z) => z.isActive);
+        if (activeZ[0] && !activeZ.some((z) => z.code === cabForm.zoneType)) {
+          setCabForm((p) => ({ ...p, zoneType: activeZ[0].code }));
+        }
+      }
+      if (m.products?.length && !m.products.some((p) => p.code === cabForm.productCode)) {
+        setCabForm((p) => ({ ...p, productCode: m.products[0].code }));
       }
     } catch {
       showToast.error('Gagal memuat Master Data');
@@ -119,6 +226,251 @@ export default function WmsMasterPage() {
     }
   };
 
+  const resetZoneForm = () => {
+    setEditingZoneCode(null);
+    setZoneForm({ code: '', name: '', description: '', isActive: true });
+  };
+
+  const handleSaveZone = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingZoneCode) {
+        const res = await apiClient.put(`/wms/zone-types/${editingZoneCode}`, zoneForm);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/zone-types', zoneForm);
+        showToast.success(res.message);
+      }
+      resetZoneForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyimpan tipe zona');
+    }
+  };
+
+  const handleToggleZoneActive = async (z) => {
+    try {
+      const res = await apiClient.put(`/wms/zone-types/${z.code}`, { isActive: !z.isActive });
+      showToast.success(res.message);
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal mengubah status tipe zona');
+    }
+  };
+
+  const handleDeleteZone = async (z) => {
+    if (!window.confirm(`Hapus tipe zona ${z.code} (${z.name})?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/zone-types/${z.code}`);
+      showToast.success(res.message);
+      if (editingZoneCode === z.code) resetZoneForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus tipe zona');
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingProductCode(null);
+    setProductForm({ code: '', name: '', brandName: '' });
+  };
+
+  const handleSaveProduct = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingProductCode) {
+        const res = await apiClient.put(`/wms/products/${editingProductCode}`, productForm);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/products', productForm);
+        showToast.success(res.message);
+      }
+      resetProductForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyimpan produk');
+    }
+  };
+
+  const handleDeleteProduct = async (p) => {
+    if (!window.confirm(`Hapus produk ${p.code} (${p.brandName || p.name})?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/products/${p.code}`);
+      showToast.success(res.message);
+      if (editingProductCode === p.code) resetProductForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus produk');
+    }
+  };
+
+  const activeZoneTypes = (master.zoneTypes || []).filter((z) => z.isActive);
+  const productList = master.products || [];
+  const locationList = master.locations || [];
+  const cabinetLocations = locationList.filter((l) => l.type !== 'VIRTUAL_TRANSIT');
+
+  const resetLocationForm = () => {
+    setEditingLocationId(null);
+    setEditingLocationWh('');
+    setLocationForm({ code: '', warehouseCode: '', name: '', type: 'HUB', address: '' });
+  };
+
+  const handleSaveLocation = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingLocationId) {
+        const res = await apiClient.put(`/wms/locations/${editingLocationId}`, locationForm);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/locations', locationForm);
+        showToast.success(res.message);
+      }
+      resetLocationForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyimpan data gudang');
+    }
+  };
+
+  const handleDeleteLocation = async (loc) => {
+    if (!window.confirm(`Hapus gudang WH ${loc.warehouseCode} (${loc.name})?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/locations/${loc.id}`);
+      showToast.success(res.message);
+      if (editingLocationId === loc.id) resetLocationForm();
+      if (detailLocation?.id === loc.id) setDetailLocation(null);
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus gudang');
+    }
+  };
+
+  const resetSupplierForm = () => {
+    setEditingSupplierId(null);
+    setSupplierForm({ code: '', name: '', contact: '', productCodes: [] });
+  };
+
+  const handleSaveSupplier = async (e) => {
+    e.preventDefault();
+    try {
+      if (editingSupplierId) {
+        const res = await apiClient.put(`/wms/suppliers/${editingSupplierId}`, supplierForm);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/suppliers', supplierForm);
+        showToast.success(res.message);
+      }
+      resetSupplierForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyimpan data produsen');
+    }
+  };
+
+  const handleDeleteSupplier = async (s) => {
+    if (!window.confirm(`Hapus produsen ${s.name} (${s.code})?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/suppliers/${s.id}`);
+      showToast.success(res.message);
+      if (editingSupplierId === s.id) resetSupplierForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus produsen');
+    }
+  };
+
+  const resetMasterCabForm = () => {
+    setEditingMasterCabId(null);
+    setMasterCabForm({
+      code: '',
+      name: '',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      levelConfigs: buildDefaultLevelConfigs(4, [], 8),
+      description: '',
+    });
+  };
+
+  const handleSaveMasterCabinet = async (e) => {
+    e.preventDefault();
+    try {
+      if (!masterCabForm.code.trim() || !masterCabForm.name.trim()) {
+        return showToast.error('Kode dan nama master lemari wajib diisi');
+      }
+      if (!masterCabForm.binCols?.length || !masterCabForm.binRows?.length) {
+        return showToast.error('Minimal pilih 1 Axis X dan 1 Axis Y');
+      }
+      const payload = {
+        ...masterCabForm,
+        code: masterCabForm.code.trim().toUpperCase(),
+        name: masterCabForm.name.trim(),
+        levels: Number(masterCabForm.levels) || 4,
+        maxBoxPerLevel: Number(masterCabForm.maxBoxPerLevel) || 8,
+      };
+      if (editingMasterCabId) {
+        const res = await apiClient.put(`/wms/master-cabinets/${editingMasterCabId}`, payload);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/master-cabinets', payload);
+        showToast.success(res.message);
+      }
+      resetMasterCabForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyimpan master lemari');
+    }
+  };
+
+  const handleEditMasterCabinet = (mc) => {
+    setEditingMasterCabId(mc.id);
+    const lvls = Number(mc.levels) || 4;
+    const cap = Number(mc.maxBoxPerLevel) || 8;
+    setMasterCabForm({
+      code: mc.code || '',
+      name: mc.name || '',
+      levels: lvls,
+      binCols: Array.isArray(mc.binCols) && mc.binCols.length ? mc.binCols : ['A', 'B', 'C', 'D'],
+      binRows: Array.isArray(mc.binRows) && mc.binRows.length ? mc.binRows.map(Number) : [1, 2],
+      maxBoxPerLevel: cap,
+      levelConfigs: buildDefaultLevelConfigs(lvls, mc.levelConfigs, cap),
+      description: mc.description || '',
+    });
+  };
+
+  const handleDeleteMasterCabinet = async (mc) => {
+    if (!window.confirm(`Hapus master lemari ${mc.code} (${mc.name})?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/master-cabinets/${mc.id}`);
+      showToast.success(res.message);
+      if (editingMasterCabId === mc.id) resetMasterCabForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menghapus master lemari');
+    }
+  };
+
+  const toggleMasterBinCol = (col) => {
+    setMasterCabForm((prev) => {
+      const exists = prev.binCols.includes(col);
+      const next = exists ? prev.binCols.filter((c) => c !== col) : [...prev.binCols, col];
+      next.sort((a, b) => ALL_AXIS_X.indexOf(a) - ALL_AXIS_X.indexOf(b));
+      return { ...prev, binCols: next };
+    });
+  };
+
+  const toggleMasterBinRow = (row) => {
+    setMasterCabForm((prev) => {
+      const exists = prev.binRows.includes(row);
+      const next = exists ? prev.binRows.filter((r) => r !== row) : [...prev.binRows, row];
+      next.sort((a, b) => a - b);
+      return { ...prev, binRows: next };
+    });
+  };
+
+  const availableMasterCabinets = (master.masterCabinets || []).filter((mc) => !mc.placedCabinetId);
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -126,15 +478,23 @@ export default function WmsMasterPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Settings className="w-6 h-6 text-emerald-700" />
-              Pengaturan &amp; Master Data (Lokasi 10-Digit Opsi 1A, Filter, Customer, User)
+              Pengaturan &amp; Master Data
             </h1>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
-              { id: 'CABINETS', label: 'Lemari 10-Digit & Filter' },
-              { id: 'DENOMINATIONS', label: 'Master Denominasi (Gram)' },
-              { id: 'CUSTOMERS', label: 'Master Customer' },
-              { id: 'USERS', label: 'User & Role' },
+              { id: 'CABINETS', label: 'Penempatan Lemari' },
+              { id: 'MASTER_CABINETS', label: 'Master Lemari' },
+              { id: 'WAREHOUSES', label: 'Gudang (WH)' },
+              { id: 'ZONES', label: 'Tipe Zona' },
+              { id: 'PRODUCTS', label: 'Produk & Merek' },
+              { id: 'DENOMINATIONS', label: 'Denominasi Emas' },
+              { id: 'BOXES', label: 'Box' },
+              { id: 'SEALS', label: 'Segel QR' },
+              { id: 'RFID_TAGS', label: 'Tag RFID' },
+              { id: 'SUPPLIERS', label: 'Produsen' },
+              { id: 'CUSTOMERS', label: 'Nasabah' },
+              { id: 'USERS', label: 'Pengguna & Peran' },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
                 {t.label}
@@ -143,87 +503,1221 @@ export default function WmsMasterPage() {
           </div>
         </div>
 
+        {tab === 'MASTER_CABINETS' && (
+          <div className="space-y-4">
+            <form onSubmit={handleSaveMasterCabinet} className="bg-white p-4 rounded-2xl border space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-slate-800">
+                    {editingMasterCabId ? `Edit Master Lemari (${masterCabForm.code})` : 'Tambah Master Lemari Baru'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Atur unit fisik lemari, jumlah level, koordinat Bin X (A–J) &amp; Y (1–10), serta konfigurasi lebar SINGLE / DOUBLE per level.
+                  </div>
+                </div>
+                {editingMasterCabId && (
+                  <button type="button" onClick={resetMasterCabForm} className="px-3 py-1.5 rounded-lg border text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+                    <X className="w-3.5 h-3.5" /> Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Kode Unit</label>
+                  <input
+                    required
+                    disabled={Boolean(editingMasterCabId)}
+                    value={masterCabForm.code}
+                    onChange={(e) => setMasterCabForm({ ...masterCabForm, code: e.target.value.toUpperCase() })}
+                    placeholder="LEMARI-11"
+                    className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block font-medium text-slate-600 mb-1">Nama Lemari</label>
+                  <input
+                    required
+                    value={masterCabForm.name}
+                    onChange={(e) => setMasterCabForm({ ...masterCabForm, name: e.target.value })}
+                    placeholder="Lemari Fisik 11"
+                    className="w-full px-3 py-2 rounded-xl border"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Jumlah Level (1-10)</label>
+                  <NumericInput
+                    value={masterCabForm.levels}
+                    onValueChange={(val) => {
+                      const lvls = Math.max(1, Math.min(10, Number(val) || 1));
+                      setMasterCabForm((prev) => ({
+                        ...prev,
+                        levels: lvls,
+                        levelConfigs: buildDefaultLevelConfigs(lvls, prev.levelConfigs, prev.maxBoxPerLevel),
+                      }));
+                    }}
+                    placeholder="4"
+                    className="w-full px-3 py-2 rounded-xl border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Maks Box / Level</label>
+                  <NumericInput
+                    value={masterCabForm.maxBoxPerLevel}
+                    onValueChange={(val) => setMasterCabForm({ ...masterCabForm, maxBoxPerLevel: Number(val) || 8 })}
+                    placeholder="8"
+                    className="w-full px-3 py-2 rounded-xl border font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700">Axis X / Kolom Bin (A–J)</span>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-D</button>
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D', 'E'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-E</button>
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ALL_AXIS_X })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-J</button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_AXIS_X.map((col) => {
+                      const active = (masterCabForm.binCols || []).includes(col);
+                      return (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => toggleMasterBinCol(col)}
+                          className={`w-8 h-8 rounded-lg font-mono font-bold border transition ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          {col}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700">Axis Y / Baris Bin (1–10)</span>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-2</button>
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2, 3, 4, 5] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-5</button>
+                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: ALL_AXIS_Y })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-10</button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_AXIS_Y.map((row) => {
+                      const active = (masterCabForm.binRows || []).includes(row);
+                      return (
+                        <button
+                          key={row}
+                          type="button"
+                          onClick={() => toggleMasterBinRow(row)}
+                          className={`w-8 h-8 rounded-lg font-mono font-bold border transition ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          {row}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                <div className="font-semibold text-slate-700">Konfigurasi Per Level (Lebar Single / Double &amp; Kapasitas Box)</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  {(masterCabForm.levelConfigs || []).map((lc) => (
+                    <div key={lc.level} className="p-2.5 rounded-xl bg-white border space-y-1.5">
+                      <div className="font-bold text-slate-800">Level {lc.level}</div>
+                      <AppSelect
+                        value={lc.widthType}
+                        onValueChange={(val) =>
+                          setMasterCabForm((prev) => ({
+                            ...prev,
+                            levelConfigs: prev.levelConfigs.map((item) => (item.level === lc.level ? { ...item, widthType: val } : item)),
+                          }))
+                        }
+                        options={[
+                          { value: 'SINGLE', label: 'Single (1x Lebar)' },
+                          { value: 'DOUBLE', label: 'Double (2x Lebar)' },
+                        ]}
+                      />
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Kapasitas Box</label>
+                        <NumericInput
+                          value={lc.capacity}
+                          onValueChange={(val) =>
+                            setMasterCabForm((prev) => ({
+                              ...prev,
+                              levelConfigs: prev.levelConfigs.map((item) => (item.level === lc.level ? { ...item, capacity: Number(val) || 1 } : item)),
+                            }))
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <input
+                  value={masterCabForm.description}
+                  onChange={(e) => setMasterCabForm({ ...masterCabForm, description: e.target.value })}
+                  placeholder="Catatan / keterangan spesifikasi lemari (opsional)"
+                  className="flex-1 min-w-55 px-3 py-2 rounded-xl border"
+                />
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-semibold flex items-center gap-1.5">
+                  <Save className="w-3.5 h-3.5" /> {editingMasterCabId ? 'Simpan Perubahan' : 'Simpan Master Lemari'}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl border overflow-x-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="p-3">Kode</th>
+                    <th className="p-3">Nama Lemari</th>
+                    <th className="p-3">Level</th>
+                    <th className="p-3">Grid Bin (X × Y)</th>
+                    <th className="p-3">Konfigurasi Level</th>
+                    <th className="p-3">Status Penempatan</th>
+                    <th className="p-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(master.masterCabinets || []).map((mc) => {
+                    const cols = Array.isArray(mc.binCols) ? mc.binCols : [];
+                    const rows = Array.isArray(mc.binRows) ? mc.binRows : [];
+                    const configs = Array.isArray(mc.levelConfigs) ? mc.levelConfigs : [];
+                    return (
+                      <tr key={mc.id} className="hover:bg-slate-50/70">
+                        <td className="p-3 font-mono font-bold text-emerald-800">{mc.code}</td>
+                        <td className="p-3">
+                          <div className="font-semibold text-slate-800">{mc.name}</div>
+                          {mc.description && <div className="text-[11px] text-slate-500">{mc.description}</div>}
+                        </td>
+                        <td className="p-3 font-mono">{mc.levels} level (maks {mc.maxBoxPerLevel} box)</td>
+                        <td className="p-3 font-mono">
+                          {cols[0] || '-'}-{cols[cols.length - 1] || '-'} × {rows[0] || '-'}-{rows[rows.length - 1] || '-'} ({cols.length * rows.length} bin/lvl)
+                        </td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap gap-1">
+                            {configs.map((c) => (
+                              <span key={c.level} className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${c.widthType === 'DOUBLE' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
+                                L{c.level}: {c.widthType === 'DOUBLE' ? '2x' : '1x'} ({c.capacity})
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          {mc.placedCabinetCode ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold text-[11px]">
+                              Terpasang: {mc.placedCabinetCode}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]">
+                              Tersedia
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button type="button" onClick={() => handleEditMasterCabinet(mc)} className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-100 flex items-center gap-1">
+                              <Pencil className="w-3 h-3" /> Edit
+                            </button>
+                            {!mc.placedCabinetId && (
+                              <button type="button" onClick={() => handleDeleteMasterCabinet(mc)} className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 flex items-center gap-1">
+                                <Trash2 className="w-3 h-3" /> Hapus
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {tab === 'CABINETS' && (
           <div className="space-y-4">
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (!cabForm.masterCabinetId) {
+                  return showToast.error('Pilih unit Master Lemari yang akan ditempatkan');
+                }
                 try {
                   const res = await apiClient.post('/wms/cabinets', cabForm);
                   showToast.success(res.message);
+                  setCabForm((prev) => ({ ...prev, masterCabinetId: '', name: '' }));
                   loadData();
                 } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal buat lemari');
+                  showToast.error(err.response?.data?.message || 'Gagal menempatkan lemari');
                 }
               }}
               className="bg-white p-4 rounded-2xl border space-y-3 text-xs"
             >
-              <div className="font-bold text-slate-800">Tambah Lemari Baru (Kode 10-Digit Opsi 1A)</div>
+              <div>
+                <div className="font-bold text-slate-800">Tempatkan Master Lemari ke Gudang &amp; Zona</div>
+                <div className="text-[11px] text-slate-500">
+                  Pilih unit fisik dari Master Lemari lalu tentukan Gudang (WH), Tipe Zona, Sub-Zona, dan Nomor Lemari. Filter merek &amp; berat diatur per lemari di kartu bawah.
+                </div>
+              </div>
               <div className="grid grid-cols-2 md:grid-cols-7 gap-2 items-end">
+                <div className="col-span-2">
+                  <label className="block font-medium text-slate-600 mb-1">Unit Master Lemari</label>
+                  <AppSelect
+                    value={cabForm.masterCabinetId}
+                    onValueChange={(val) => {
+                      const picked = availableMasterCabinets.find((mc) => mc.id === val);
+                      setCabForm({
+                        ...cabForm,
+                        masterCabinetId: val,
+                        name: cabForm.name || picked?.name || '',
+                      });
+                    }}
+                    options={availableMasterCabinets.map((mc) => ({
+                      value: mc.id,
+                      label: `${mc.code} — ${mc.name} (${mc.levels} Lvl, ${(mc.binCols || []).join('')})`,
+                    }))}
+                    placeholder={availableMasterCabinets.length ? '-- Pilih Master Lemari Tersedia --' : 'Semua Master Lemari sudah terpasang'}
+                  />
+                </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Gudang (WH)</label>
-                  <select value={cabForm.warehouseCode} onChange={(e) => setCabForm({ ...cabForm, warehouseCode: e.target.value })} className="w-full px-2 py-2 rounded-xl border"><option value="10">WH 10</option><option value="20">WH 20</option></select>
+                  <AppSelect
+                    value={cabForm.warehouseCode}
+                    onValueChange={(val) => setCabForm({ ...cabForm, warehouseCode: val })}
+                    options={cabinetLocations.map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Tipe Zona</label>
-                  <select value={cabForm.zoneType} onChange={(e) => setCabForm({ ...cabForm, zoneType: e.target.value })} className="w-full px-2 py-2 rounded-xl border"><option value="V">V (Vault)</option><option value="Q">Q (Quarantine)</option><option value="H">H (Hub)</option></select>
+                  <AppSelect
+                    value={cabForm.zoneType}
+                    onValueChange={(val) => setCabForm({ ...cabForm, zoneType: val })}
+                    options={activeZoneTypes.map((z) => ({ value: z.code, label: `${z.code} — ${z.name}` }))}
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Sub-Zona (1-9)</label>
-                  <input value={cabForm.subZone} onChange={(e) => setCabForm({ ...cabForm, subZone: e.target.value })} placeholder="3" className="w-full px-2 py-2 rounded-xl border font-mono" />
-                </div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Produk</label>
-                  <select value={cabForm.productCode} onChange={(e) => setCabForm({ ...cabForm, productCode: e.target.value })} className="w-full px-2 py-2 rounded-xl border"><option value="A">Produk A</option><option value="B">Produk B</option><option value="C">Produk C</option></select>
+                  <input value={cabForm.subZone} onChange={(e) => setCabForm({ ...cabForm, subZone: e.target.value })} placeholder="1" className="w-full px-2 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">No. Lemari (2 digit)</label>
-                  <input value={cabForm.cabinetNumber} onChange={(e) => setCabForm({ ...cabForm, cabinetNumber: e.target.value })} placeholder="04" className="w-full px-2 py-2 rounded-xl border font-mono" />
+                  <input value={cabForm.cabinetNumber} onChange={(e) => setCabForm({ ...cabForm, cabinetNumber: e.target.value })} placeholder="01" className="w-full px-2 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nama Lemari</label>
-                  <input value={cabForm.name} onChange={(e) => setCabForm({ ...cabForm, name: e.target.value })} placeholder="Lemari Vault 04" className="w-full px-2 py-2 rounded-xl border" />
+                  <label className="block font-medium text-slate-600 mb-1">Nama Lemari di Zona</label>
+                  <input value={cabForm.name} onChange={(e) => setCabForm({ ...cabForm, name: e.target.value })} placeholder="Lemari Vault 01" className="w-full px-2 py-2 rounded-xl border" />
                 </div>
-                <button type="submit" className="px-3 py-2 rounded-xl bg-emerald-700 text-white font-semibold flex items-center justify-center gap-1"><Plus className="w-3.5 h-3.5" /> Buat</button>
+                <button type="submit" disabled={!availableMasterCabinets.length} className="col-span-2 md:col-span-7 lg:col-span-1 px-3 py-2 rounded-xl bg-emerald-700 text-white font-semibold flex items-center justify-center gap-1 disabled:opacity-50"><Plus className="w-3.5 h-3.5" /> Tempatkan</button>
               </div>
             </form>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              {(master.cabinets || []).map((cab) => (
-                <div key={cab.id} className="bg-white p-4 rounded-2xl border space-y-2.5">
-                  <div className="flex justify-between items-center border-b pb-2">
-                    <div>
-                      <div className="font-mono font-bold text-sm text-emerald-700">{cab.code} ({cab.locationCode10})</div>
-                      <div className="text-slate-600">{cab.name} • QR: {cab.qrCode}</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-start">
+              {(master.cabinets || []).map((cab) => {
+                const style = getZoneCardStyle(cab.zoneType);
+                const zoneMeta = (master.zoneTypes || []).find((z) => z.code === cab.zoneType);
+                const isExpanded = Boolean(expandedCabinets[cab.id]);
+                const rules = editingRules[cab.id] || [];
+                const activeSummary =
+                  rules.length > 0
+                    ? rules.map((r) => `Merk ${r.brand} (${(r.weights || []).length})`).join(', ')
+                    : 'Belum ada aturan dipilih';
+
+                return (
+                  <div key={cab.id} className={`p-4 rounded-2xl border space-y-2.5 ${style.card}`}>
+                    <div className="flex justify-between items-start gap-2 border-b border-slate-200/80 pb-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`font-bold text-sm ${style.title}`}>
+                            {cab.name}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${style.badge}`}>
+                            Zona {cab.zoneType}{zoneMeta ? ` • ${zoneMeta.name}` : ''}
+                          </span>
+                        </div>
+                        <div className="text-slate-600 font-mono mt-0.5">{cab.code} ({cab.locationCode10}) • QR: {cab.qrCode}</div>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          const res = await apiClient.put(`/wms/cabinets/${cab.id}/filter`, { allowedRules: editingRules[cab.id] || [] });
+                          showToast.success(res.message);
+                          loadData();
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Save className="w-3 h-3" /> Simpan Filter
+                      </button>
                     </div>
+
                     <button
-                      onClick={async () => {
-                        const res = await apiClient.put(`/wms/cabinets/${cab.id}/filter`, { allowedRules: editingRules[cab.id] || [] });
-                        showToast.success(res.message);
-                        loadData();
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-semibold inline-flex items-center gap-1"
+                      type="button"
+                      onClick={() => setExpandedCabinets((prev) => ({ ...prev, [cab.id]: !prev[cab.id] }))}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 hover:bg-white border border-slate-200 text-left transition"
                     >
-                      <Save className="w-3 h-3" /> Simpan Filter
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-800">Filter Merk &amp; Denominasi</span>
+                        <span className="ml-2 text-[11px] text-slate-500 truncate">{activeSummary}</span>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
+                        {isExpanded ? (
+                          <>
+                            Tutup <ChevronUp className="w-3.5 h-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            Atur <ChevronDown className="w-3.5 h-3.5" />
+                          </>
+                        )}
+                      </span>
                     </button>
-                  </div>
-                  {BRANDS.map((b) => (
-                    <div key={b} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-2 rounded-xl bg-slate-50 border">
-                      <span className="font-bold shrink-0">Merk {b}</span>
-                      <div className="flex flex-wrap gap-1.5 justify-end">
-                        {activeWeights.length > 0 ? activeWeights.map((w) => (
-                          <label key={w} className="inline-flex items-center gap-1 px-2 py-0.5 bg-white rounded border cursor-pointer">
-                            <input type="checkbox" checked={isChecked(cab.id, b, w)} onChange={() => toggleRule(cab.id, b, w)} />
-                            <span>{w.toLocaleString('id-ID')}g</span>
-                          </label>
+
+                    {isExpanded && (
+                      <div className="space-y-2 pt-1">
+                        {productList.length > 0 ? productList.map((p) => (
+                          <div key={p.code} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-2 rounded-xl bg-white border">
+                            <span className="font-bold shrink-0">Merk {p.code} <span className="font-normal text-slate-500">({p.brandName || p.name})</span></span>
+                            <div className="flex flex-wrap gap-1.5 justify-end">
+                              {activeWeights.length > 0 ? activeWeights.map((w) => (
+                                <label key={w} className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-50 rounded border cursor-pointer">
+                                  <input type="checkbox" checked={isChecked(cab.id, p.code, w)} onChange={() => toggleRule(cab.id, p.code, w)} />
+                                  <span>{w.toLocaleString('id-ID')}g</span>
+                                </label>
+                              )) : (
+                                <span className="text-slate-400 italic">Belum ada denominasi aktif</span>
+                              )}
+                            </div>
+                          </div>
                         )) : (
-                          <span className="text-slate-400 italic">Belum ada denominasi aktif</span>
+                          <div className="text-slate-400 italic p-2">Belum ada master produk</div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {tab === 'WAREHOUSES' && (
+          <div className="space-y-6 text-xs">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              <form onSubmit={handleSaveLocation} className="bg-white p-5 rounded-2xl border space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold">{editingLocationId ? 'Edit Gudang (WH)' : 'Tambah Gudang Baru'}</h2>
+                  {editingLocationId && (
+                    <button type="button" onClick={resetLocationForm} className="text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 text-[11px]">
+                      <X className="w-3.5 h-3.5" /> Batal
+                    </button>
+                  )}
                 </div>
-              ))}
+                {editingLocationWh === '10' && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px]">
+                    Gudang Vault Utama (WH 10) adalah master default wajib. Anda dapat memperbarui nama lokasi dan alamatnya.
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Kode WH</label>
+                    <input
+                      required
+                      disabled={editingLocationWh === '10'}
+                      value={locationForm.warehouseCode}
+                      onChange={(e) => setLocationForm({ ...locationForm, warehouseCode: e.target.value })}
+                      placeholder="Contoh: 20"
+                      className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Tipe Gudang</label>
+                    <AppSelect
+                      isDisabled={editingLocationWh === '10'}
+                      isSearchable={false}
+                      value={locationForm.type}
+                      onValueChange={(val) => setLocationForm({ ...locationForm, type: val })}
+                      options={[
+                        { value: 'VAULT', label: 'VAULT' },
+                        { value: 'HUB', label: 'HUB' },
+                        { value: 'VIRTUAL_TRANSIT', label: 'VIRTUAL_TRANSIT' },
+                      ]}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Kode Lokasi / Outlet</label>
+                  <input
+                    required
+                    disabled={editingLocationWh === '10'}
+                    value={locationForm.code}
+                    onChange={(e) => setLocationForm({ ...locationForm, code: e.target.value.toUpperCase() })}
+                    placeholder="Contoh: OUTLET-HUB"
+                    className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nama Lokasi</label>
+                  <input
+                    required
+                    value={locationForm.name}
+                    onChange={(e) => setLocationForm({ ...locationForm, name: e.target.value })}
+                    placeholder="Contoh: Warehouse 20 — Hub Jakarta"
+                    className="w-full px-3 py-2 rounded-xl border"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Alamat Lengkap</label>
+                  <textarea
+                    rows={3}
+                    value={locationForm.address}
+                    onChange={(e) => setLocationForm({ ...locationForm, address: e.target.value })}
+                    placeholder="Alamat lengkap lokasi gudang"
+                    className="w-full px-3 py-2 rounded-xl border"
+                  />
+                </div>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                  <Save className="w-3.5 h-3.5" />
+                  {editingLocationId ? 'Simpan Perubahan' : 'Tambah Gudang'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-2 space-y-4">
+                <div className="bg-white rounded-2xl border overflow-hidden">
+                  <table className="w-full text-left">
+                    <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                      <tr>
+                        <th className="px-4 py-3">Kode WH</th>
+                        <th className="px-4 py-3">Nama Lokasi</th>
+                        <th className="px-4 py-3">Tipe</th>
+                        <th className="px-4 py-3">Alamat</th>
+                        <th className="px-4 py-3 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {locationList.map((loc) => {
+                        const isDefault = loc.warehouseCode === '10';
+                        return (
+                          <tr key={loc.id} className={detailLocation?.id === loc.id ? 'bg-emerald-50/50' : ''}>
+                            <td className="px-4 py-3 font-mono font-bold text-emerald-700">
+                              WH {loc.warehouseCode}
+                              <div className="text-[10px] font-normal text-slate-500">{loc.code}</div>
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-800">
+                              {loc.name}
+                              {isDefault && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Default</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">{loc.type}</span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 max-w-50 truncate">{loc.address || '-'}</td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailLocation(loc)}
+                                  className="px-2.5 py-1 rounded-lg border text-emerald-700 border-emerald-200 hover:bg-emerald-50 inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" /> Detail
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingLocationId(loc.id);
+                                    setEditingLocationWh(loc.warehouseCode);
+                                    setLocationForm({
+                                      code: loc.code,
+                                      warehouseCode: loc.warehouseCode,
+                                      name: loc.name,
+                                      type: loc.type,
+                                      address: loc.address || '',
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                                >
+                                  <Pencil className="w-3 h-3" /> Edit
+                                </button>
+                                {!isDefault && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteLocation(loc)}
+                                    className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                                  >
+                                    <Trash2 className="w-3 h-3" /> Hapus
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {detailLocation && (
+                  <div className="bg-white p-5 rounded-2xl border space-y-3">
+                    <div className="flex items-center justify-between border-b pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-emerald-700" />
+                        <h3 className="text-sm font-bold text-slate-900">Detail Gudang WH {detailLocation.warehouseCode}</h3>
+                      </div>
+                      <button type="button" onClick={() => setDetailLocation(null)} className="text-slate-400 hover:text-slate-700">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-xl bg-slate-50 border">
+                        <div className="text-[10px] text-slate-500">Kode Lokasi &amp; WH</div>
+                        <div className="font-mono font-bold text-emerald-700 mt-0.5">{detailLocation.code} (WH {detailLocation.warehouseCode})</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border">
+                        <div className="text-[10px] text-slate-500">Nama Lokasi</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">{detailLocation.name}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border">
+                        <div className="text-[10px] text-slate-500">Tipe Gudang</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">{detailLocation.type}</div>
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border">
+                      <div className="text-[10px] text-slate-500">Alamat Lokasi</div>
+                      <div className="text-slate-800 mt-0.5">{detailLocation.address || 'Belum ada alamat tercatat.'}</div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <div className="text-[10px] text-emerald-700">Jumlah Lemari</div>
+                        <div className="font-mono font-bold text-sm text-emerald-900">{detailLocation._count?.cabinets ?? 0}</div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
+                        <div className="text-[10px] text-sky-700">Jumlah Pengguna</div>
+                        <div className="font-mono font-bold text-sm text-sky-900">{detailLocation._count?.users ?? 0}</div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
+                        <div className="text-[10px] text-indigo-700">Pool Tag RFID</div>
+                        <div className="font-mono font-bold text-sm text-indigo-900">{detailLocation._count?.rfidTags ?? 0}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'ZONES' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form onSubmit={handleSaveZone} className="bg-white p-5 rounded-2xl border space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold">{editingZoneCode ? 'Edit Tipe Zona' : 'Tambah Tipe Zona'}</h2>
+                {editingZoneCode && (
+                  <button type="button" onClick={resetZoneForm} className="text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 text-[11px]">
+                    <X className="w-3.5 h-3.5" /> Batal
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Kode Zona</label>
+                <input
+                  required
+                  disabled={Boolean(editingZoneCode)}
+                  maxLength={5}
+                  value={zoneForm.code}
+                  onChange={(e) => setZoneForm({ ...zoneForm, code: e.target.value.toUpperCase() })}
+                  placeholder="Contoh: V, Q, H, S"
+                  className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nama Tipe Zona</label>
+                <input
+                  required
+                  value={zoneForm.name}
+                  onChange={(e) => setZoneForm({ ...zoneForm, name: e.target.value })}
+                  placeholder="Contoh: Vault Utama"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Keterangan (Opsional)</label>
+                <input
+                  value={zoneForm.description}
+                  onChange={(e) => setZoneForm({ ...zoneForm, description: e.target.value })}
+                  placeholder="Deskripsi fungsi zona"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={zoneForm.isActive}
+                  onChange={(e) => setZoneForm({ ...zoneForm, isActive: e.target.checked })}
+                />
+                Aktif (Tampilkan di pilihan lemari)
+              </label>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Save className="w-3.5 h-3.5" />
+                {editingZoneCode ? 'Simpan Perubahan' : 'Tambah Tipe Zona'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Kode</th>
+                    <th className="px-4 py-3">Nama Zona</th>
+                    <th className="px-4 py-3">Keterangan</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(master.zoneTypes || []).map((z) => (
+                    <tr key={z.code}>
+                      <td className="px-4 py-3 font-mono font-bold text-emerald-700">{z.code}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-800">{z.name}</td>
+                      <td className="px-4 py-3 text-slate-600">{z.description || '-'}</td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleZoneActive(z)}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${z.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}
+                        >
+                          {z.isActive ? 'AKTIF' : 'NONAKTIF'}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingZoneCode(z.code);
+                              setZoneForm({ code: z.code, name: z.name, description: z.description || '', isActive: Boolean(z.isActive) });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteZone(z)}
+                            className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" /> Hapus
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {(master.zoneTypes || []).length === 0 && (
+                    <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-400">Belum ada tipe zona.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === 'PRODUCTS' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form onSubmit={handleSaveProduct} className="bg-white p-5 rounded-2xl border space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold">{editingProductCode ? 'Edit Produk & Merek' : 'Tambah Produk Baru'}</h2>
+                {editingProductCode && (
+                  <button type="button" onClick={resetProductForm} className="text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 text-[11px]">
+                    <X className="w-3.5 h-3.5" /> Batal
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Kode Produk</label>
+                <input
+                  required
+                  disabled={Boolean(editingProductCode)}
+                  maxLength={5}
+                  value={productForm.code}
+                  onChange={(e) => setProductForm({ ...productForm, code: e.target.value.toUpperCase() })}
+                  placeholder="Contoh: A, B, C, D"
+                  className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nama Produk</label>
+                <input
+                  required
+                  value={productForm.name}
+                  onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                  placeholder="Contoh: Merk A - Logam Mulia ANTAM"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nama Merek</label>
+                <input
+                  required
+                  value={productForm.brandName}
+                  onChange={(e) => setProductForm({ ...productForm, brandName: e.target.value })}
+                  placeholder="Contoh: Merk A (ANTAM)"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Save className="w-3.5 h-3.5" />
+                {editingProductCode ? 'Simpan Perubahan' : 'Tambah Produk'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Kode</th>
+                    <th className="px-4 py-3">Nama Produk</th>
+                    <th className="px-4 py-3">Merek</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {productList.map((p) => (
+                    <tr key={p.code}>
+                      <td className="px-4 py-3 font-mono font-bold text-emerald-700">{p.code}</td>
+                      <td className="px-4 py-3 text-slate-800">{p.name}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-700">{p.brandName}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProductCode(p.code);
+                              setProductForm({ code: p.code, name: p.name, brandName: p.brandName });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(p)}
+                            className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" /> Hapus
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {productList.length === 0 && (
+                    <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">Belum ada data produk.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === 'BOXES' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await apiClient.post('/wms/boxes/generate', boxGenForm);
+                  showToast.success(res.message);
+                  loadData();
+                } catch (err) {
+                  showToast.error(err.response?.data?.message || 'Gagal generate Box');
+                }
+              }}
+              className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
+            >
+              <h2 className="text-sm font-bold">Generate Batch Master Box</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Jumlah Box Tambahan</label>
+                <NumericInput min={1} max={500} required value={boxGenForm.count} onValueChange={(val) => setBoxGenForm({ ...boxGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Prefix Kode Box</label>
+                <input required value={boxGenForm.prefix} onChange={(e) => setBoxGenForm({ ...boxGenForm, prefix: e.target.value.toUpperCase() })} placeholder="BOX-" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Plus className="w-3.5 h-3.5" /> Generate Box
+              </button>
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
+                <div>Total Box: <b>{(master.boxes || []).length}</b></div>
+                <div>Tersedia (EMPTY): <b className="text-emerald-700">{(master.boxes || []).filter((b) => b.status === 'EMPTY').length}</b></div>
+                <div>Terpakai: <b className="text-amber-700">{(master.boxes || []).filter((b) => b.status !== 'EMPTY').length}</b></div>
+              </div>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <div className="max-h-130 overflow-y-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] sticky top-0">
+                    <tr>
+                      <th className="px-4 py-3">Kode Box</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Lemari / Segel</th>
+                      <th className="px-4 py-3">Isi</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(master.boxes || []).map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-4 py-2.5 font-mono font-bold text-emerald-700">{b.boxCode}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${b.status === 'EMPTY' ? 'bg-slate-100 text-slate-700' : 'bg-emerald-100 text-emerald-800'}`}>
+                            {b.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px]">
+                          {b.cabinet?.code || '-'} {b.seals?.[0]?.sealCode ? `• ${b.seals[0].sealCode}` : ''}
+                        </td>
+                        <td className="px-4 py-2.5">{b._count?.items || 0} pcs</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {b.status === 'EMPTY' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Hapus ${b.boxCode}?`)) return;
+                                try {
+                                  const res = await apiClient.delete(`/wms/boxes/${b.id}`);
+                                  showToast.success(res.message);
+                                  loadData();
+                                } catch (err) {
+                                  showToast.error(err.response?.data?.message || 'Gagal menghapus box');
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'SEALS' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await apiClient.post('/wms/seals/generate', sealGenForm);
+                  showToast.success(res.message);
+                  loadData();
+                } catch (err) {
+                  showToast.error(err.response?.data?.message || 'Gagal generate Segel QR');
+                }
+              }}
+              className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
+            >
+              <h2 className="text-sm font-bold">Generate Batch Segel QR</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Jumlah Segel Tambahan</label>
+                <NumericInput min={1} max={500} required value={sealGenForm.count} onValueChange={(val) => setSealGenForm({ ...sealGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Prefix Kode Segel</label>
+                <input required value={sealGenForm.prefix} onChange={(e) => setSealGenForm({ ...sealGenForm, prefix: e.target.value.toUpperCase() })} placeholder="SEAL-" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Plus className="w-3.5 h-3.5" /> Generate Segel QR
+              </button>
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
+                <div>Total Segel: <b>{(master.seals || []).length}</b></div>
+                <div>UNUSED: <b className="text-emerald-700">{(master.seals || []).filter((s) => s.status === 'UNUSED').length}</b></div>
+                <div>ACTIVE / HOLD: <b className="text-amber-700">{(master.seals || []).filter((s) => ['ACTIVE', 'HOLD_ACTIVE'].includes(s.status)).length}</b></div>
+                <div>VOID (Rusak): <b className="text-rose-700">{(master.seals || []).filter((s) => s.status === 'VOID').length}</b></div>
+              </div>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <div className="max-h-130 overflow-y-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] sticky top-0">
+                    <tr>
+                      <th className="px-4 py-3">Kode Segel</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">No. WO</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(master.seals || []).map((s) => (
+                      <tr key={s.id}>
+                        <td className="px-4 py-2.5 font-mono font-bold text-emerald-700">{s.sealCode}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.status === 'UNUSED'
+                            ? 'bg-slate-100 text-slate-700'
+                            : s.status === 'VOID'
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                            }`}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px]">{s.woNumber || '-'}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {s.status === 'UNUSED' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Hapus ${s.sealCode}?`)) return;
+                                try {
+                                  const res = await apiClient.delete(`/wms/seals/${s.id}`);
+                                  showToast.success(res.message);
+                                  loadData();
+                                } catch (err) {
+                                  showToast.error(err.response?.data?.message || 'Gagal menghapus segel');
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'RFID_TAGS' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await apiClient.post('/wms/rfid-tags/generate', rfidGenForm);
+                  showToast.success(res.message);
+                  loadData();
+                } catch (err) {
+                  showToast.error(err.response?.data?.message || 'Gagal generate Tag RFID');
+                }
+              }}
+              className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
+            >
+              <h2 className="text-sm font-bold">Generate Batch Tag RFID</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Jumlah Tag Tambahan</label>
+                <NumericInput min={1} max={1000} required value={rfidGenForm.count} onValueChange={(val) => setRfidGenForm({ ...rfidGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Kode Batch</label>
+                <input required value={rfidGenForm.batchCode} onChange={(e) => setRfidGenForm({ ...rfidGenForm, batchCode: e.target.value.toUpperCase() })} placeholder="BATCH-MASTER-01" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Lokasi Gudang</label>
+                <AppSelect
+                  value={rfidGenForm.locationId}
+                  onValueChange={(val) => setRfidGenForm({ ...rfidGenForm, locationId: val })}
+                  options={locationList.map((l) => ({ value: l.id, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+                  placeholder="Default Hub (WH 20)"
+                />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Plus className="w-3.5 h-3.5" /> Generate Tag RFID
+              </button>
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
+                <div>Total Tag: <b>{(master.rfidTags || []).length}</b></div>
+                <div>AVAILABLE: <b className="text-emerald-700">{(master.rfidTags || []).filter((t) => t.status === 'AVAILABLE').length}</b></div>
+                <div>ASSIGNED: <b className="text-indigo-700">{(master.rfidTags || []).filter((t) => t.status === 'ASSIGNED').length}</b></div>
+              </div>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <div className="max-h-130 overflow-y-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] sticky top-0">
+                    <tr>
+                      <th className="px-4 py-3">EPC Tag RFID</th>
+                      <th className="px-4 py-3">Batch</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Keping Terpasang</th>
+                      <th className="px-4 py-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(master.rfidTags || []).slice(0, 100).map((t) => (
+                      <tr key={t.id}>
+                        <td className="px-4 py-2 font-mono font-bold text-indigo-700">{t.epc}</td>
+                        <td className="px-4 py-2 font-mono text-[11px]">{t.batchCode}</td>
+                        <td className="px-4 py-2">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${t.status === 'AVAILABLE' ? 'bg-slate-100 text-slate-700' : 'bg-indigo-100 text-indigo-800'}`}>
+                            {t.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 font-mono text-[11px]">{t.assignedItemId || '-'}</td>
+                        <td className="px-4 py-2 text-right">
+                          {t.status === 'AVAILABLE' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Hapus tag ${t.epc}?`)) return;
+                                try {
+                                  const res = await apiClient.delete(`/wms/rfid-tags/${t.id}`);
+                                  showToast.success(res.message);
+                                  loadData();
+                                } catch (err) {
+                                  showToast.error(err.response?.data?.message || 'Gagal menghapus tag');
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {(master.rfidTags || []).length > 100 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-2.5 text-center text-slate-500 bg-slate-50">
+                          Menampilkan 100 dari {(master.rfidTags || []).length} Tag RFID.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'SUPPLIERS' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+            <form onSubmit={handleSaveSupplier} className="bg-white p-5 rounded-2xl border space-y-3 h-fit">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold">{editingSupplierId ? 'Edit Produsen Emas' : 'Tambah Produsen Baru'}</h2>
+                {editingSupplierId && (
+                  <button type="button" onClick={resetSupplierForm} className="text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 text-[11px]">
+                    <X className="w-3.5 h-3.5" /> Batal
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Kode Produsen</label>
+                <input
+                  required
+                  value={supplierForm.code}
+                  onChange={(e) => setSupplierForm({ ...supplierForm, code: e.target.value.toUpperCase() })}
+                  placeholder="Contoh: SUP-ANTAM"
+                  className="w-full px-3 py-2 rounded-xl border font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nama Produsen / Supplier</label>
+                <input
+                  required
+                  value={supplierForm.name}
+                  onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })}
+                  placeholder="Contoh: PT Aneka Tambang Tbk (ANTAM)"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Kontak / Telepon (Opsional)</label>
+                <input
+                  value={supplierForm.contact}
+                  onChange={(e) => setSupplierForm({ ...supplierForm, contact: e.target.value })}
+                  placeholder="021-xxxxxxx / email"
+                  className="w-full px-3 py-2 rounded-xl border"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Merek Produk yang Disediakan</label>
+                <AppSelect
+                  isMulti
+                  value={supplierForm.productCodes}
+                  onValueChange={(vals) => setSupplierForm({ ...supplierForm, productCodes: vals })}
+                  options={productList.map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }))}
+                  placeholder="Pilih merek produk..."
+                />
+              </div>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
+                <Save className="w-3.5 h-3.5" />
+                {editingSupplierId ? 'Simpan Perubahan' : 'Tambah Produsen'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3">Kode</th>
+                    <th className="px-4 py-3">Nama Produsen</th>
+                    <th className="px-4 py-3">Merek Terikat</th>
+                    <th className="px-4 py-3">Kontak</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(master.suppliers || []).map((s) => (
+                    <tr key={s.id}>
+                      <td className="px-4 py-3 font-mono font-bold text-emerald-700">{s.code}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-800">{s.name}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {(s.productCodes || []).length > 0 ? (s.productCodes || []).map((code) => (
+                            <span key={code} className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] font-bold">
+                              {code}
+                            </span>
+                          )) : (
+                            <span className="text-slate-400 italic text-[11px]">Semua merek</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{s.contact || '-'}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSupplierId(s.id);
+                              setSupplierForm({ code: s.code, name: s.name, contact: s.contact || '', productCodes: s.productCodes || [] });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSupplier(s)}
+                            className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" /> Hapus
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {(master.suppliers || []).length === 0 && (
+                    <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-400">Belum ada data produsen emas.</td></tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         )}

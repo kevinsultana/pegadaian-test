@@ -21,6 +21,7 @@ async function main() {
   await prisma.procurementOrder.deleteMany();
   await prisma.documentSequence.deleteMany();
   await prisma.cabinet.deleteMany();
+  await prisma.zoneType.deleteMany();
   await prisma.goldDenomination.deleteMany();
   await prisma.skuMaster.deleteMany();
   await prisma.product.deleteMany();
@@ -137,6 +138,14 @@ async function main() {
     data: [
       { code: 'CUST-001', name: 'Budi Santoso', idNumber: '3175010101850001', phone: '081234567890' },
       { code: 'CUST-002', name: 'Siti Aminah', idNumber: '3174020202880002', phone: '081298765432' },
+    ],
+  });
+
+  await prisma.zoneType.createMany({
+    data: [
+      { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
+      { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
+      { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
     ],
   });
 

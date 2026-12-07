@@ -5,6 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
+import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { ClipboardCheck, CheckCircle2 } from 'lucide-react';
 
@@ -73,19 +74,21 @@ export default function WmsOpnamePage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <ClipboardCheck className="w-6 h-6 text-emerald-700" />
-            Stock Opname Terperintah (WO-OPN — QR Vault &amp; Bulk RFID Hub)
+            Stock Opname
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">Wajib memilih nomor perintah WO-OPN aktif sebelum melakukan scan opname.</p>
+          <p className="text-xs text-slate-500 mt-0.5">Pilih WO-OPN aktif sebelum memindai segel QR Vault atau RFID Hub.</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           <form onSubmit={handleSubmit} className="bg-white p-5 rounded-2xl border space-y-3">
             <div>
               <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Stock Opname (WO-OPN Aktif)</label>
-              <select required value={woNumber} onChange={(e) => setWoNumber(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                <option value="">-- Pilih WO-OPN Aktif --</option>
-                {wos.map((w) => <option key={w.id} value={w.woNumber}>{w.woNumber} (WH {w.whCode})</option>)}
-              </select>
+              <AppSelect
+                value={woNumber}
+                onValueChange={(val) => setWoNumber(val)}
+                options={wos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (WH ${w.whCode})` }))}
+                placeholder="-- Pilih WO-OPN Aktif --"
+              />
             </div>
             <div>
               <label className="block font-medium text-slate-600 mb-1">Mode Pemindaian Opname</label>
@@ -96,9 +99,12 @@ export default function WmsOpnamePage() {
             </div>
             <div>
               <label className="block font-medium text-slate-600 mb-1">Scan QR / Pilih Lemari Target</label>
-              <select value={cabinetCode} onChange={(e) => setCabinetCode(e.target.value)} className="w-full px-3 py-2 rounded-xl border font-mono">
-                {cabinets.map((c) => <option key={c.id} value={c.code}>{c.code} ({c.qrCode})</option>)}
-              </select>
+              <AppSelect
+                value={cabinetCode}
+                onValueChange={(val) => setCabinetCode(val)}
+                options={cabinets.map((c) => ({ value: c.code, label: `${c.code} (${c.qrCode})` }))}
+                placeholder="-- Pilih Lemari --"
+              />
             </div>
             <div>
               <label className="block font-medium text-slate-600 mb-1">
@@ -106,7 +112,7 @@ export default function WmsOpnamePage() {
               </label>
               <textarea rows={5} value={scannedText} onChange={(e) => setScannedText(e.target.value)} placeholder="1 kode per baris" className="w-full px-3 py-2 rounded-xl border font-mono" />
             </div>
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Eksekusi Opname (WO-OPN)</button>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Simpan Hasil Opname</button>
           </form>
 
           <div className="space-y-4">
@@ -126,7 +132,7 @@ export default function WmsOpnamePage() {
                 <div>Match: {op.matchedCodes?.length || 0} | Missing: {op.missingCodes?.length || 0} | Misplaced: {op.misplacedCodes?.length || 0}</div>
                 {canApprove && op.approvalStatus === 'PENDING' && (
                   <button onClick={() => handleApprove(op.id)} className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Approve Selisih (ROLE-ADM)
+                    <CheckCircle2 className="w-3 h-3" /> Setujui Selisih
                   </button>
                 )}
               </div>

@@ -27,6 +27,30 @@ async function nextSequenceNumber(tx, docType, whCode = '10') {
 }
 
 /**
+ * Generate nomor segel QR berurutan otomatis: SEAL-0001, SEAL-0002, ...
+ */
+async function nextAutoSealCode(tx) {
+  const docType = 'SEAL';
+  const whCode = 'ALL';
+  const periodYm = 'ALL';
+  const existing = await tx.documentSequence.findUnique({
+    where: { docType_whCode_periodYm: { docType, whCode, periodYm } },
+  });
+  let seq = existing ? existing.lastSeq + 1 : 1;
+  let candidate = `SEAL-${String(seq).padStart(4, '0')}`;
+  while (await tx.qrSeal.findUnique({ where: { sealCode: candidate } })) {
+    seq += 1;
+    candidate = `SEAL-${String(seq).padStart(4, '0')}`;
+  }
+  await tx.documentSequence.upsert({
+    where: { docType_whCode_periodYm: { docType, whCode, periodYm } },
+    update: { lastSeq: seq },
+    create: { docType, whCode, periodYm, lastSeq: seq },
+  });
+  return candidate;
+}
+
+/**
  * Aturan Mutlak BRD v4.0: 100% Gold Action = 1 Command Document (No WO, No Movement)
  */
 async function requireActiveWorkOrder(tx, woNumberOrId, expectedTypes = []) {
@@ -152,8 +176,88 @@ function normalizeSerials(arr) {
   return [...new Set(arr.map((s) => String(s || '').trim().toUpperCase()).filter(Boolean))];
 }
 
+/**
+ * Pakai ulang VaultBox berstatus EMPTY dari Master Box, atau buat baru jika belum ada.
+ */
+async function activateOrCreateBox(tx, boxCode, data) {
+  const bCode = String(boxCode || '').trim().toUpperCase();
+  const existing = await tx.vaultBox.findUnique({ where: { boxCode: bCode } });
+  if (existing) {
+    if (existing.status !== 'EMPTY') {
+      throw Object.assign(new Error(`Box ${bCode} sedang digunakan (${existing.status})`), { statusCode: 409 });
+    }
+    return tx.vaultBox.update({ where: { id: existing.id }, data });
+  }
+  return tx.vaultBox.create({ data: { boxCode: bCode, ...data } });
+}
+
+/**
+ * Alokasi koordinat Level & Bin (X-Y, misal Level 1, Bin A1) di dalam lemari.
+ * Jika preferredLevel & preferredBinCode diisi, validasi agar tidak bentrok dengan box aktif lain.
+ */
+async function allocateCabinetBin(tx, cabinetId, preferredLevel = null, preferredBinCode = null, excludeBoxId = null) {
+  if (!cabinetId) return { level: null, binCode: null };
+  const cab = await tx.cabinet.findUnique({
+    where: { id: cabinetId },
+    select: { id: true, levels: true, binCols: true, binRows: true },
+  });
+  if (!cab) return { level: null, binCode: null };
+
+  const cols = Array.isArray(cab.binCols) && cab.binCols.length > 0 ? cab.binCols : ['A', 'B', 'C', 'D'];
+  const rows = Array.isArray(cab.binRows) && cab.binRows.length > 0 ? cab.binRows : [1, 2];
+  const levelsCount = Number(cab.levels) || 4;
+
+  const occupied = await tx.$queryRaw`
+    SELECT "id", "level", "binCode"
+    FROM "vault_boxes"
+    WHERE "cabinetId" = ${cabinetId}
+      AND "status" IN ('SEALED', 'IN_VAULT', 'HOLD', 'QUARANTINE')
+  `;
+
+  const occupiedSet = new Set(
+    occupied
+      .filter((b) => (!excludeBoxId || b.id !== excludeBoxId) && b.level && b.binCode)
+      .map((b) => `${b.level}-${String(b.binCode).toUpperCase()}`)
+  );
+
+  if (preferredLevel && preferredBinCode) {
+    const lvl = Number(preferredLevel);
+    const bin = String(preferredBinCode).trim().toUpperCase();
+    const key = `${lvl}-${bin}`;
+    if (occupiedSet.has(key)) {
+      throw Object.assign(new Error(`Slot Level ${lvl} Bin ${bin} di lemari tersebut sudah terisi box lain`), { statusCode: 409 });
+    }
+    return { level: lvl, binCode: bin };
+  }
+
+  for (let lvl = 1; lvl <= levelsCount; lvl++) {
+    for (const r of rows) {
+      for (const c of cols) {
+        const bin = `${String(c).toUpperCase()}${r}`;
+        if (!occupiedSet.has(`${lvl}-${bin}`)) {
+          return { level: lvl, binCode: bin };
+        }
+      }
+    }
+  }
+  return { level: 1, binCode: `${cols[0]}${rows[0]}` };
+}
+
+async function setBoxBinPosition(tx, boxId, level, binCode) {
+  await tx.$executeRaw`
+    UPDATE "vault_boxes"
+    SET "level" = ${level ? Number(level) : null},
+        "binCode" = ${binCode ? String(binCode).toUpperCase() : null}
+    WHERE "id" = ${boxId}
+  `;
+}
+
 module.exports = {
   nextSequenceNumber,
+  nextAutoSealCode,
+  activateOrCreateBox,
+  allocateCabinetBin,
+  setBoxBinPosition,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,

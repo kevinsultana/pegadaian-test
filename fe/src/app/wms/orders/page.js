@@ -5,13 +5,13 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { NumericInput } from '@/components/ui';
+import { NumericInput, AppSelect } from '@/components/ui';
 import { ClipboardList, Plus, CheckCircle2, CreditCard, Printer, X } from 'lucide-react';
 
 export default function WmsOrdersAndWoCenterPage() {
   const { user, isReadOnly } = useAuth();
-  const [tab, setTab] = useState('WO_CENTER'); // PO_GLD | CUSTOMER | VAULT_SALES | WO_CENTER
-  const [master, setMaster] = useState({ suppliers: [], customers: [], products: [], cabinets: [] });
+  const [tab, setTab] = useState('PO_GLD'); // PO_GLD | WO_CENTER | CUSTOMER | VAULT_SALES
+  const [master, setMaster] = useState({ suppliers: [], customers: [], products: [], cabinets: [], locations: [], denominations: [] });
   const [pos, setPos] = useState([]);
   const [custOrders, setCustOrders] = useState([]);
   const [sales, setSales] = useState([]);
@@ -23,6 +23,15 @@ export default function WmsOrdersAndWoCenterPage() {
   const [custForm, setCustForm] = useState({ orderType: 'DEPOSIT', customerId: '', whCode: '10', brandCode: 'A', weightGrams: 500, qty: 2 });
   const [saleForm, setSaleForm] = useState({ customerId: '', serialNumbers: [] });
   const [rootWoForm, setRootWoForm] = useState({ woType: 'WO_TOP', whCode: '10', ownershipType: 'COMPANY', brandCode: 'A', weightGrams: 500, qtyTarget: 5, notes: '' });
+  const [movPlan, setMovPlan] = useState({
+    moveMode: 'PARTIAL', // PARTIAL | FULL
+    sourceBoxId: '',
+    moveSerialNumbers: [],
+    targetType: 'EXISTING_BOX', // EXISTING_BOX | NEW_BOX
+    targetBoxId: '',
+    targetBoxCode: 'BOX-NEW-01',
+    destCabinetCode: '',
+  });
 
   const canApprove = !isReadOnly && ['ROLE_ADM', 'SUPER_ADMIN'].includes(user?.role);
 
@@ -43,10 +52,26 @@ export default function WmsOrdersAndWoCenterPage() {
       setSales(sRes.data || []);
       setAvailStock(stRes.data || []);
       setWos(wRes.data || []);
-      if (m.suppliers?.[0] && !poForm.supplierId) setPoForm((p) => ({ ...p, supplierId: m.suppliers[0].id }));
+      if (m.suppliers?.[0] && !poForm.supplierId) {
+        const firstSup = m.suppliers[0];
+        const supBrand = firstSup.productCodes?.[0] || m.products?.[0]?.code || 'A';
+        setPoForm((p) => ({ ...p, supplierId: firstSup.id, brandCode: supBrand }));
+      }
       if (m.customers?.[0] && !custForm.customerId) {
         setCustForm((p) => ({ ...p, customerId: m.customers[0].id }));
         setSaleForm((p) => ({ ...p, customerId: m.customers[0].id }));
+      }
+      if (m.products?.length) {
+        const firstCode = m.products[0].code;
+        if (!m.products.some((p) => p.code === custForm.brandCode)) setCustForm((p) => ({ ...p, brandCode: firstCode }));
+        if (!m.products.some((p) => p.code === rootWoForm.brandCode)) setRootWoForm((p) => ({ ...p, brandCode: firstCode }));
+      }
+      const activeDenoms = (m.denominations || []).filter((d) => d.isActive).map((d) => Number(d.weightGrams));
+      if (activeDenoms.length) {
+        const defaultW = activeDenoms.includes(500) ? 500 : activeDenoms[0];
+        if (!activeDenoms.includes(Number(poForm.weightGrams))) setPoForm((p) => ({ ...p, weightGrams: defaultW }));
+        if (!activeDenoms.includes(Number(custForm.weightGrams))) setCustForm((p) => ({ ...p, weightGrams: defaultW }));
+        if (!activeDenoms.includes(Number(rootWoForm.weightGrams))) setRootWoForm((p) => ({ ...p, weightGrams: defaultW }));
       }
     } catch {
       showToast.error('Gagal memuat data Order & WO Center');
@@ -111,11 +136,97 @@ export default function WmsOrdersAndWoCenterPage() {
     }
   };
 
+  const activeVaultBoxes = (master.cabinets || []).flatMap((cab) =>
+    (cab.boxes || [])
+      .filter((b) => (b.items || []).length > 0 && ['IN_VAULT', 'SEALED'].includes(b.status))
+      .map((b) => ({
+        ...b,
+        cabinetCode: cab.code,
+        cabinetName: cab.name,
+        warehouseCode: cab.warehouseCode,
+        sealCode: b.seals?.[0]?.sealCode || '',
+      }))
+  );
+
+  const selectedMovSourceBox = activeVaultBoxes.find((b) => b.id === movPlan.sourceBoxId);
+  const selectedMovTargetBox = activeVaultBoxes.find((b) => b.id === movPlan.targetBoxId);
+
   const handleCreateRootWo = async (e) => {
     e.preventDefault();
     try {
-      const res = await apiClient.post('/wms/work-orders', rootWoForm);
+      let body = { ...rootWoForm };
+      if (rootWoForm.woType === 'WO_MOV') {
+        if (!selectedMovSourceBox) {
+          return showToast.error('Pilih Box Asal yang akan dimutasi');
+        }
+        const isPartial = movPlan.moveMode === 'PARTIAL';
+        if (isPartial && movPlan.moveSerialNumbers.length === 0) {
+          return showToast.error('Pilih minimal 1 keping (SN) yang akan dipindahkan');
+        }
+        if (isPartial && movPlan.targetType === 'EXISTING_BOX' && !selectedMovTargetBox) {
+          return showToast.error('Pilih Box Tujuan untuk penggabungan');
+        }
+        if (isPartial && movPlan.targetType === 'NEW_BOX' && (!movPlan.targetBoxCode.trim() || !movPlan.destCabinetCode)) {
+          return showToast.error('Isi Kode Box Tujuan dan Lemari Tujuan');
+        }
+        if (!isPartial && !movPlan.destCabinetCode) {
+          return showToast.error('Pilih Lemari Tujuan untuk mutasi penuh');
+        }
+
+        const movedSns = isPartial
+          ? movPlan.moveSerialNumbers
+          : (selectedMovSourceBox.items || []).map((it) => it.id);
+        const destCabCode = isPartial
+          ? movPlan.targetType === 'EXISTING_BOX'
+            ? selectedMovTargetBox.cabinetCode
+            : movPlan.destCabinetCode
+          : movPlan.destCabinetCode;
+
+        body = {
+          ...rootWoForm,
+          whCode: selectedMovSourceBox.warehouseCode || '10',
+          ownershipType: selectedMovSourceBox.ownershipType,
+          customerId: selectedMovSourceBox.customerId || null,
+          brandCode: selectedMovSourceBox.brandCode,
+          weightGrams: Number(selectedMovSourceBox.weightGrams),
+          qtyTarget: movedSns.length,
+          targetCabinetCode: destCabCode,
+          payload: {
+            moveMode: movPlan.moveMode,
+            sourceBoxId: selectedMovSourceBox.id,
+            sourceBoxCode: selectedMovSourceBox.boxCode,
+            sourceSealCode: selectedMovSourceBox.sealCode,
+            sourceTotalPcs: (selectedMovSourceBox.items || []).length,
+            sourceCabinetCode: selectedMovSourceBox.cabinetCode,
+            moveSerialNumbers: movedSns,
+            serialNumbers: movedSns,
+            targetType: isPartial ? movPlan.targetType : 'FULL_BOX',
+            targetBoxId: isPartial && movPlan.targetType === 'EXISTING_BOX' ? selectedMovTargetBox.id : null,
+            targetBoxCode: isPartial
+              ? movPlan.targetType === 'EXISTING_BOX'
+                ? selectedMovTargetBox.boxCode
+                : movPlan.targetBoxCode.trim().toUpperCase()
+              : selectedMovSourceBox.boxCode,
+            targetOldSealCode: isPartial && movPlan.targetType === 'EXISTING_BOX' ? selectedMovTargetBox.sealCode : null,
+            targetBeforePcs: isPartial && movPlan.targetType === 'EXISTING_BOX' ? (selectedMovTargetBox.items || []).length : 0,
+            destCabinetCode: destCabCode,
+          },
+        };
+      }
+
+      const res = await apiClient.post('/wms/work-orders', body);
       showToast.success(res.message);
+      if (rootWoForm.woType === 'WO_MOV') {
+        setMovPlan({
+          moveMode: 'PARTIAL',
+          sourceBoxId: '',
+          moveSerialNumbers: [],
+          targetType: 'EXISTING_BOX',
+          targetBoxId: '',
+          targetBoxCode: 'BOX-NEW-01',
+          destCabinetCode: '',
+        });
+      }
       loadAll();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal merilis Root WO');
@@ -129,18 +240,18 @@ export default function WmsOrdersAndWoCenterPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <ClipboardList className="w-6 h-6 text-emerald-700" />
-              Order Sumber &amp; Pusat Work Order (No WO, No Movement)
+              Order &amp; Work Order
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pengadaan Produsen (PO-GLD), Simpan/Ambil Customer (DEP/WDR-CST), Penjualan Vault (SO-VLT), &amp; Rilis Root WO.
+              Pengadaan Produsen (PO-GLD), Simpan/Ambil Nasabah (DEP/WDR-CST), Penjualan Vault (SO-VLT), dan Work Order.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
-              { id: 'WO_CENTER', label: 'Pusat Work Order (WO)' },
-              { id: 'PO_GLD', label: 'Pengadaan (PO-GLD)' },
-              { id: 'CUSTOMER', label: 'Customer (DEP / WDR)' },
-              { id: 'VAULT_SALES', label: 'Beli Langsung (SO-VLT)' },
+              { id: 'PO_GLD', label: 'Pengadaan (PO)' },
+              { id: 'WO_CENTER', label: 'Work Order' },
+              { id: 'CUSTOMER', label: 'Nasabah (DEP / WDR)' },
+              { id: 'VAULT_SALES', label: 'Penjualan Vault' },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border text-slate-700'}`}>
                 {t.label}
@@ -156,54 +267,238 @@ export default function WmsOrdersAndWoCenterPage() {
                 <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Plus className="w-4 h-4 text-emerald-700" /> Rilis Manual Root WO</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Jenis Work Order (WO)</label>
-                  <select value={rootWoForm.woType} onChange={(e) => setRootWoForm({ ...rootWoForm, woType: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    <option value="WO_TOP">WO-TOP (Top-Up Box Eksisting)</option>
-                    <option value="WO_MOV">WO-MOV (Mutasi Antar-Lemari)</option>
-                    <option value="WO_TRF">WO-TRF (Transfer Vault 10 → Hub 20)</option>
-                    <option value="WO_OUT">WO-OUT (Outbound Hub 20)</option>
-                    <option value="WO_OPN">WO-OPN (Stock Opname Lemari)</option>
-                    <option value="WO_HLD">WO-HLD (Hold Cut-Off)</option>
-                  </select>
+                  <AppSelect
+                    value={rootWoForm.woType}
+                    onValueChange={(val) => setRootWoForm({ ...rootWoForm, woType: val })}
+                    options={[
+                      { value: 'WO_TOP', label: 'WO-TOP (Top-Up Box Eksisting)' },
+                      { value: 'WO_MOV', label: 'WO-MOV (Mutasi Antar-Lemari)' },
+                      { value: 'WO_TRF', label: 'WO-TRF (Transfer Vault 10 → Hub 20)' },
+                      { value: 'WO_OUT', label: 'WO-OUT (Outbound Hub 20)' },
+                      { value: 'WO_OPN', label: 'WO-OPN (Stock Opname Lemari)' },
+                      { value: 'WO_HLD', label: 'WO-HLD (Hold Cut-Off)' },
+                    ]}
+                  />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Gudang (WH)</label>
-                    <select value={rootWoForm.whCode} onChange={(e) => setRootWoForm({ ...rootWoForm, whCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                      <option value="10">WH 10 (Vault)</option>
-                      <option value="20">WH 20 (Hub)</option>
-                    </select>
+                {rootWoForm.woType === 'WO_MOV' ? (
+                  <div className="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Mode Mutasi</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setMovPlan((p) => ({ ...p, moveMode: 'PARTIAL' }))}
+                          className={`py-2 px-2 rounded-xl border font-bold text-[11px] ${movPlan.moveMode === 'PARTIAL' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700'}`}
+                        >
+                          Per Keping / Gabung Box
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMovPlan((p) => ({ ...p, moveMode: 'FULL' }))}
+                          className={`py-2 px-2 rounded-xl border font-bold text-[11px] ${movPlan.moveMode === 'FULL' ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-700'}`}
+                        >
+                          Pindah Box Utuh
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Box Asal (Di Lemari)</label>
+                      <AppSelect
+                        value={movPlan.sourceBoxId}
+                        onValueChange={(boxId) => {
+                          const found = activeVaultBoxes.find((b) => b.id === boxId);
+                          setMovPlan((p) => ({
+                            ...p,
+                            sourceBoxId: boxId,
+                            moveSerialNumbers: found ? (found.items || []).map((it) => it.id) : [],
+                            targetBoxId: '',
+                          }));
+                        }}
+                        options={activeVaultBoxes.map((b) => ({
+                          value: b.id,
+                          label: `${b.boxCode} (${b.sealCode || '-'}) • ${b.cabinetCode} • Merk ${b.brandCode} ${Number(b.weightGrams).toLocaleString('id-ID')}g • ${(b.items || []).length} pcs`,
+                        }))}
+                        placeholder="-- Pilih Box Asal --"
+                      />
+                    </div>
+
+                    {selectedMovSourceBox && movPlan.moveMode === 'PARTIAL' && (
+                      <>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="font-medium text-slate-600">Pilih Keping yang Dipindah ({movPlan.moveSerialNumbers.length}/{(selectedMovSourceBox.items || []).length} pcs)</label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMovPlan((p) => ({
+                                  ...p,
+                                  moveSerialNumbers: (selectedMovSourceBox.items || []).map((it) => it.id),
+                                }))
+                              }
+                              className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                            >
+                              Pilih Semua
+                            </button>
+                          </div>
+                          <div className="max-h-32 overflow-y-auto space-y-1 p-2 rounded-xl bg-white border">
+                            {(selectedMovSourceBox.items || []).map((it) => {
+                              const checked = movPlan.moveSerialNumbers.includes(it.id);
+                              return (
+                                <label key={it.id} className="flex items-center gap-2 font-mono text-[11px] cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setMovPlan((p) => ({
+                                        ...p,
+                                        moveSerialNumbers: checked
+                                          ? p.moveSerialNumbers.filter((x) => x !== it.id)
+                                          : [...p.moveSerialNumbers, it.id],
+                                      }))
+                                    }
+                                  />
+                                  <span>{it.id}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block font-medium text-slate-600 mb-1">Tujuan Keping</label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setMovPlan((p) => ({ ...p, targetType: 'EXISTING_BOX' }))}
+                              className={`py-2 px-2 rounded-xl border font-bold text-[11px] ${movPlan.targetType === 'EXISTING_BOX' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-700'}`}
+                            >
+                              Gabung ke Box Eksisting
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMovPlan((p) => ({ ...p, targetType: 'NEW_BOX' }))}
+                              className={`py-2 px-2 rounded-xl border font-bold text-[11px] ${movPlan.targetType === 'NEW_BOX' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700'}`}
+                            >
+                              Box Baru / Pakai Ulang
+                            </button>
+                          </div>
+                        </div>
+
+                        {movPlan.targetType === 'EXISTING_BOX' ? (
+                          <div>
+                            <label className="block font-medium text-slate-600 mb-1">Box Tujuan (Merek &amp; Gramasi Sama)</label>
+                            <AppSelect
+                              value={movPlan.targetBoxId}
+                              onValueChange={(id) => setMovPlan((p) => ({ ...p, targetBoxId: id }))}
+                              options={activeVaultBoxes
+                                .filter(
+                                  (b) =>
+                                    b.id !== selectedMovSourceBox.id &&
+                                    b.brandCode === selectedMovSourceBox.brandCode &&
+                                    Number(b.weightGrams) === Number(selectedMovSourceBox.weightGrams) &&
+                                    b.ownershipType === selectedMovSourceBox.ownershipType &&
+                                    (b.ownershipType !== 'CUSTOMER' || b.customerId === selectedMovSourceBox.customerId)
+                                )
+                                .map((b) => ({
+                                  value: b.id,
+                                  label: `${b.boxCode} (${b.sealCode || '-'}) • ${b.cabinetCode} • ${(b.items || []).length} pcs`,
+                                }))}
+                              placeholder="-- Pilih Box Tujuan --"
+                            />
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block font-medium text-slate-600 mb-1">Box Kosong Tujuan (EMPTY)</label>
+                              <AppSelect
+                                value={movPlan.targetBoxCode}
+                                onValueChange={(val) => setMovPlan((p) => ({ ...p, targetBoxCode: val }))}
+                                options={(master.boxes || []).filter((b) => b.status === 'EMPTY').map((b) => ({ value: b.boxCode, label: b.boxCode }))}
+                                placeholder="-- Pilih Box Kosong --"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan</label>
+                              <AppSelect
+                                value={movPlan.destCabinetCode}
+                                onValueChange={(val) => setMovPlan((p) => ({ ...p, destCabinetCode: val }))}
+                                options={(master.cabinets || []).map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
+                                placeholder="-- Pilih Lemari --"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {selectedMovSourceBox && movPlan.moveMode === 'FULL' && (
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi Utuh</label>
+                        <AppSelect
+                          value={movPlan.destCabinetCode}
+                          onValueChange={(val) => setMovPlan((p) => ({ ...p, destCabinetCode: val }))}
+                          options={(master.cabinets || [])
+                            .filter((c) => c.code !== selectedMovSourceBox.cabinetCode)
+                            .map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
+                          placeholder="-- Pilih Lemari Tujuan --"
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Kepemilikan Aset</label>
-                    <select value={rootWoForm.ownershipType} onChange={(e) => setRootWoForm({ ...rootWoForm, ownershipType: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                      <option value="COMPANY">COMPANY</option>
-                      <option value="CUSTOMER">CUSTOMER</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Merek Emas</label>
-                    <select value={rootWoForm.brandCode} onChange={(e) => setRootWoForm({ ...rootWoForm, brandCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                      <option value="A">Merk A</option>
-                      <option value="B">Merk B</option>
-                      <option value="C">Merk C</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Denominasi (Gram)</label>
-                    <NumericInput allowDecimal min={0} required value={rootWoForm.weightGrams} onValueChange={(val) => setRootWoForm({ ...rootWoForm, weightGrams: val })} placeholder="500" className="w-full px-3 py-2 rounded-xl border" />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Target Qty (Pcs)</label>
-                    <NumericInput min={1} required value={rootWoForm.qtyTarget} onValueChange={(val) => setRootWoForm({ ...rootWoForm, qtyTarget: val })} placeholder="5" className="w-full px-3 py-2 rounded-xl border" />
-                  </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Gudang (WH)</label>
+                        <AppSelect
+                          value={rootWoForm.whCode}
+                          onValueChange={(val) => setRootWoForm({ ...rootWoForm, whCode: val })}
+                          options={(master.locations || []).filter((l) => l.type !== 'VIRTUAL_TRANSIT').map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Kepemilikan Aset</label>
+                        <AppSelect
+                          isSearchable={false}
+                          value={rootWoForm.ownershipType}
+                          onValueChange={(val) => setRootWoForm({ ...rootWoForm, ownershipType: val })}
+                          options={[
+                            { value: 'COMPANY', label: 'COMPANY' },
+                            { value: 'CUSTOMER', label: 'CUSTOMER' },
+                          ]}
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Merek Emas</label>
+                        <AppSelect
+                          value={rootWoForm.brandCode}
+                          onValueChange={(val) => setRootWoForm({ ...rootWoForm, brandCode: val })}
+                          options={(master.products || []).map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Denominasi (Gram)</label>
+                        <AppSelect
+                          value={Number(rootWoForm.weightGrams)}
+                          onValueChange={(val) => setRootWoForm({ ...rootWoForm, weightGrams: val })}
+                          options={(master.denominations || []).filter((d) => d.isActive).map((d) => ({ value: Number(d.weightGrams), label: `${Number(d.weightGrams).toLocaleString('id-ID')} g` }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Target Qty (Pcs)</label>
+                        <NumericInput min={1} required value={rootWoForm.qtyTarget} onValueChange={(val) => setRootWoForm({ ...rootWoForm, qtyTarget: val })} placeholder="5" className="w-full px-3 py-2 rounded-xl border" />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Catatan Perintah</label>
                   <input placeholder="Catatan perintah (opsional)" value={rootWoForm.notes} onChange={(e) => setRootWoForm({ ...rootWoForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Rilis Root WO (RELEASED)</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Terbitkan Work Order</button>
               </form>
             )}
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
@@ -240,36 +535,68 @@ export default function WmsOrdersAndWoCenterPage() {
 
         {tab === 'PO_GLD' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {!isReadOnly && (
-              <form onSubmit={handleCreatePo} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold">Buat PO Pengadaan Emas (PO-GLD)</h2>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Produsen / Supplier Emas</label>
-                  <select value={poForm.supplierId} onChange={(e) => setPoForm({ ...poForm, supplierId: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    {master.suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
+            {!isReadOnly && (() => {
+              const selectedSup = (master.suppliers || []).find((s) => s.id === poForm.supplierId);
+              const allowedCodes = Array.isArray(selectedSup?.productCodes) && selectedSup.productCodes.length > 0
+                ? selectedSup.productCodes
+                : null;
+              const poProductOptions = (master.products || [])
+                .filter((p) => !allowedCodes || allowedCodes.includes(p.code))
+                .map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }));
+              const denomOptions = (master.denominations || [])
+                .filter((d) => d.isActive)
+                .map((d) => ({ value: Number(d.weightGrams), label: `${Number(d.weightGrams).toLocaleString('id-ID')} g` }));
+
+              return (
+                <form onSubmit={handleCreatePo} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
+                  <h2 className="text-sm font-bold">Buat PO Pengadaan Emas (PO-GLD)</h2>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Merek</label>
-                    <select value={poForm.brandCode} onChange={(e) => setPoForm({ ...poForm, brandCode: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                      <option value="A">Merk A</option>
-                      <option value="B">Merk B</option>
-                      <option value="C">Merk C</option>
-                    </select>
+                    <label className="block font-medium text-slate-600 mb-1">Produsen / Supplier Emas</label>
+                    <AppSelect
+                      value={poForm.supplierId}
+                      onValueChange={(supId) => {
+                        const sup = (master.suppliers || []).find((s) => s.id === supId);
+                        const allowed = Array.isArray(sup?.productCodes) && sup.productCodes.length > 0 ? sup.productCodes : null;
+                        const nextBrand = allowed && !allowed.includes(poForm.brandCode) ? allowed[0] : poForm.brandCode;
+                        setPoForm({ ...poForm, supplierId: supId, brandCode: nextBrand });
+                      }}
+                      options={(master.suppliers || []).map((s) => ({ value: s.id, label: `${s.name} (${s.code})` }))}
+                      placeholder="-- Pilih Produsen --"
+                    />
+                    {!(master.suppliers || []).length && (
+                      <p className="text-[11px] text-amber-700 mt-1">
+                        Data produsen masih kosong. Tambahkan di menu <a href="/wms/master" className="underline font-semibold">Master Data → Produsen</a>.
+                      </p>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Denom (Gram)</label>
-                    <NumericInput allowDecimal min={0} required value={poForm.weightGrams} onValueChange={(val) => setPoForm({ ...poForm, weightGrams: val })} className="w-full px-3 py-2 rounded-xl border" />
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Merek</label>
+                      <AppSelect
+                        value={poForm.brandCode}
+                        onValueChange={(val) => setPoForm({ ...poForm, brandCode: val })}
+                        options={poProductOptions}
+                        placeholder="Pilih Merek"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Denom (Gram)</label>
+                      <AppSelect
+                        value={Number(poForm.weightGrams)}
+                        onValueChange={(val) => setPoForm({ ...poForm, weightGrams: val })}
+                        options={denomOptions}
+                        placeholder="Pilih Denom"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Qty Order (Pcs)</label>
+                      <NumericInput min={1} required value={poForm.qtyOrdered} onValueChange={(val) => setPoForm({ ...poForm, qtyOrdered: val })} className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200" />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Qty Order (Pcs)</label>
-                    <NumericInput min={1} required value={poForm.qtyOrdered} onValueChange={(val) => setPoForm({ ...poForm, qtyOrdered: val })} className="w-full px-3 py-2 rounded-xl border" />
-                  </div>
-                </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Ajukan PO-GLD</button>
-              </form>
-            )}
+                  <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Buat PO Pengadaan</button>
+                </form>
+              );
+            })()}
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
@@ -285,7 +612,7 @@ export default function WmsOrdersAndWoCenterPage() {
                       <td className="px-4 py-3 text-right">
                         {canApprove && p.status === 'SUBMITTED' && (
                           <button onClick={() => handleApprovePo(p.id)} className="px-3 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Approve &amp; Rilis WO-RCV
+                            <CheckCircle2 className="w-3 h-3" /> Setujui &amp; Terbitkan WO
                           </button>
                         )}
                       </td>
@@ -304,36 +631,56 @@ export default function WmsOrdersAndWoCenterPage() {
                 <h2 className="text-sm font-bold">Order Simpan / Ambil Customer</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Jenis Transaksi Customer</label>
-                  <select value={custForm.orderType} onChange={(e) => setCustForm({ ...custForm, orderType: e.target.value })} className="w-full px-3 py-2 rounded-xl border font-bold">
-                    <option value="DEPOSIT">DEP-CST (Simpan / Titip Emas)</option>
-                    <option value="WITHDRAWAL">WDR-CST (Ambil / Tarik Emas)</option>
-                  </select>
+                  <AppSelect
+                    isSearchable={false}
+                    value={custForm.orderType}
+                    onValueChange={(val) => setCustForm({ ...custForm, orderType: val })}
+                    options={[
+                      { value: 'DEPOSIT', label: 'DEP-CST (Simpan / Titip Emas)' },
+                      { value: 'WITHDRAWAL', label: 'WDR-CST (Ambil / Tarik Emas)' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nama Customer / Nasabah</label>
-                  <select value={custForm.customerId} onChange={(e) => setCustForm({ ...custForm, customerId: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    {master.customers?.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
-                  </select>
+                  <AppSelect
+                    value={custForm.customerId}
+                    onValueChange={(val) => setCustForm({ ...custForm, customerId: val })}
+                    options={(master.customers || []).map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))}
+                    placeholder="-- Pilih Nasabah --"
+                  />
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <label className="block font-medium text-slate-600 mb-1">Gudang</label>
-                    <select value={custForm.whCode} onChange={(e) => setCustForm({ ...custForm, whCode: e.target.value })} className="w-full px-2 py-2 rounded-xl border"><option value="10">WH 10</option><option value="20">WH 20</option></select>
+                    <AppSelect
+                      value={custForm.whCode}
+                      onValueChange={(val) => setCustForm({ ...custForm, whCode: val })}
+                      options={(master.locations || []).filter((l) => l.type !== 'VIRTUAL_TRANSIT').map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+                    />
                   </div>
                   <div>
                     <label className="block font-medium text-slate-600 mb-1">Merek</label>
-                    <select value={custForm.brandCode} onChange={(e) => setCustForm({ ...custForm, brandCode: e.target.value })} className="w-full px-2 py-2 rounded-xl border"><option value="A">A</option><option value="B">B</option><option value="C">C</option></select>
+                    <AppSelect
+                      value={custForm.brandCode}
+                      onValueChange={(val) => setCustForm({ ...custForm, brandCode: val })}
+                      options={(master.products || []).map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }))}
+                    />
                   </div>
                   <div>
                     <label className="block font-medium text-slate-600 mb-1">Gram</label>
-                    <NumericInput allowDecimal min={0} required value={custForm.weightGrams} onValueChange={(val) => setCustForm({ ...custForm, weightGrams: val })} className="w-full px-2 py-2 rounded-xl border" />
+                    <AppSelect
+                      value={Number(custForm.weightGrams)}
+                      onValueChange={(val) => setCustForm({ ...custForm, weightGrams: val })}
+                      options={(master.denominations || []).filter((d) => d.isActive).map((d) => ({ value: Number(d.weightGrams), label: `${Number(d.weightGrams).toLocaleString('id-ID')} g` }))}
+                    />
                   </div>
                   <div>
                     <label className="block font-medium text-slate-600 mb-1">Qty</label>
-                    <NumericInput min={1} required value={custForm.qty} onValueChange={(val) => setCustForm({ ...custForm, qty: val })} className="w-full px-2 py-2 rounded-xl border" />
+                    <NumericInput min={1} required value={custForm.qty} onValueChange={(val) => setCustForm({ ...custForm, qty: val })} className="w-full h-9 px-2 py-2 rounded-xl border border-slate-200" />
                   </div>
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Terbitkan Order &amp; Auto-Spawn WO</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Buat Order Nasabah</button>
               </form>
             )}
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
@@ -365,9 +712,12 @@ export default function WmsOrdersAndWoCenterPage() {
                 <p className="text-[11px] text-emerald-700 font-semibold">Hanya menampilkan stok COMPANY di Vault 10 (CUSTOMER terblokir).</p>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Customer Pembeli</label>
-                  <select value={saleForm.customerId} onChange={(e) => setSaleForm({ ...saleForm, customerId: e.target.value })} className="w-full px-3 py-2 rounded-xl border">
-                    {master.customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  <AppSelect
+                    value={saleForm.customerId}
+                    onValueChange={(val) => setSaleForm({ ...saleForm, customerId: val })}
+                    options={(master.customers || []).map((c) => ({ value: c.id, label: c.name }))}
+                    placeholder="-- Pilih Pembeli --"
+                  />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Pilih Serial Number Stok COMPANY Tersedia</label>
@@ -380,7 +730,7 @@ export default function WmsOrdersAndWoCenterPage() {
                     ))}
                   </div>
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Buat SO-VLT (Reserve Stok)</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Buat Order Penjualan</button>
               </form>
             )}
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
@@ -398,7 +748,7 @@ export default function WmsOrdersAndWoCenterPage() {
                       <td className="px-4 py-3 text-right">
                         {!isReadOnly && s.paymentStatus === 'UNPAID' && (
                           <button onClick={() => handlePaySale(s.id)} className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                            <CreditCard className="w-3 h-3" /> Lunas (PAID) → Terbit WO-SLS
+                            <CreditCard className="w-3 h-3" /> Tandai Lunas &amp; Terbitkan WO
                           </button>
                         )}
                       </td>
