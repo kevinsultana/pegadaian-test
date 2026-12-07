@@ -60,7 +60,18 @@ const FALLBACK_ZONE_STYLES = [
   },
 ];
 
-function getZoneCardStyle(zoneType) {
+function getZoneCardStyle(zoneType, customColor) {
+  if (/^#[0-9a-fA-F]{6}$/.test(String(customColor || '').trim())) {
+    const hex = String(customColor).trim().toLowerCase();
+    return {
+      card: 'border border-l-4',
+      badge: '',
+      title: '',
+      cardStyle: { borderColor: `${hex}38`, borderLeftColor: hex, backgroundColor: `${hex}10` },
+      badgeStyle: { backgroundColor: `${hex}22`, color: hex },
+      titleStyle: { color: hex },
+    };
+  }
   const key = String(zoneType || '').toUpperCase();
   if (ZONE_STYLE_MAP[key]) return ZONE_STYLE_MAP[key];
   const hash = [...key].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
@@ -148,7 +159,7 @@ export default function WmsGrid2dPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Grid className="w-6 h-6 text-emerald-700" />
@@ -159,7 +170,7 @@ export default function WmsGrid2dPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="relative min-w-62.5">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 value={searchQuery}
@@ -207,8 +218,8 @@ export default function WmsGrid2dPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
             {filteredCabinets.map((cab) => {
-              const style = getZoneCardStyle(cab.zoneType);
               const zoneMeta = zoneTypes.find((z) => z.code === cab.zoneType);
+              const style = getZoneCardStyle(cab.zoneType, zoneMeta?.color);
               const visibleBoxes = query ? (cab.boxes || []).filter(matchesBox) : cab.boxes || [];
               const visibleItems = query ? (cab.items || []).filter(matchesItem) : cab.items || [];
               const totalBoxCount = visibleBoxes.length;
@@ -226,15 +237,15 @@ export default function WmsGrid2dPage() {
               }
 
               return (
-                <div key={cab.id} className={`rounded-2xl border p-4 space-y-3 text-xs ${style.card}`}>
+                <div key={cab.id} style={style.cardStyle} className={`rounded-2xl border p-4 space-y-3 text-xs ${style.card}`}>
                   <div className="flex items-start justify-between gap-2 border-b border-slate-200/80 pb-2">
                     <div className="min-w-0">
-                      <div className={`font-bold text-sm truncate ${style.title}`}>{cab.name}</div>
+                      <div style={style.titleStyle} className={`font-bold text-sm truncate ${style.title}`}>{cab.name}</div>
                       <div className="text-[10px] font-mono text-slate-500 mt-0.5">
                         {cab.code} ({cab.locationCode10}) • QR: {cab.qrCode}
                       </div>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] shrink-0 ${style.badge}`}>
+                    <span style={style.badgeStyle} className={`px-2 py-0.5 rounded-full font-bold text-[10px] shrink-0 ${style.badge}`}>
                       WH {cab.warehouseCode} • Zona {cab.zoneType}{zoneMeta ? ` (${zoneMeta.name})` : ''}
                     </span>
                   </div>

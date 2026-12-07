@@ -236,7 +236,7 @@ export default function WmsOrdersAndWoCenterPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <ClipboardList className="w-6 h-6 text-emerald-700" />

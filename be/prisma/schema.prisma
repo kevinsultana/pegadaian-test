@@ -233,6 +233,7 @@ model ZoneType {
   code        String   @id // e.g. "V", "Q", "H"
   name        String
   description String?
+  color       String   @default("#047857")
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

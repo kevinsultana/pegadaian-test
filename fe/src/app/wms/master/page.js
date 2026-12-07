@@ -48,12 +48,25 @@ const FALLBACK_ZONE_STYLES = [
   },
 ];
 
-function getZoneCardStyle(zoneType) {
+function getZoneCardStyle(zoneType, customColor) {
+  if (/^#[0-9a-fA-F]{6}$/.test(String(customColor || '').trim())) {
+    const hex = String(customColor).trim().toLowerCase();
+    return {
+      card: 'border border-l-4',
+      badge: '',
+      title: '',
+      cardStyle: { borderColor: `${hex}38`, borderLeftColor: hex, backgroundColor: `${hex}10` },
+      badgeStyle: { backgroundColor: `${hex}22`, color: hex },
+      titleStyle: { color: hex },
+    };
+  }
   const key = String(zoneType || '').toUpperCase();
   if (ZONE_STYLE_MAP[key]) return ZONE_STYLE_MAP[key];
   const hash = [...key].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   return FALLBACK_ZONE_STYLES[hash % FALLBACK_ZONE_STYLES.length];
 }
+
+const ZONE_COLOR_PRESETS = ['#047857', '#d97706', '#4f46e5', '#0284c7', '#9333ea', '#0d9488', '#e11d48'];
 
 const ALL_AXIS_X = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const ALL_AXIS_Y = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -94,7 +107,7 @@ export default function WmsMasterPage() {
   const [editingDenomId, setEditingDenomId] = useState(null);
   const [denomForm, setDenomForm] = useState({ weightGrams: '', label: '', isActive: true });
   const [editingZoneCode, setEditingZoneCode] = useState(null);
-  const [zoneForm, setZoneForm] = useState({ code: '', name: '', description: '', isActive: true });
+  const [zoneForm, setZoneForm] = useState({ code: '', name: '', description: '', color: '#047857', isActive: true });
   const [editingProductCode, setEditingProductCode] = useState(null);
   const [productForm, setProductForm] = useState({ code: '', name: '', brandName: '' });
   const [editingSupplierId, setEditingSupplierId] = useState(null);
@@ -228,7 +241,7 @@ export default function WmsMasterPage() {
 
   const resetZoneForm = () => {
     setEditingZoneCode(null);
-    setZoneForm({ code: '', name: '', description: '', isActive: true });
+    setZoneForm({ code: '', name: '', description: '', color: '#047857', isActive: true });
   };
 
   const handleSaveZone = async (e) => {
@@ -255,6 +268,18 @@ export default function WmsMasterPage() {
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal mengubah status tipe zona');
+    }
+  };
+
+  const handleUpdateZoneColor = async (z, color) => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(color || '').trim())) return;
+    if (String(z.color || '').toLowerCase() === color.toLowerCase()) return;
+    try {
+      const res = await apiClient.put(`/wms/zone-types/${z.code}`, { color });
+      showToast.success(res.message);
+      loadData();
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal memperbarui warna zona');
     }
   };
 
@@ -824,8 +849,8 @@ export default function WmsMasterPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs items-start">
               {(master.cabinets || []).map((cab) => {
-                const style = getZoneCardStyle(cab.zoneType);
                 const zoneMeta = (master.zoneTypes || []).find((z) => z.code === cab.zoneType);
+                const style = getZoneCardStyle(cab.zoneType, zoneMeta?.color);
                 const isExpanded = Boolean(expandedCabinets[cab.id]);
                 const rules = editingRules[cab.id] || [];
                 const activeSummary =
@@ -834,14 +859,14 @@ export default function WmsMasterPage() {
                     : 'Belum ada aturan dipilih';
 
                 return (
-                  <div key={cab.id} className={`p-4 rounded-2xl border space-y-2.5 ${style.card}`}>
+                  <div key={cab.id} style={style.cardStyle} className={`p-4 rounded-2xl border space-y-2.5 ${style.card}`}>
                     <div className="flex justify-between items-start gap-2 border-b border-slate-200/80 pb-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className={`font-bold text-sm ${style.title}`}>
+                          <span style={style.titleStyle} className={`font-bold text-sm ${style.title}`}>
                             {cab.name}
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${style.badge}`}>
+                          <span style={style.badgeStyle} className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${style.badge}`}>
                             Zona {cab.zoneType}{zoneMeta ? ` • ${zoneMeta.name}` : ''}
                           </span>
                         </div>
@@ -1157,6 +1182,34 @@ export default function WmsMasterPage() {
                   className="w-full px-3 py-2 rounded-xl border"
                 />
               </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Warna Identitas Zona</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="color"
+                    value={zoneForm.color || '#047857'}
+                    onChange={(e) => setZoneForm({ ...zoneForm, color: e.target.value })}
+                    className="w-10 h-9 p-0.5 rounded-xl border bg-white cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] px-2 py-1 rounded-lg bg-slate-100 text-slate-700">
+                    {(zoneForm.color || '#047857').toUpperCase()}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {ZONE_COLOR_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setZoneForm({ ...zoneForm, color: preset })}
+                        title={preset}
+                        style={{ backgroundColor: preset }}
+                        className={`w-5 h-5 rounded-full border-2 ${
+                          (zoneForm.color || '').toLowerCase() === preset ? 'border-slate-900 scale-110' : 'border-white'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
               <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1178,16 +1231,37 @@ export default function WmsMasterPage() {
                     <th className="px-4 py-3">Kode</th>
                     <th className="px-4 py-3">Nama Zona</th>
                     <th className="px-4 py-3">Keterangan</th>
+                    <th className="px-4 py-3">Warna</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {(master.zoneTypes || []).map((z) => (
+                  {(master.zoneTypes || []).map((z) => {
+                    const zoneColor = z.color || '#047857';
+                    return (
                     <tr key={z.code}>
-                      <td className="px-4 py-3 font-mono font-bold text-emerald-700">{z.code}</td>
+                      <td className="px-4 py-3 font-mono font-bold" style={{ color: zoneColor }}>{z.code}</td>
                       <td className="px-4 py-3 font-semibold text-slate-800">{z.name}</td>
                       <td className="px-4 py-3 text-slate-600">{z.description || '-'}</td>
+                      <td className="px-4 py-3">
+                        <div className="inline-flex items-center gap-2">
+                          <input
+                            type="color"
+                            defaultValue={zoneColor}
+                            key={`${z.code}-${zoneColor}`}
+                            onBlur={(e) => handleUpdateZoneColor(z, e.target.value)}
+                            title="Klik untuk ubah warna zona"
+                            className="w-7 h-7 p-0.5 rounded-lg border bg-white cursor-pointer"
+                          />
+                          <span
+                            className="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold"
+                            style={{ backgroundColor: `${zoneColor}22`, color: zoneColor }}
+                          >
+                            {zoneColor.toUpperCase()}
+                          </span>
+                        </div>
+                      </td>
                       <td className="px-4 py-3">
                         <button
                           type="button"
@@ -1203,7 +1277,7 @@ export default function WmsMasterPage() {
                             type="button"
                             onClick={() => {
                               setEditingZoneCode(z.code);
-                              setZoneForm({ code: z.code, name: z.name, description: z.description || '', isActive: Boolean(z.isActive) });
+                              setZoneForm({ code: z.code, name: z.name, description: z.description || '', color: zoneColor, isActive: Boolean(z.isActive) });
                             }}
                             className="px-2.5 py-1 rounded-lg border text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
                           >
@@ -1219,9 +1293,10 @@ export default function WmsMasterPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {(master.zoneTypes || []).length === 0 && (
-                    <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-400">Belum ada tipe zona.</td></tr>
+                    <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Belum ada tipe zona.</td></tr>
                   )}
                 </tbody>
               </table>

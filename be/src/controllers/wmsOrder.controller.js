@@ -26,10 +26,15 @@ const WO_SHORT_MAP = {
 
 const DEFAULT_GOLD_DENOMINATIONS = [1, 2, 3, 5, 10, 20, 25, 50, 100, 500, 1000];
 const DEFAULT_ZONE_TYPES = [
-  { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
-  { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
-  { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
+  { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', color: '#047857', isActive: true },
+  { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', color: '#d97706', isActive: true },
+  { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', color: '#4f46e5', isActive: true },
 ];
+
+const normalizeHexColor = (val, fallback = '#047857') => {
+  const s = String(val || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+};
 const DEFAULT_PRODUCTS = [
   { code: 'A', name: 'Merk A - Logam Mulia ANTAM', brandName: 'Merk A (ANTAM)' },
   { code: 'B', name: 'Merk B - Logam Mulia UBS', brandName: 'Merk B (UBS)' },
@@ -54,7 +59,13 @@ const ensureDefaultDenominations = async () => {
 const ensureDefaultZoneTypes = async () => {
   const count = await prisma.zoneType.count();
   if (count === 0) {
-    await prisma.zoneType.createMany({ data: DEFAULT_ZONE_TYPES, skipDuplicates: true });
+    await prisma.zoneType.createMany({
+      data: DEFAULT_ZONE_TYPES.map(({ code, name, description, isActive }) => ({ code, name, description, isActive })),
+      skipDuplicates: true,
+    });
+    for (const z of DEFAULT_ZONE_TYPES) {
+      await prisma.$executeRaw`UPDATE "zone_types" SET "color" = ${z.color} WHERE "code" = ${z.code}`;
+    }
   }
 };
 
@@ -154,7 +165,11 @@ const listMasterBundle = async (req, res) => {
         orderBy: { code: 'asc' },
       });
       const denominations = await prisma.goldDenomination.findMany({ orderBy: [{ weightGrams: 'asc' }] });
-      const zoneTypes = await prisma.zoneType.findMany({ orderBy: { code: 'asc' } });
+      const zoneTypes = await prisma.$queryRaw`
+        SELECT "code", "name", "description", "color", "isActive", "createdAt", "updatedAt"
+        FROM "zone_types"
+        ORDER BY "code" ASC
+      `;
       const cabinets = await prisma.cabinet.findMany({
         include: {
           location: true,
@@ -813,7 +828,11 @@ const deleteDenomination = async (req, res) => {
 const listZoneTypes = async (req, res) => {
   try {
     await ensureDefaultZoneTypes();
-    const list = await prisma.zoneType.findMany({ orderBy: { code: 'asc' } });
+    const list = await prisma.$queryRaw`
+      SELECT "code", "name", "description", "color", "isActive", "createdAt", "updatedAt"
+      FROM "zone_types"
+      ORDER BY "code" ASC
+    `;
     return sendSuccess(res, list, 'Daftar tipe zona berhasil diambil');
   } catch (err) {
     return sendError(res, 'Gagal mengambil daftar tipe zona', 500);
@@ -822,7 +841,7 @@ const listZoneTypes = async (req, res) => {
 
 const createZoneType = async (req, res) => {
   try {
-    const { code, name, description, isActive = true } = req.body;
+    const { code, name, description, color, isActive = true } = req.body;
     const cleanCode = String(code || '').trim().toUpperCase();
     if (!cleanCode || !name?.trim()) {
       return sendError(res, 'Kode dan nama tipe zona wajib diisi', 400);
@@ -830,6 +849,7 @@ const createZoneType = async (req, res) => {
     const dup = await prisma.zoneType.findUnique({ where: { code: cleanCode } });
     if (dup) return sendError(res, `Tipe zona ${cleanCode} sudah terdaftar`, 409);
 
+    const safeColor = normalizeHexColor(color, '#047857');
     const created = await prisma.$transaction(async (tx) => {
       const row = await tx.zoneType.create({
         data: {
@@ -839,8 +859,9 @@ const createZoneType = async (req, res) => {
           isActive: Boolean(isActive),
         },
       });
+      await tx.$executeRaw`UPDATE "zone_types" SET "color" = ${safeColor} WHERE "code" = ${cleanCode}`;
       await logAudit(tx, req, 'ZONE_TYPE_CREATED', `Tipe zona ${row.code} (${row.name}) ditambahkan`);
-      return row;
+      return { ...row, color: safeColor };
     });
     return sendSuccess(res, created, `Tipe zona ${created.code} berhasil ditambahkan`, 201);
   } catch (err) {
@@ -852,7 +873,7 @@ const createZoneType = async (req, res) => {
 const updateZoneType = async (req, res) => {
   try {
     const code = String(req.params.code || '').trim().toUpperCase();
-    const { name, description, isActive } = req.body;
+    const { name, description, color, isActive } = req.body;
     const data = {};
     if (name !== undefined) {
       if (!name.trim()) return sendError(res, 'Nama tipe zona tidak boleh kosong', 400);
@@ -860,11 +881,17 @@ const updateZoneType = async (req, res) => {
     }
     if (description !== undefined) data.description = description?.trim() || null;
     if (isActive !== undefined) data.isActive = Boolean(isActive);
+    const hasColor = color !== undefined;
+    const safeColor = hasColor ? normalizeHexColor(color, '#047857') : null;
 
     const updated = await prisma.$transaction(async (tx) => {
       const row = await tx.zoneType.update({ where: { code }, data });
+      if (hasColor) {
+        await tx.$executeRaw`UPDATE "zone_types" SET "color" = ${safeColor} WHERE "code" = ${code}`;
+      }
+      const rows = await tx.$queryRaw`SELECT "color" FROM "zone_types" WHERE "code" = ${code} LIMIT 1`;
       await logAudit(tx, req, 'ZONE_TYPE_UPDATED', `Tipe zona ${row.code} diperbarui`);
-      return row;
+      return { ...row, color: rows[0]?.color || '#047857' };
     });
     return sendSuccess(res, updated, `Tipe zona ${updated.code} berhasil diperbarui`);
   } catch (err) {

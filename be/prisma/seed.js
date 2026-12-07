@@ -148,19 +148,20 @@ async function main() {
 
   // 4. Tipe Zona
   const zoneTypesData = [
-    { code: 'C', name: 'Quality Control', description: 'QC barang', isActive: true },
-    { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
-    { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
-    { code: 'R', name: 'Receiving', description: 'penerimaan barang', isActive: true },
-    { code: 'S', name: 'Staging', description: 'Staging barang sebelum masuk vault', isActive: true },
-    { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
+    { code: 'C', name: 'Quality Control', description: 'QC barang', color: '#0284c7', isActive: true },
+    { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', color: '#4f46e5', isActive: true },
+    { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', color: '#d97706', isActive: true },
+    { code: 'R', name: 'Receiving', description: 'penerimaan barang', color: '#0d9488', isActive: true },
+    { code: 'S', name: 'Staging', description: 'Staging barang sebelum masuk vault', color: '#9333ea', isActive: true },
+    { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', color: '#047857', isActive: true },
   ];
   for (const z of zoneTypesData) {
     await prisma.zoneType.upsert({
       where: { code: z.code },
       update: { name: z.name, description: z.description, isActive: z.isActive },
-      create: z,
+      create: { code: z.code, name: z.name, description: z.description, isActive: z.isActive },
     });
+    await prisma.$executeRaw`UPDATE "zone_types" SET "color" = ${z.color} WHERE "code" = ${z.code}`;
   }
 
   // 5. Produk & Merek

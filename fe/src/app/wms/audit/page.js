@@ -26,7 +26,7 @@ export default function WmsAuditPage() {
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <FileText className="w-6 h-6 text-emerald-700" />
@@ -34,8 +34,8 @@ export default function WmsAuditPage() {
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">Riwayat kronologis per keping emas, Work Order, segel QR, RFID, outlet, dan scanner.</p>
           </div>
-          <div className="flex gap-2 text-xs">
-            <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari Serial Number..." className="px-3 py-1.5 rounded-xl border font-mono" />
+          <div className="flex flex-wrap gap-2 text-xs">
+            <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari Serial Number..." className="w-full sm:w-72 px-3 py-1.5 rounded-xl border font-mono bg-white" />
             <button onClick={() => loadData(serial)} className="px-3.5 py-1.5 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1"><Search className="w-3.5 h-3.5" /> Cari</button>
           </div>
         </div>
