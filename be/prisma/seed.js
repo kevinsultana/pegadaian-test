@@ -1,43 +1,26 @@
 const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 
 const prisma = new PrismaClient();
 
+function buildDefaultLevelConfigs(levels = 4, capacity = 8) {
+  return Array.from({ length: levels }, (_, idx) => ({
+    level: idx + 1,
+    widthType: 'SINGLE',
+    capacity,
+  }));
+}
+
 async function main() {
-  console.log('--- Seeding Database BRD WMS-PGD v4.0 (MVP) ---');
+  console.log('--- Seeding Master Data WMS-PGD (Snapshot Localhost) ---');
 
-  await prisma.auditTrail.deleteMany();
-  await prisma.wmsOpname.deleteMany();
-  await prisma.stockCardLedger.deleteMany();
-  await prisma.itemHistory.deleteMany();
-  await prisma.rfidTagPool.deleteMany();
-  await prisma.item.deleteMany();
-  await prisma.qrSeal.deleteMany();
-  await prisma.vaultBox.deleteMany();
-  await prisma.deliveryNote.deleteMany();
-  await prisma.workOrder.deleteMany();
-  await prisma.vaultSaleOrder.deleteMany();
-  await prisma.customerOrder.deleteMany();
-  await prisma.procurementOrder.deleteMany();
-  await prisma.documentSequence.deleteMany();
-  await prisma.cabinet.deleteMany();
-  await prisma.zoneType.deleteMany();
-  await prisma.goldDenomination.deleteMany();
-  await prisma.skuMaster.deleteMany();
-  await prisma.product.deleteMany();
-  await prisma.customer.deleteMany();
-  await prisma.supplier.deleteMany();
-  await prisma.user.deleteMany();
-  await prisma.roleMaster.deleteMany();
-  await prisma.location.deleteMany();
-
-  // 1. Role Masters (Section 7 BRD v4.0)
+  // 1. Role Masters
   const roles = [
     {
       code: 'SUPER_ADMIN',
-      name: 'Super Admin (Testing)',
-      description: 'Akses penuh seluruh modul BRD v4.0 untuk pengujian end-to-end.',
-      permissions: ['ALL'],
+      name: 'Super Administrator',
+      description: 'Akses penuh seluruh modul, workflow, dan master data',
+      permissions: ['ALL_ACCESS'],
       isSystem: true,
     },
     {
@@ -77,214 +60,419 @@ async function main() {
     },
   ];
   for (const r of roles) {
-    await prisma.roleMaster.create({ data: r });
+    await prisma.roleMaster.upsert({
+      where: { code: r.code },
+      update: { name: r.name, description: r.description, permissions: r.permissions, isSystem: r.isSystem },
+      create: r,
+    });
   }
 
-  // 2. Locations (10 Vault, 20 Hub, 90 Virtual In-Transit)
-  const locVault = await prisma.location.create({
-    data: {
+  // 2. Locations (Gudang / WH)
+  const locationsData = [
+    {
       code: 'OUTLET-VAULT',
       warehouseCode: '10',
-      name: 'Vault Utama Pusat (WH 10 - QR Box)',
+      name: 'HO',
       type: 'VAULT',
-      address: 'Kantor Pusat Pegadaian — Divisi Bisnis Bulion',
+      address: 'Kantor Pusat Pegadaian',
     },
-  });
-
-  const locHub = await prisma.location.create({
-    data: {
-      code: 'OUTLET-HUB',
+    {
+      code: 'JKT-HUB',
       warehouseCode: '20',
-      name: 'Vault Hub Distribusi (WH 20 - Full RFID)',
+      name: 'Jakarta Hub',
       type: 'HUB',
-      address: 'Kantor Cabang Hub Bulion Pegadaian',
+      address: 'jakarta',
     },
-  });
-
-  await prisma.location.create({
-    data: {
-      code: 'VIRTUAL-TRANSIT',
-      warehouseCode: '90',
-      name: 'Lokasi Virtual In-Transit (WH 90)',
-      type: 'VIRTUAL_TRANSIT',
-      address: 'Jalur Pengiriman Vault 10 -> Hub 20',
+    {
+      code: 'SBY-HUB',
+      warehouseCode: '21',
+      name: 'Surabaya Hub',
+      type: 'HUB',
+      address: 'surabaya',
     },
-  });
-
-  // 3. Users Uji (Password: Password123!)
-  const passwordHash = await bcrypt.hash('Password123!', 10);
-  const users = [
-    { userCode: 'ADM-00', username: 'admin', fullName: 'Super Admin (Testing All)', role: 'SUPER_ADMIN', locationId: locVault.id },
-    { userCode: 'RCV-01', username: 'rcv_vault', fullName: 'Andi (ROLE-RCV Preparasi Vault)', role: 'ROLE_RCV', locationId: locVault.id },
-    { userCode: 'CST-01', username: 'cst_vault', fullName: 'Budi (ROLE-CST Penyimpan Vault)', role: 'ROLE_CST', locationId: locVault.id },
-    { userCode: 'CST-02', username: 'cst_hub', fullName: 'Candra (ROLE-CST Penyimpan Hub)', role: 'ROLE_CST', locationId: locHub.id },
-    { userCode: 'SPV-01', username: 'spv_ops', fullName: 'Dewi (ROLE-SPV Operasional & Procurement)', role: 'ROLE_SPV', locationId: locVault.id },
-    { userCode: 'ADM-01', username: 'adm_vault', fullName: 'Hendra (ROLE-ADM Kepala Gudang)', role: 'ROLE_ADM', locationId: locVault.id },
-    { userCode: 'AUD-01', username: 'auditor', fullName: 'Irwan (ROLE-AUD Internal Control)', role: 'ROLE_AUD', locationId: locVault.id },
   ];
-  for (const u of users) {
-    await prisma.user.create({ data: { ...u, passwordHash, isActive: true } });
+
+  const locationMap = {};
+  for (const loc of locationsData) {
+    const saved = await prisma.location.upsert({
+      where: { code: loc.code },
+      update: {
+        warehouseCode: loc.warehouseCode,
+        name: loc.name,
+        type: loc.type,
+        address: loc.address,
+      },
+      create: loc,
+    });
+    locationMap[loc.code] = saved;
   }
 
-  // 4. Master Produsen, Customer, Merek & Denominasi
-  await prisma.supplier.createMany({
-    data: [
-      { code: 'SUP-ANTAM', name: 'PT ANTAM Tbk (Produsen A)', contact: '021-7891234' },
-      { code: 'SUP-UBS', name: 'PT Untung Bersama Sejahtera (Produsen B)', contact: '031-8432100' },
-    ],
-  });
-
-  await prisma.customer.createMany({
-    data: [
-      { code: 'CUST-001', name: 'Budi Santoso', idNumber: '3175010101850001', phone: '081234567890' },
-      { code: 'CUST-002', name: 'Siti Aminah', idNumber: '3174020202880002', phone: '081298765432' },
-    ],
-  });
-
-  await prisma.zoneType.createMany({
-    data: [
-      { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
-      { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
-      { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
-    ],
-  });
-
-  await prisma.product.createMany({
-    data: [
-      { code: 'A', name: 'Merk A - Logam Mulia ANTAM', brandName: 'Merk A (ANTAM)' },
-      { code: 'B', name: 'Merk B - Logam Mulia UBS', brandName: 'Merk B (UBS)' },
-      { code: 'C', name: 'Merk C - Logam Mulia Galeri 24', brandName: 'Merk C (Galeri 24)' },
-    ],
-  });
-
-  await prisma.skuMaster.createMany({
-    data: [
-      { code: 'PA-100G', name: 'Merk A 100 gr', productCode: 'A', nominalWeight: 100 },
-      { code: 'PA-500G', name: 'Merk A 500 gr', productCode: 'A', nominalWeight: 500 },
-      { code: 'PA-1000G', name: 'Merk A 1000 gr', productCode: 'A', nominalWeight: 1000 },
-      { code: 'PB-100G', name: 'Merk B 100 gr', productCode: 'B', nominalWeight: 100 },
-      { code: 'PB-500G', name: 'Merk B 500 gr', productCode: 'B', nominalWeight: 500 },
-      { code: 'PC-500G', name: 'Merk C 500 gr', productCode: 'C', nominalWeight: 500 },
-    ],
-  });
-
-  await prisma.goldDenomination.createMany({
-    data: [1, 2, 3, 5, 10, 20, 25, 50, 100, 500, 1000].map((w, idx) => ({
-      weightGrams: w,
-      label: `${w.toLocaleString('id-ID')} gram`,
+  // 3. Users
+  const usersData = [
+    {
+      userCode: 'SA-01',
+      username: 'admin',
+      fullName: 'Super Administrator',
+      role: 'SUPER_ADMIN',
+      passwordHash: '$2a$10$EiQMNVg6FREH392Ys2gN6.X6wr5jKk5t5SL/En9yxNc8ZOzWYVNJy',
       isActive: true,
-      sortOrder: idx + 1,
-    })),
-  });
+      locationId: locationMap['OUTLET-VAULT'].id,
+    },
+  ];
+  for (const u of usersData) {
+    await prisma.user.upsert({
+      where: { username: u.username },
+      update: {
+        userCode: u.userCode,
+        fullName: u.fullName,
+        role: u.role,
+        passwordHash: u.passwordHash,
+        isActive: u.isActive,
+        locationId: u.locationId,
+      },
+      create: u,
+    });
+  }
 
-  // 5. Master Lemari Lokasi 10-Digit (Opsi 1A) + Filter Dinamis
-  await prisma.cabinet.createMany({
-    data: [
-      {
-        code: '10Q1A01',
-        locationCode10: '10Q1A011A1',
-        warehouseCode: '10',
-        zoneType: 'Q',
-        subZone: '1',
-        productCode: 'A',
-        cabinetNumber: '01',
-        name: 'Lemari Karantina & Hold Vault (10Q1A01)',
-        qrCode: 'QR-10Q1A01',
-        locationId: locVault.id,
-        allowedRules: [],
-      },
-      {
-        code: '10V3A01',
-        locationCode10: '10V3A011A1',
-        warehouseCode: '10',
-        zoneType: 'V',
-        subZone: '3',
-        productCode: 'A',
-        cabinetNumber: '01',
-        name: 'Lemari Vault 01 — Khusus Merk A 500gr',
-        qrCode: 'QR-10V3A01',
-        locationId: locVault.id,
-        allowedRules: [{ brand: 'A', weights: [500] }],
-      },
-      {
-        code: '10V3A02',
-        locationCode10: '10V3A021A1',
-        warehouseCode: '10',
-        zoneType: 'V',
-        subZone: '3',
-        productCode: 'A',
-        cabinetNumber: '02',
-        name: 'Lemari Vault 02 — Merk A 500gr & 1000gr',
-        qrCode: 'QR-10V3A02',
-        locationId: locVault.id,
-        allowedRules: [{ brand: 'A', weights: [500, 1000] }],
-      },
-      {
-        code: '10V3B03',
-        locationCode10: '10V3B031A1',
-        warehouseCode: '10',
-        zoneType: 'V',
-        subZone: '3',
-        productCode: 'B',
-        cabinetNumber: '03',
-        name: 'Lemari Vault 03 — Khusus Merk B 500gr',
-        qrCode: 'QR-10V3B03',
-        locationId: locVault.id,
-        allowedRules: [{ brand: 'B', weights: [500] }],
-      },
-      {
-        code: '20H1A01',
-        locationCode10: '20H1A011A1',
-        warehouseCode: '20',
-        zoneType: 'H',
-        subZone: '1',
-        productCode: 'A',
-        cabinetNumber: '01',
-        name: 'Lemari Hub 01 — RFID Bulk (Merk A & B)',
-        qrCode: 'QR-20H1A01',
-        locationId: locHub.id,
-        allowedRules: [
-          { brand: 'A', weights: [100, 500, 1000] },
-          { brand: 'B', weights: [100, 500] },
-        ],
-      },
-    ],
-  });
+  // 4. Tipe Zona
+  const zoneTypesData = [
+    { code: 'C', name: 'Quality Control', description: 'QC barang', isActive: true },
+    { code: 'H', name: 'Hub RFID', description: 'Lemari penyimpanan bulk RFID Hub 20', isActive: true },
+    { code: 'Q', name: 'Quarantine & Hold', description: 'Zona karantina defect & pending cut-off', isActive: true },
+    { code: 'R', name: 'Receiving', description: 'penerimaan barang', isActive: true },
+    { code: 'S', name: 'Staging', description: 'Staging barang sebelum masuk vault', isActive: true },
+    { code: 'V', name: 'Vault Utama', description: 'Lemari penyimpanan utama Vault 10', isActive: true },
+  ];
+  for (const z of zoneTypesData) {
+    await prisma.zoneType.upsert({
+      where: { code: z.code },
+      update: { name: z.name, description: z.description, isActive: z.isActive },
+      create: z,
+    });
+  }
 
-  // 6. Pool Segel QR & Tag RFID
-  await prisma.qrSeal.createMany({
+  // 5. Produk & Merek
+  const productsData = [
+    { code: 'A', name: 'ANTAM', brandName: 'Merk ANTAM' },
+    { code: 'G', name: 'Galeri24', brandName: 'Merk Galeri 24' },
+    { code: 'H', name: 'Harta Dinata', brandName: 'Merk Harta Dinata' },
+    { code: 'L', name: 'Lotus Archi', brandName: 'Merk Lotus Archi' },
+    { code: 'U', name: 'UBS', brandName: 'Merk UBS' },
+  ];
+  for (const p of productsData) {
+    await prisma.product.upsert({
+      where: { code: p.code },
+      update: { name: p.name, brandName: p.brandName },
+      create: p,
+    });
+  }
+
+  // 6. Denominasi Emas
+  const denominationsData = [
+    { weightGrams: 1, label: '1 gram', sortOrder: 1 },
+    { weightGrams: 2, label: '2 gram', sortOrder: 2 },
+    { weightGrams: 2.5, label: '2,5 gram', sortOrder: 0 },
+    { weightGrams: 3, label: '3 gram', sortOrder: 3 },
+    { weightGrams: 5, label: '5 gram', sortOrder: 4 },
+    { weightGrams: 10, label: '10 gram', sortOrder: 5 },
+    { weightGrams: 25, label: '25 gram', sortOrder: 7 },
+    { weightGrams: 50, label: '50 gram', sortOrder: 8 },
+    { weightGrams: 100, label: '100 gram', sortOrder: 9 },
+    { weightGrams: 250, label: '250 gram', sortOrder: 6 },
+    { weightGrams: 500, label: '500 gram', sortOrder: 10 },
+    { weightGrams: 1000, label: '1.000 gram', sortOrder: 11 },
+  ];
+  for (const d of denominationsData) {
+    await prisma.goldDenomination.upsert({
+      where: { weightGrams: d.weightGrams },
+      update: { label: d.label, isActive: true, sortOrder: d.sortOrder },
+      create: { weightGrams: d.weightGrams, label: d.label, isActive: true, sortOrder: d.sortOrder },
+    });
+  }
+
+  // 7. Produsen (Suppliers)
+  const suppliersData = [
+    { code: 'ANTAM', name: 'PT Aneka Tambang Tbk', contact: null, productCodes: ['A'] },
+    { code: 'GALERI24', name: 'PT Pegadaian', contact: null, productCodes: ['G'] },
+    { code: 'HARTADINATA', name: 'Hartadinata Abadi Tbk', contact: null, productCodes: ['H'] },
+    { code: 'LOTUS', name: 'Lotus lingga Pratama', contact: null, productCodes: ['L'] },
+    { code: 'UBS GOLD', name: 'PT Untung Bersama Sejahtera', contact: null, productCodes: ['U'] },
+  ];
+  for (const s of suppliersData) {
+    await prisma.supplier.upsert({
+      where: { code: s.code },
+      update: { name: s.name, contact: s.contact, productCodes: s.productCodes },
+      create: s,
+    });
+  }
+
+  // 8. Master Lemari (MasterCabinet)
+  const masterCabinetsData = [
+    ...Array.from({ length: 10 }, (_, idx) => {
+      const num = String(idx + 1).padStart(2, '0');
+      return {
+        code: `LEMARI-${num}`,
+        name: `Lemari Fisik ${num}`,
+        levels: 4,
+        binCols: ['A', 'B', 'C', 'D'],
+        binRows: [1, 2],
+        maxBoxPerLevel: 8,
+        levelConfigs: buildDefaultLevelConfigs(4, 8),
+        description: '4 Level, Axis X (A-D) x Axis Y (1-2), kapasitas 8 box per level',
+      };
+    }),
+    {
+      code: 'LEMARI-123123123123',
+      name: 'lemari fisik 123123123',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      levelConfigs: buildDefaultLevelConfigs(4, 8),
+      description: null,
+    },
+  ];
+
+  const masterCabinetMap = {};
+  for (const mc of masterCabinetsData) {
+    const id = crypto.randomUUID();
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO master_cabinets (id, code, name, levels, "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", description, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5::text[], $6::int4[], $7, $8::jsonb, $9, NOW(), NOW())
+       ON CONFLICT (code) DO UPDATE SET
+         name = EXCLUDED.name,
+         levels = EXCLUDED.levels,
+         "binCols" = EXCLUDED."binCols",
+         "binRows" = EXCLUDED."binRows",
+         "maxBoxPerLevel" = EXCLUDED."maxBoxPerLevel",
+         "levelConfigs" = EXCLUDED."levelConfigs",
+         description = EXCLUDED.description,
+         "updatedAt" = NOW()`,
+      id,
+      mc.code,
+      mc.name,
+      mc.levels,
+      mc.binCols,
+      mc.binRows,
+      mc.maxBoxPerLevel,
+      JSON.stringify(mc.levelConfigs),
+      mc.description
+    );
+    const rows = await prisma.$queryRawUnsafe(`SELECT id, code FROM master_cabinets WHERE code = $1 LIMIT 1`, mc.code);
+    masterCabinetMap[mc.code] = rows[0]?.id || id;
+  }
+
+  // 9. Penempatan Lemari (Cabinets)
+  const cabinetsData = [
+    {
+      code: '10C1A01',
+      locationCode10: '10C1A011A1',
+      warehouseCode: '10',
+      zoneType: 'C',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '01',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'lemari qc1',
+      qrCode: 'QR-10C1A01',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
+      masterCabinetCode: null,
+    },
+    {
+      code: '10Q1A01',
+      locationCode10: '10Q1A011A1',
+      warehouseCode: '10',
+      zoneType: 'Q',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '01',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'lemari qua1',
+      qrCode: 'QR-10Q1A01',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
+      masterCabinetCode: null,
+    },
+    {
+      code: '10R1A01',
+      locationCode10: '10R1A011A1',
+      warehouseCode: '10',
+      zoneType: 'R',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '01',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'lemari R 1',
+      qrCode: 'QR-10R1A01',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
+      masterCabinetCode: null,
+    },
+    {
+      code: '10S1A01',
+      locationCode10: '10S1A011A1',
+      warehouseCode: '10',
+      zoneType: 'S',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '01',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'lemari stg1',
+      qrCode: 'QR-10S1A01',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
+      masterCabinetCode: null,
+    },
+    {
+      code: '10V1A01',
+      locationCode10: '10V1A011A1',
+      warehouseCode: '10',
+      zoneType: 'V',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '01',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'lemari v1',
+      qrCode: 'QR-10V1A01',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [
+        { brand: 'A', weights: [1, 2, 5] },
+        { brand: 'U', weights: [5] },
+      ],
+      masterCabinetCode: null,
+    },
+    {
+      code: '10V1A02',
+      locationCode10: '10V1A021A1',
+      warehouseCode: '10',
+      zoneType: 'V',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '02',
+      levels: 5,
+      binCols: ['A', 'B', 'C'],
+      binRows: [1, 2, 3],
+      name: 'Lemari v2',
+      qrCode: 'QR-10V1A02',
+      locationCode: 'OUTLET-VAULT',
+      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
+      masterCabinetCode: null,
+    },
+    {
+      code: '20H1A12',
+      locationCode10: '20H1A121A1',
+      warehouseCode: '20',
+      zoneType: 'H',
+      subZone: '1',
+      productCode: 'A',
+      cabinetNumber: '12',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      name: 'lemari fisik 123123123',
+      qrCode: 'QR-20H1A12',
+      locationCode: 'JKT-HUB',
+      allowedRules: [{ brand: 'A', weights: [500, 1000] }],
+      masterCabinetCode: 'LEMARI-123123123123',
+    },
+  ];
+
+  for (const cab of cabinetsData) {
+    const locId = locationMap[cab.locationCode].id;
+    const masterId = cab.masterCabinetCode ? masterCabinetMap[cab.masterCabinetCode] : null;
+    const savedCab = await prisma.cabinet.upsert({
+      where: { code: cab.code },
+      update: {
+        locationCode10: cab.locationCode10,
+        warehouseCode: cab.warehouseCode,
+        zoneType: cab.zoneType,
+        subZone: cab.subZone,
+        productCode: cab.productCode,
+        cabinetNumber: cab.cabinetNumber,
+        name: cab.name,
+        qrCode: cab.qrCode,
+        locationId: locId,
+        allowedRules: cab.allowedRules,
+        status: 'ACTIVE',
+      },
+      create: {
+        code: cab.code,
+        locationCode10: cab.locationCode10,
+        warehouseCode: cab.warehouseCode,
+        zoneType: cab.zoneType,
+        subZone: cab.subZone,
+        productCode: cab.productCode,
+        cabinetNumber: cab.cabinetNumber,
+        name: cab.name,
+        qrCode: cab.qrCode,
+        locationId: locId,
+        allowedRules: cab.allowedRules,
+        status: 'ACTIVE',
+      },
+    });
+    await prisma.$executeRawUnsafe(
+      `UPDATE cabinets
+       SET levels = $1, "binCols" = $2::text[], "binRows" = $3::int4[], "masterCabinetId" = $4, "updatedAt" = NOW()
+       WHERE id = $5`,
+      cab.levels,
+      cab.binCols,
+      cab.binRows,
+      masterId,
+      savedCab.id
+    );
+  }
+
+  // 10. Master Box (50 Box: BOX-0001 .. BOX-0050)
+  await prisma.vaultBox.createMany({
     data: Array.from({ length: 50 }, (_, i) => ({
+      boxCode: `BOX-${String(i + 1).padStart(4, '0')}`,
+      brandCode: 'A',
+      weightGrams: 0,
+      ownershipType: 'COMPANY',
+      status: 'EMPTY',
+      outletCode: 'OUTLET-VAULT',
+    })),
+    skipDuplicates: true,
+  });
+
+  // 11. Master Segel QR (100 Segel: SEAL-0001 .. SEAL-0100)
+  await prisma.qrSeal.createMany({
+    data: Array.from({ length: 100 }, (_, i) => ({
       sealCode: `SEAL-${String(i + 1).padStart(4, '0')}`,
       status: 'UNUSED',
     })),
+    skipDuplicates: true,
   });
 
+  // 12. Master Tag RFID (500 Tag: E28011606000020A1B000001 .. E28011606000020A1B000500)
   await prisma.rfidTagPool.createMany({
-    data: Array.from({ length: 50 }, (_, i) => ({
+    data: Array.from({ length: 500 }, (_, i) => ({
       epc: `E28011606000020A1B${String(i + 1).padStart(6, '0')}`,
-      batchCode: 'BATCH-MVP-01',
-      locationId: locHub.id,
+      batchCode: 'BATCH-MASTER-01',
+      locationId: locationMap['JKT-HUB'].id,
       status: 'AVAILABLE',
     })),
+    skipDuplicates: true,
   });
 
-  await prisma.auditTrail.create({
-    data: {
-      action: 'WMS_MVP_V4_INITIALIZED',
-      actor: 'admin',
-      actorRole: 'SUPER_ADMIN',
-      outletCode: 'OUTLET-VAULT',
-      scannerId: 'SYSTEM',
-      details: 'Inisialisasi WMS-PGD BRD v4.0 (5 Role + SUPER_ADMIN, Lokasi 10-Digit Opsi 1A, 50 Segel QR, 50 Tag RFID).',
-    },
-  });
-
-  console.log('=== SEEDING BRD WMS-PGD v4.0 SELESAI! ===');
+  console.log('=== SEEDING MASTER DATA SELESAI ===');
+  console.log('Ringkasan: 3 Gudang, 6 Tipe Zona, 5 Produk, 12 Denominasi, 5 Produsen, 11 Master Lemari, 7 Lemari Terpasang, 50 Box, 100 Segel, 500 Tag RFID.');
 }
 
 main()
   .catch((e) => {
-    console.error('Error seeding BRD v4.0:', e);
+    console.error('Error seeding master data:', e);
     process.exit(1);
   })
   .finally(async () => {
