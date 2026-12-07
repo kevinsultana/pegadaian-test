@@ -94,16 +94,21 @@ async function main() {
 
   const locationMap = {};
   for (const loc of locationsData) {
-    const saved = await prisma.location.upsert({
-      where: { code: loc.code },
-      update: {
-        warehouseCode: loc.warehouseCode,
-        name: loc.name,
-        type: loc.type,
-        address: loc.address,
-      },
-      create: loc,
+    const existingLoc = await prisma.location.findFirst({
+      where: { OR: [{ code: loc.code }, { warehouseCode: loc.warehouseCode }] },
     });
+    const saved = existingLoc
+      ? await prisma.location.update({
+          where: { id: existingLoc.id },
+          data: {
+            code: loc.code,
+            warehouseCode: loc.warehouseCode,
+            name: loc.name,
+            type: loc.type,
+            address: loc.address,
+          },
+        })
+      : await prisma.location.create({ data: loc });
     locationMap[loc.code] = saved;
   }
 
@@ -120,18 +125,25 @@ async function main() {
     },
   ];
   for (const u of usersData) {
-    await prisma.user.upsert({
-      where: { username: u.username },
-      update: {
-        userCode: u.userCode,
-        fullName: u.fullName,
-        role: u.role,
-        passwordHash: u.passwordHash,
-        isActive: u.isActive,
-        locationId: u.locationId,
-      },
-      create: u,
+    const existingUser = await prisma.user.findFirst({
+      where: { OR: [{ username: u.username }, { userCode: u.userCode }] },
     });
+    if (existingUser) {
+      await prisma.user.update({
+        where: { id: existingUser.id },
+        data: {
+          userCode: u.userCode,
+          username: u.username,
+          fullName: u.fullName,
+          role: u.role,
+          passwordHash: u.passwordHash,
+          isActive: u.isActive,
+          locationId: u.locationId,
+        },
+      });
+    } else {
+      await prisma.user.create({ data: u });
+    }
   }
 
   // 4. Tipe Zona
@@ -391,36 +403,26 @@ async function main() {
   for (const cab of cabinetsData) {
     const locId = locationMap[cab.locationCode].id;
     const masterId = cab.masterCabinetCode ? masterCabinetMap[cab.masterCabinetCode] : null;
-    const savedCab = await prisma.cabinet.upsert({
-      where: { code: cab.code },
-      update: {
-        locationCode10: cab.locationCode10,
-        warehouseCode: cab.warehouseCode,
-        zoneType: cab.zoneType,
-        subZone: cab.subZone,
-        productCode: cab.productCode,
-        cabinetNumber: cab.cabinetNumber,
-        name: cab.name,
-        qrCode: cab.qrCode,
-        locationId: locId,
-        allowedRules: cab.allowedRules,
-        status: 'ACTIVE',
-      },
-      create: {
-        code: cab.code,
-        locationCode10: cab.locationCode10,
-        warehouseCode: cab.warehouseCode,
-        zoneType: cab.zoneType,
-        subZone: cab.subZone,
-        productCode: cab.productCode,
-        cabinetNumber: cab.cabinetNumber,
-        name: cab.name,
-        qrCode: cab.qrCode,
-        locationId: locId,
-        allowedRules: cab.allowedRules,
-        status: 'ACTIVE',
-      },
+    const existingCab = await prisma.cabinet.findFirst({
+      where: { OR: [{ code: cab.code }, { locationCode10: cab.locationCode10 }, { qrCode: cab.qrCode }] },
     });
+    const cabPayload = {
+      code: cab.code,
+      locationCode10: cab.locationCode10,
+      warehouseCode: cab.warehouseCode,
+      zoneType: cab.zoneType,
+      subZone: cab.subZone,
+      productCode: cab.productCode,
+      cabinetNumber: cab.cabinetNumber,
+      name: cab.name,
+      qrCode: cab.qrCode,
+      locationId: locId,
+      allowedRules: cab.allowedRules,
+      status: 'ACTIVE',
+    };
+    const savedCab = existingCab
+      ? await prisma.cabinet.update({ where: { id: existingCab.id }, data: cabPayload })
+      : await prisma.cabinet.create({ data: cabPayload });
     await prisma.$executeRawUnsafe(
       `UPDATE cabinets
        SET levels = $1, "binCols" = $2::text[], "binRows" = $3::int4[], "masterCabinetId" = $4, "updatedAt" = NOW()
