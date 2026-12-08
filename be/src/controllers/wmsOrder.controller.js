@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 const prisma = require('../config/prisma');
 const { sendSuccess, sendError } = require('../utils/response');
-const { nextSequenceNumber, logAudit } = require('../utils/wmsHelpers');
+const { nextSequenceNumber, logAudit, normalizeSizeCategory, syncCabinetBuiltInBoxes } = require('../utils/wmsHelpers');
 
 const WO_SHORT_MAP = {
   WO_RCV: 'WO-RCV',
@@ -265,7 +265,37 @@ const listMasterBundle = async (req, res) => {
         ORDER BY mc."code" ASC
       `;
 
-      return { locations, suppliers, customers, products, cabinets, masterCabinets, boxes, seals, rfidTags, denominations, zoneTypes, scanners, roles };
+      const boxExtraRows = await prisma.$queryRaw`SELECT "id", "sizeCategory", "homeCabinetId", "level", "binCode" FROM "vault_boxes"`;
+      const boxExtraMap = new Map(boxExtraRows.map((b) => [b.id, b]));
+      const cabExtraRows = await prisma.$queryRaw`SELECT "id", "sizeCategory", "masterCabinetId" FROM "cabinets"`;
+      const cabExtraMap = new Map(cabExtraRows.map((c) => [c.id, c]));
+      const masterCabMap = new Map(masterCabinets.map((mc) => [mc.id, mc]));
+
+      const enrichedCabinets = cabinets.map((c) => {
+        const extra = cabExtraMap.get(c.id);
+        const mId = extra?.masterCabinetId || c.masterCabinetId;
+        return {
+          ...c,
+          sizeCategory: extra?.sizeCategory || c.sizeCategory || 'SEDANG',
+          masterCabinet: mId ? masterCabMap.get(mId) || null : null,
+        };
+      });
+
+      const enrichedBoxes = boxes.map((b) => {
+        const extra = boxExtraMap.get(b.id);
+        const homeCabId = extra?.homeCabinetId || null;
+        const homeCab = homeCabId ? enrichedCabinets.find((c) => c.id === homeCabId) : null;
+        return {
+          ...b,
+          sizeCategory: extra?.sizeCategory || 'SEDANG',
+          homeCabinetId: homeCabId,
+          homeCabinetCode: homeCab?.code || null,
+          level: extra?.level ?? b.level ?? null,
+          binCode: extra?.binCode ?? b.binCode ?? null,
+        };
+      });
+
+      return { locations, suppliers, customers, products, cabinets: enrichedCabinets, masterCabinets, boxes: enrichedBoxes, seals, rfidTags, denominations, zoneTypes, scanners, roles };
     });
 
     return sendSuccess(res, data, 'Master data WMS v4.0 berhasil diambil');
@@ -374,11 +404,15 @@ const createCabinet10Digit = async (req, res) => {
         },
         include: { location: true },
       });
+      const cabSizeCat = mc ? normalizeSizeCategory(mc.sizeCategory, 'SEDANG') : normalizeSizeCategory(req.body.sizeCategory, 'SEDANG');
       if (mc) {
-        await tx.$executeRaw`UPDATE "cabinets" SET "masterCabinetId" = ${mc.id} WHERE "id" = ${cab.id}`;
+        await tx.$executeRaw`UPDATE "cabinets" SET "masterCabinetId" = ${mc.id}, "sizeCategory" = ${cabSizeCat} WHERE "id" = ${cab.id}`;
+      } else {
+        await tx.$executeRaw`UPDATE "cabinets" SET "sizeCategory" = ${cabSizeCat} WHERE "id" = ${cab.id}`;
       }
-      await logAudit(tx, req, 'CABINET_10DIGIT_CREATED', `Lemari 10-Digit ${cab.locationCode10} (${cab.qrCode}) dibuat`);
-      return cab;
+      const createdBoxesCount = await syncCabinetBuiltInBoxes(tx, { ...cab, sizeCategory: cabSizeCat }, mc);
+      await logAudit(tx, req, 'CABINET_10DIGIT_CREATED', `Lemari 10-Digit ${cab.locationCode10} (${cab.qrCode}, ${cabSizeCat}) dibuat + ${createdBoxesCount} box bawaan`);
+      return { ...cab, sizeCategory: cabSizeCat };
     });
 
     return sendSuccess(res, created, `Lemari ${created.code} berhasil ditempatkan`, 201);
@@ -1508,6 +1542,7 @@ const createMasterCabinet = async (req, res) => {
       binCols = ['A', 'B', 'C', 'D'],
       binRows = [1, 2],
       maxBoxPerLevel = 8,
+      sizeCategory = 'SEDANG',
       levelConfigs = [],
       description = '',
     } = req.body;
@@ -1515,18 +1550,25 @@ const createMasterCabinet = async (req, res) => {
     if (!cleanCode || !name?.trim()) {
       return sendError(res, 'Kode dan nama Master Lemari wajib diisi', 400);
     }
+    const defaultSize = normalizeSizeCategory(sizeCategory, 'SEDANG');
     const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
     const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
     const lvlCount = Math.max(1, Number(levels) || 4);
-    const configs = Array.isArray(levelConfigs) && levelConfigs.length > 0
-      ? levelConfigs
-      : Array.from({ length: lvlCount }, (_, i) => ({ level: i + 1, widthType: 'SINGLE', capacity: Number(maxBoxPerLevel) || 8 }));
+    const configs = Array.from({ length: lvlCount }, (_, i) => {
+      const prev = Array.isArray(levelConfigs) ? levelConfigs.find((c) => Number(c.level) === i + 1) : null;
+      return {
+        level: i + 1,
+        widthType: prev?.widthType === 'DOUBLE' ? 'DOUBLE' : 'SINGLE',
+        capacity: Number(prev?.capacity) > 0 ? Number(prev.capacity) : Number(maxBoxPerLevel) || 8,
+        sizeCategory: normalizeSizeCategory(prev?.sizeCategory, defaultSize),
+      };
+    });
 
     const dup = await prisma.$queryRaw`SELECT "id" FROM "master_cabinets" WHERE "code" = ${cleanCode} LIMIT 1`;
     if (dup[0]) return sendError(res, `Master Lemari ${cleanCode} sudah terdaftar`, 409);
 
     const inserted = await prisma.$queryRaw`
-      INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", "description", "createdAt", "updatedAt")
+      INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", "description", "createdAt", "updatedAt")
       VALUES (
         gen_random_uuid()::text,
         ${cleanCode},
@@ -1535,6 +1577,7 @@ const createMasterCabinet = async (req, res) => {
         ${cols}::text[],
         ${rows}::int[],
         ${Math.max(1, Number(maxBoxPerLevel) || 8)},
+        ${defaultSize},
         ${JSON.stringify(configs)}::jsonb,
         ${description?.trim() || null},
         NOW(),
@@ -1558,15 +1601,23 @@ const updateMasterCabinet = async (req, res) => {
       binCols = ['A', 'B', 'C', 'D'],
       binRows = [1, 2],
       maxBoxPerLevel = 8,
+      sizeCategory = 'SEDANG',
       levelConfigs = [],
       description = '',
     } = req.body;
+    const defaultSize = normalizeSizeCategory(sizeCategory, 'SEDANG');
     const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
     const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
     const lvlCount = Math.max(1, Number(levels) || 4);
-    const configs = Array.isArray(levelConfigs) && levelConfigs.length > 0
-      ? levelConfigs
-      : Array.from({ length: lvlCount }, (_, i) => ({ level: i + 1, widthType: 'SINGLE', capacity: Number(maxBoxPerLevel) || 8 }));
+    const configs = Array.from({ length: lvlCount }, (_, i) => {
+      const prev = Array.isArray(levelConfigs) ? levelConfigs.find((c) => Number(c.level) === i + 1) : null;
+      return {
+        level: i + 1,
+        widthType: prev?.widthType === 'DOUBLE' ? 'DOUBLE' : 'SINGLE',
+        capacity: Number(prev?.capacity) > 0 ? Number(prev.capacity) : Number(maxBoxPerLevel) || 8,
+        sizeCategory: normalizeSizeCategory(prev?.sizeCategory, defaultSize),
+      };
+    });
 
     const updated = await prisma.$queryRaw`
       UPDATE "master_cabinets"
@@ -1575,6 +1626,7 @@ const updateMasterCabinet = async (req, res) => {
           "binCols" = ${cols}::text[],
           "binRows" = ${rows}::int[],
           "maxBoxPerLevel" = ${Math.max(1, Number(maxBoxPerLevel) || 8)},
+          "sizeCategory" = ${defaultSize},
           "levelConfigs" = ${JSON.stringify(configs)}::jsonb,
           "description" = ${description?.trim() || null},
           "updatedAt" = NOW()
@@ -1583,11 +1635,16 @@ const updateMasterCabinet = async (req, res) => {
     `;
     if (!updated[0]) return sendError(res, 'Master Lemari tidak ditemukan', 404);
 
-    // Sinkronkan juga lemari yang sudah terpasang dari master ini
+    // Sinkronkan juga lemari & box bawaan yang sudah terpasang dari master ini
     await prisma.cabinet.updateMany({
       where: { masterCabinetId: id },
       data: { levels: lvlCount, binCols: cols, binRows: rows },
     });
+    await prisma.$executeRaw`UPDATE "cabinets" SET "sizeCategory" = ${defaultSize} WHERE "masterCabinetId" = ${id}`;
+    const linkedCabinets = await prisma.cabinet.findMany({ where: { masterCabinetId: id }, include: { location: true } });
+    for (const linked of linkedCabinets) {
+      await syncCabinetBuiltInBoxes(prisma, { ...linked, sizeCategory: defaultSize }, updated[0]);
+    }
 
     return sendSuccess(res, updated[0], `Master Lemari ${updated[0].code} berhasil diperbarui`);
   } catch (err) {

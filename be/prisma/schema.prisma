@@ -289,7 +289,8 @@ model MasterCabinet {
   binCols        String[] @default(["A", "B", "C", "D"])
   binRows        Int[]    @default([1, 2])
   maxBoxPerLevel Int      @default(8)
-  levelConfigs   Json     @default("[]") // [{ level: 1, widthType: "SINGLE" | "DOUBLE", capacity: 8 }]
+  sizeCategory   String   @default("SEDANG") // KECIL (0.5-10g) | SEDANG (25-100g) | BESAR (250-1000g)
+  levelConfigs   Json     @default("[]") // [{ level: 1, widthType: "SINGLE" | "DOUBLE", capacity: 8, sizeCategory: "SEDANG" }]
   description    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -311,6 +312,7 @@ model Cabinet {
   levels          Int            @default(4)
   binCols         String[]       @default(["A", "B", "C", "D"])
   binRows         Int[]          @default([1, 2])
+  sizeCategory    String         @default("SEDANG") // KECIL | SEDANG | BESAR
   name            String
   qrCode          String         @unique // Stiker QR Statis: "QR-10V3A01"
   locationId      String
@@ -465,6 +467,8 @@ model VaultBox {
   outletCode    String        @default("OUTLET-VAULT")
   cabinetId     String?
   cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  homeCabinetId String?       // ID Lemari pemilik box bawaan (otomatis terbuat dari Lantai x Sekat)
+  sizeCategory  String        @default("SEDANG") // KECIL | SEDANG | BESAR
   level         Int?          // Level 1..N di dalam lemari
   binCode       String?       // Koordinat Axis X-Y, mis. "A1", "B2"
   activeSealId  String?

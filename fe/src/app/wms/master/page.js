@@ -71,8 +71,18 @@ const ZONE_COLOR_PRESETS = ['#047857', '#d97706', '#4f46e5', '#0284c7', '#9333ea
 
 const ALL_AXIS_X = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 const ALL_AXIS_Y = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const SIZE_CATEGORY_OPTIONS = [
+  { value: 'KECIL', label: 'KECIL (0,5g – 10g)' },
+  { value: 'SEDANG', label: 'SEDANG (25g – 100g)' },
+  { value: 'BESAR', label: 'BESAR (250g – 1.000g)' },
+];
+const SIZE_CATEGORY_BADGE = {
+  KECIL: 'bg-sky-100 text-sky-800',
+  SEDANG: 'bg-amber-100 text-amber-800',
+  BESAR: 'bg-purple-100 text-purple-800',
+};
 
-function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8) {
+function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8, defaultSize = 'SEDANG') {
   const count = Math.max(1, Math.min(10, Number(levels) || 4));
   const map = new Map((Array.isArray(existing) ? existing : []).map((c) => [Number(c.level), c]));
   return Array.from({ length: count }, (_, idx) => {
@@ -82,6 +92,7 @@ function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8) {
       level: lvl,
       widthType: prev?.widthType === 'DOUBLE' ? 'DOUBLE' : 'SINGLE',
       capacity: Number(prev?.capacity) > 0 ? Number(prev.capacity) : Number(defaultCap) || 8,
+      sizeCategory: prev?.sizeCategory || defaultSize || 'SEDANG',
     };
   });
 }
@@ -107,6 +118,7 @@ export default function WmsMasterPage() {
   const [tab, setTab] = useState('CABINETS'); // CABINETS | MASTER_CABINETS | WAREHOUSES | ZONES | PRODUCTS | DENOMINATIONS | CUSTOMERS | USERS | SCANNERS
   const [master, setMaster] = useState({ cabinets: [], masterCabinets: [], customers: [], suppliers: [], locations: [], denominations: [], zoneTypes: [], products: [], boxes: [], seals: [], rfidTags: [] });
   const [editingMasterCabId, setEditingMasterCabId] = useState(null);
+  const [boxSizeFilter, setBoxSizeFilter] = useState('');
   const [masterCabForm, setMasterCabForm] = useState({
     code: '',
     name: '',
@@ -114,7 +126,8 @@ export default function WmsMasterPage() {
     binCols: ['A', 'B', 'C', 'D'],
     binRows: [1, 2],
     maxBoxPerLevel: 8,
-    levelConfigs: buildDefaultLevelConfigs(4, [], 8),
+    sizeCategory: 'SEDANG',
+    levelConfigs: buildDefaultLevelConfigs(4, [], 8, 'SEDANG'),
     description: '',
   });
   const [boxGenForm, setBoxGenForm] = useState({ count: 10, prefix: 'BOX-' });
@@ -607,7 +620,8 @@ export default function WmsMasterPage() {
       binCols: ['A', 'B', 'C', 'D'],
       binRows: [1, 2],
       maxBoxPerLevel: 8,
-      levelConfigs: buildDefaultLevelConfigs(4, [], 8),
+      sizeCategory: 'SEDANG',
+      levelConfigs: buildDefaultLevelConfigs(4, [], 8, 'SEDANG'),
       description: '',
     });
   };
@@ -646,6 +660,7 @@ export default function WmsMasterPage() {
     setEditingMasterCabId(mc.id);
     const lvls = Number(mc.levels) || 4;
     const cap = Number(mc.maxBoxPerLevel) || 8;
+    const defSize = mc.sizeCategory || 'SEDANG';
     setMasterCabForm({
       code: mc.code || '',
       name: mc.name || '',
@@ -653,7 +668,8 @@ export default function WmsMasterPage() {
       binCols: Array.isArray(mc.binCols) && mc.binCols.length ? mc.binCols : ['A', 'B', 'C', 'D'],
       binRows: Array.isArray(mc.binRows) && mc.binRows.length ? mc.binRows.map(Number) : [1, 2],
       maxBoxPerLevel: cap,
-      levelConfigs: buildDefaultLevelConfigs(lvls, mc.levelConfigs, cap),
+      sizeCategory: defSize,
+      levelConfigs: buildDefaultLevelConfigs(lvls, mc.levelConfigs, cap, defSize),
       description: mc.description || '',
     });
   };
@@ -720,7 +736,7 @@ export default function WmsMasterPage() {
               { id: 'ZONES', label: 'Tipe Zona' },
               { id: 'PRODUCTS', label: 'Produk & Merek' },
               { id: 'DENOMINATIONS', label: 'Denominasi Emas' },
-              { id: 'BOXES', label: 'Box' },
+              { id: 'BOXES', label: 'Box Bawaan Lemari' },
               { id: 'SEALS', label: 'Segel QR' },
               { id: 'RFID_TAGS', label: 'Tag RFID' },
               { id: 'SUPPLIERS', label: 'Produsen' },
@@ -755,7 +771,7 @@ export default function WmsMasterPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Kode Unit</label>
                   <input
@@ -778,7 +794,23 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jumlah Rak (1–10)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Kategori Ukuran Default</label>
+                  <AppSelect
+                    value={masterCabForm.sizeCategory || 'SEDANG'}
+                    onValueChange={(val) =>
+                      setMasterCabForm((prev) => ({
+                        ...prev,
+                        sizeCategory: val,
+                        levelConfigs: (prev.levelConfigs || []).map((lc) =>
+                          lc.sizeCategory === prev.sizeCategory ? { ...lc, sizeCategory: val } : lc
+                        ),
+                      }))
+                    }
+                    options={SIZE_CATEGORY_OPTIONS}
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Jumlah Lantai / Rak (1–10)</label>
                   <NumericInput
                     value={masterCabForm.levels}
                     onValueChange={(val) => {
@@ -786,7 +818,7 @@ export default function WmsMasterPage() {
                       setMasterCabForm((prev) => ({
                         ...prev,
                         levels: lvls,
-                        levelConfigs: buildDefaultLevelConfigs(lvls, prev.levelConfigs, prev.maxBoxPerLevel),
+                        levelConfigs: buildDefaultLevelConfigs(lvls, prev.levelConfigs, prev.maxBoxPerLevel, prev.sizeCategory),
                       }));
                     }}
                     placeholder="4"
@@ -864,6 +896,19 @@ export default function WmsMasterPage() {
                   {(masterCabForm.levelConfigs || []).map((lc) => (
                     <div key={lc.level} className="p-2.5 rounded-xl bg-white border space-y-1.5">
                       <div className="font-bold text-slate-800">Rak {lc.level}</div>
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Kategori Ukuran</label>
+                        <AppSelect
+                          value={lc.sizeCategory || masterCabForm.sizeCategory || 'SEDANG'}
+                          onValueChange={(val) =>
+                            setMasterCabForm((prev) => ({
+                              ...prev,
+                              levelConfigs: prev.levelConfigs.map((item) => (item.level === lc.level ? { ...item, sizeCategory: val } : item)),
+                            }))
+                          }
+                          options={SIZE_CATEGORY_OPTIONS}
+                        />
+                      </div>
                       <div>
                         <label className="block text-[10px] text-slate-500 mb-0.5">Ukuran Sekat</label>
                         <AppSelect
@@ -944,7 +989,7 @@ export default function WmsMasterPage() {
                           <div className="flex flex-wrap gap-1">
                             {configs.map((c) => (
                               <span key={c.level} className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${c.widthType === 'DOUBLE' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
-                                Rak {c.level}: {c.widthType === 'DOUBLE' ? 'Lebar Ganda 2x' : 'Standar 1x'} ({c.capacity} box)
+                                Rak {c.level}: {c.sizeCategory || mc.sizeCategory || 'SEDANG'} • {c.widthType === 'DOUBLE' ? '2x' : '1x'} ({c.capacity})
                               </span>
                             ))}
                           </div>
@@ -1612,93 +1657,86 @@ export default function WmsMasterPage() {
           </div>
         )}
 
-        {tab === 'BOXES' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  const res = await apiClient.post('/wms/boxes/generate', boxGenForm);
-                  showToast.success(res.message);
-                  loadData();
-                } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal membuat nomor box');
-                }
-              }}
-              className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
-            >
-              <h2 className="text-sm font-bold">Buat Nomor Box Baru</h2>
+        {tab === 'BOXES' && (() => {
+          const allBoxes = master.boxes || [];
+          const filteredBoxes = boxSizeFilter
+            ? allBoxes.filter((b) => String(b.sizeCategory || 'SEDANG').toUpperCase() === boxSizeFilter)
+            : allBoxes;
+          return (
+          <div className="space-y-4 text-xs">
+            <div className="bg-white p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3">
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Jumlah Box Tambahan</label>
-                <NumericInput min={1} max={500} required value={boxGenForm.count} onValueChange={(val) => setBoxGenForm({ ...boxGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
+                <h2 className="text-sm font-bold text-slate-900">Daftar Box Bawaan Lemari (Otomatis dari Lantai × Sekat)</h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Box otomatis terbentuk saat Master Lemari ditempatkan ke Gudang &amp; Zona. Kategori ukuran: <b>KECIL</b> (0,5–10g), <b>SEDANG</b> (25–100g), <b>BESAR</b> (250–1.000g).
+                </p>
               </div>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Awalan Kode Box</label>
-                <input required value={boxGenForm.prefix} onChange={(e) => setBoxGenForm({ ...boxGenForm, prefix: e.target.value.toUpperCase() })} placeholder="BOX-" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 font-semibold">Total: {allBoxes.length}</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                  Kosong: {allBoxes.filter((b) => b.status === 'EMPTY').length}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                  Terisi: {allBoxes.filter((b) => b.status !== 'EMPTY').length}
+                </span>
+                <div className="min-w-44">
+                  <AppSelect
+                    isClearable
+                    value={boxSizeFilter}
+                    onValueChange={(val) => setBoxSizeFilter(val || '')}
+                    options={SIZE_CATEGORY_OPTIONS}
+                    placeholder="Semua Kategori..."
+                  />
+                </div>
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
-                <Plus className="w-3.5 h-3.5" /> Buat Nomor Box
-              </button>
-              <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
-                <div>Total Box: <b>{(master.boxes || []).length}</b></div>
-                <div>Tersedia: <b className="text-emerald-700">{(master.boxes || []).filter((b) => b.status === 'EMPTY').length}</b></div>
-                <div>Terpakai: <b className="text-amber-700">{(master.boxes || []).filter((b) => b.status !== 'EMPTY').length}</b></div>
-              </div>
-            </form>
+            </div>
 
-            <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
-              <div className="max-h-130 overflow-y-auto">
+            <div className="bg-white rounded-2xl border overflow-hidden">
+              <div className="max-h-135 overflow-y-auto">
                 <table className="w-full text-left">
                   <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] sticky top-0">
                     <tr>
                       <th className="px-4 py-3">Kode Box</th>
+                      <th className="px-4 py-3">Kategori Ukuran</th>
+                      <th className="px-4 py-3">Lokasi Lemari &amp; Sekat</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Lemari / Segel</th>
-                      <th className="px-4 py-3">Isi</th>
-                      <th className="px-4 py-3 text-right">Aksi</th>
+                      <th className="px-4 py-3">Segel &amp; Isi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(master.boxes || []).map((b) => (
+                    {filteredBoxes.map((b) => (
                       <tr key={b.id}>
                         <td className="px-4 py-2.5 font-mono font-bold text-emerald-700">{b.boxCode}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${SIZE_CATEGORY_BADGE[b.sizeCategory] || 'bg-slate-100 text-slate-700'}`}>
+                            {b.sizeCategory || 'SEDANG'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-[11px]">
+                          {b.homeCabinetCode || b.cabinet?.code || '-'}
+                          {b.level || b.binCode ? ` • Rak ${b.level || '-'} (${b.binCode || '-'})` : ''}
+                        </td>
                         <td className="px-4 py-2.5">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${b.status === 'EMPTY' ? 'bg-slate-100 text-slate-700' : 'bg-emerald-100 text-emerald-800'}`}>
                             {b.status}
                           </span>
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[11px]">
-                          {b.cabinet?.code || '-'} {b.seals?.[0]?.sealCode ? `• ${b.seals[0].sealCode}` : ''}
-                        </td>
-                        <td className="px-4 py-2.5">{b._count?.items || 0} pcs</td>
-                        <td className="px-4 py-2.5 text-right">
-                          {b.status === 'EMPTY' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!window.confirm(`Hapus ${b.boxCode}?`)) return;
-                                try {
-                                  const res = await apiClient.delete(`/wms/boxes/${b.id}`);
-                                  showToast.success(res.message);
-                                  loadData();
-                                } catch (err) {
-                                  showToast.error(err.response?.data?.message || 'Gagal menghapus box');
-                                }
-                              }}
-                              className="px-2 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1"
-                            >
-                              <Trash2 className="w-3 h-3" /> Hapus
-                            </button>
-                          )}
+                          {b.seals?.[0]?.sealCode ? `${b.seals[0].sealCode} • ` : ''}
+                          {b._count?.items || 0} pcs
                         </td>
                       </tr>
                     ))}
+                    {filteredBoxes.length === 0 && (
+                      <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-400">Belum ada box bawaan lemari.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {tab === 'SEALS' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">

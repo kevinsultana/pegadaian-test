@@ -240,10 +240,10 @@ export default function WmsAuditPage() {
                         ph.state === 'done'
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : ph.state === 'active'
-                          ? 'bg-amber-100 text-amber-900 border-amber-400'
-                          : ph.state === 'error'
-                          ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-white text-slate-400 border-slate-200';
+                            ? 'bg-amber-100 text-amber-900 border-amber-400'
+                            : ph.state === 'error'
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-white text-slate-400 border-slate-200';
                       return (
                         <div key={ph.key} className={`px-1.5 py-1 rounded-lg border text-center text-[10px] font-bold flex items-center justify-center gap-1 ${cls}`}>
                           {ph.state === 'done' && <CheckCircle2 className="w-3 h-3 shrink-0" />}
@@ -257,7 +257,7 @@ export default function WmsAuditPage() {
 
                   {/* Vertical Milestone Timeline */}
                   {isOpen && (
-                    <div className="pt-1 pl-2 space-y-3 relative before:content-[''] before:absolute before:left-[17px] before:top-2 before:bottom-3 before:w-0.5 before:bg-slate-200">
+                    <div className="pt-1 pl-2 space-y-3 relative before:content-[''] before:absolute before:left-4.25 before:top-2 before:bottom-3 before:w-0.5 before:bg-slate-200">
                       {histories.length === 0 ? (
                         <div className="pl-6 text-[11px] text-slate-400 italic">Belum ada riwayat milestone tercatat.</div>
                       ) : (

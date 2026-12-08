@@ -153,9 +153,16 @@ export default function WmsExecReceivingPage() {
     }
   };
 
+  const selectedRcvForFilter = wos.find((w) => w.woNumber === rcvWo);
+  const targetWeightForBox = Number(selectedRcvForFilter?.weightGrams || 0);
+  const targetSizeCatForBox = targetWeightForBox > 0 ? (targetWeightForBox <= 10 ? 'KECIL' : targetWeightForBox <= 100 ? 'SEDANG' : 'BESAR') : null;
+
   const emptyBoxOptions = boxes
-    .filter((b) => b.status === 'EMPTY')
-    .map((b) => ({ value: b.boxCode, label: b.boxCode }));
+    .filter((b) => b.status === 'EMPTY' && (!targetSizeCatForBox || !b.sizeCategory || b.sizeCategory === targetSizeCatForBox))
+    .map((b) => ({
+      value: b.boxCode,
+      label: `${b.boxCode} [${b.sizeCategory || 'SEDANG'}]${b.homeCabinetCode ? ` • ${b.homeCabinetCode}` : ''}`,
+    }));
 
   const unusedSealOptions = seals
     .filter((s) => s.status === 'UNUSED')

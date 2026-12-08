@@ -8,6 +8,8 @@ const {
   isCabinetRuleAllowed,
   appendStockCardLedger,
   logAudit,
+  normalizeSizeCategory,
+  syncCabinetBuiltInBoxes,
 } = require('../utils/wmsHelpers');
 
 const ALL_AXIS_X = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
@@ -116,10 +118,12 @@ async function validateCabinetRows(rows) {
     const binCols = parseBinCols(rawRow.binCols);
     const binRows = parseBinRows(rawRow.binRows);
     const doubleSet = parseDoubleLevels(rawRow.doubleLevels);
+    const sizeCategory = normalizeSizeCategory(rawRow.sizeCategory || rawRow.kategori, 'SEDANG');
     const levelConfigs = Array.from({ length: levels }, (_, i) => ({
       level: i + 1,
       widthType: doubleSet.has(i + 1) ? 'DOUBLE' : 'SINGLE',
       capacity: maxBoxPerLevel,
+      sizeCategory,
     }));
     const description = rawRow.description ? String(rawRow.description).trim() : null;
 
@@ -166,6 +170,7 @@ async function validateCabinetRows(rows) {
         name,
         levels,
         maxBoxPerLevel,
+        sizeCategory,
         binCols,
         binRows,
         levelConfigs,
@@ -233,6 +238,7 @@ const commitCabinetImport = async (req, res) => {
                 "binCols" = ${d.binCols}::text[],
                 "binRows" = ${d.binRows}::int4[],
                 "maxBoxPerLevel" = ${d.maxBoxPerLevel},
+                "sizeCategory" = ${d.sizeCategory},
                 "levelConfigs" = ${JSON.stringify(d.levelConfigs)}::jsonb,
                 "description" = ${d.description},
                 "updatedAt" = NOW()
@@ -242,8 +248,8 @@ const commitCabinetImport = async (req, res) => {
         } else {
           masterId = crypto.randomUUID();
           await tx.$executeRaw`
-            INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", "description", "createdAt", "updatedAt")
-            VALUES (${masterId}, ${d.masterCode}, ${d.name}, ${d.levels}, ${d.binCols}::text[], ${d.binRows}::int4[], ${d.maxBoxPerLevel}, ${JSON.stringify(d.levelConfigs)}::jsonb, ${d.description}, NOW(), NOW())
+            INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", "description", "createdAt", "updatedAt")
+            VALUES (${masterId}, ${d.masterCode}, ${d.name}, ${d.levels}, ${d.binCols}::text[], ${d.binRows}::int4[], ${d.maxBoxPerLevel}, ${d.sizeCategory}, ${JSON.stringify(d.levelConfigs)}::jsonb, ${d.description}, NOW(), NOW())
           `;
           masterCreated += 1;
         }
@@ -295,10 +301,16 @@ const commitCabinetImport = async (req, res) => {
             SET "levels" = ${d.levels},
                 "binCols" = ${d.binCols}::text[],
                 "binRows" = ${d.binRows}::int4[],
+                "sizeCategory" = ${d.sizeCategory},
                 "masterCabinetId" = ${masterId},
                 "updatedAt" = NOW()
             WHERE "id" = ${savedCab.id}
           `;
+          await syncCabinetBuiltInBoxes(
+            tx,
+            { ...savedCab, levels: d.levels, binCols: d.binCols, binRows: d.binRows, sizeCategory: d.sizeCategory },
+            { sizeCategory: d.sizeCategory, levelConfigs: d.levelConfigs }
+          );
           cabinetUpserted += 1;
         }
       }

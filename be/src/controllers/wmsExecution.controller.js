@@ -7,6 +7,8 @@ const {
   allocateCabinetBin,
   setBoxBinPosition,
   setItemsBinPosition,
+  getSizeCategoryFromWeight,
+  getCabinetLevelSizeCategory,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,
@@ -173,6 +175,14 @@ const execReceiveVault = async (req, res) => {
       const sCode = !rawSeal || rawSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawSeal;
       const brandCode = wo.brandCode || 'A';
       const weight = Number(wo.weightGrams || 500);
+      const itemSizeCat = getSizeCategoryFromWeight(weight);
+      const existingBoxMeta = await tx.$queryRaw`SELECT "id", "sizeCategory" FROM "vault_boxes" WHERE "boxCode" = ${bCode} LIMIT 1`;
+      if (existingBoxMeta[0]?.sizeCategory && existingBoxMeta[0].sizeCategory !== itemSizeCat) {
+        throw Object.assign(
+          new Error(`Box ${bCode} berkategori ${existingBoxMeta[0].sizeCategory}, tidak cocok untuk emas ${weight}g (kategori ${itemSizeCat})`),
+          { statusCode: 400 }
+        );
+      }
       const product = await tx.product.findUnique({ where: { code: brandCode } });
       if (!product) throw Object.assign(new Error(`Produk ${brandCode} tidak ditemukan`), { statusCode: 404 });
 
@@ -1053,6 +1063,24 @@ const execPutaway = async (req, res) => {
         const binSlot = await allocateCabinetBin(tx, cab.id, level, binCode);
         const slotLevel = binSlot.level;
         const slotBin = binSlot.binCode;
+        const hubCabMeta = await tx.$queryRaw`
+          SELECT c."sizeCategory" AS "cabSize", mc."sizeCategory" AS "mcSize", mc."levelConfigs" AS "levelConfigs"
+          FROM "cabinets" c
+          LEFT JOIN "master_cabinets" mc ON mc."id" = c."masterCabinetId"
+          WHERE c."id" = ${cab.id} LIMIT 1
+        `;
+        const hubLevelSize = getCabinetLevelSizeCategory(
+          { sizeCategory: hubCabMeta[0]?.cabSize },
+          { sizeCategory: hubCabMeta[0]?.mcSize, levelConfigs: hubCabMeta[0]?.levelConfigs },
+          slotLevel
+        );
+        const hubItemSize = getSizeCategoryFromWeight(items[0].weight);
+        if (hubItemSize !== hubLevelSize) {
+          throw Object.assign(
+            new Error(`Ditolak Kategori Ukuran: Emas ${items[0].weight}g berkategori ${hubItemSize}, sedangkan Rak ${slotLevel} di ${cab.code} berkategori ${hubLevelSize}`),
+            { statusCode: 400 }
+          );
+        }
         const slotLabel = slotLevel || slotBin ? ` [Rak ${slotLevel || '-'} • ${slotBin || '-'}]` : '';
 
         await tx.item.updateMany({
@@ -1128,7 +1156,32 @@ const execPutaway = async (req, res) => {
         );
       }
 
-      const slot = await allocateCabinetBin(tx, cab.id, level, binCode, box.id);
+      const [boxMetaRows, cabMetaRows] = await Promise.all([
+        tx.$queryRaw`SELECT "sizeCategory", "homeCabinetId", "level", "binCode" FROM "vault_boxes" WHERE "id" = ${box.id} LIMIT 1`,
+        tx.$queryRaw`
+          SELECT c."sizeCategory" AS "cabSize", mc."sizeCategory" AS "mcSize", mc."levelConfigs" AS "levelConfigs"
+          FROM "cabinets" c
+          LEFT JOIN "master_cabinets" mc ON mc."id" = c."masterCabinetId"
+          WHERE c."id" = ${cab.id} LIMIT 1
+        `,
+      ]);
+      const boxMeta = boxMetaRows[0] || {};
+      const prefLevel = level || (boxMeta.homeCabinetId === cab.id ? boxMeta.level : null);
+      const prefBin = binCode || (boxMeta.homeCabinetId === cab.id ? boxMeta.binCode : null);
+
+      const slot = await allocateCabinetBin(tx, cab.id, prefLevel, prefBin, box.id);
+      const boxSizeCat = boxMeta.sizeCategory || getSizeCategoryFromWeight(box.weightGrams);
+      const targetLevelSize = getCabinetLevelSizeCategory(
+        { sizeCategory: cabMetaRows[0]?.cabSize },
+        { sizeCategory: cabMetaRows[0]?.mcSize, levelConfigs: cabMetaRows[0]?.levelConfigs },
+        slot.level
+      );
+      if (boxSizeCat !== targetLevelSize) {
+        throw Object.assign(
+          new Error(`Ditolak Kategori Ukuran: Box ${box.boxCode} berkategori ${boxSizeCat}, sedangkan Rak ${slot.level} di ${cab.code} berkategori ${targetLevelSize}`),
+          { statusCode: 400 }
+        );
+      }
       await tx.vaultBox.update({ where: { id: box.id }, data: { status: 'IN_VAULT', outletCode: vaultOutletCode, cabinetId: cab.id } });
       await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
       await tx.item.updateMany({ where: { boxId: box.id }, data: { currentStatus: 'IN_VAULT', outletCode: vaultOutletCode, cabinetId: cab.id } });

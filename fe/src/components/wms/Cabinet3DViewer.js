@@ -82,17 +82,17 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
           );
           const highlighted = Boolean(
             query &&
-              (boxes.some(
-                (b) =>
-                  String(b.boxCode || '').toUpperCase().includes(query) ||
-                  String(b.seals?.[0]?.sealCode || '').toUpperCase().includes(query) ||
-                  (b.items || []).some((it) => String(it.id || '').toUpperCase().includes(query))
-              ) ||
-                items.some(
-                  (it) =>
-                    String(it.id || '').toUpperCase().includes(query) ||
-                    String(it.rfidTag || '').toUpperCase().includes(query)
-                ))
+            (boxes.some(
+              (b) =>
+                String(b.boxCode || '').toUpperCase().includes(query) ||
+                String(b.seals?.[0]?.sealCode || '').toUpperCase().includes(query) ||
+                (b.items || []).some((it) => String(it.id || '').toUpperCase().includes(query))
+            ) ||
+              items.some(
+                (it) =>
+                  String(it.id || '').toUpperCase().includes(query) ||
+                  String(it.rfidTag || '').toUpperCase().includes(query)
+              ))
           );
           map.set(key, { key, level: lvl, binCode, boxes, items, highlighted });
         }
@@ -245,6 +245,7 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
       const shelfY = 0.14 + lvlIdx * levelH;
       const lvlCfg = cabLevelConfigs.find((c) => Number(c.level) === lvl);
       const isDouble = lvlCfg?.widthType === 'DOUBLE';
+      const lvlSize = lvlCfg?.sizeCategory || cabinet?.sizeCategory || cabinet?.masterCabinet?.sizeCategory || 'SEDANG';
 
       // Shelf deck
       const deckGeo = trackGeo(new THREE.BoxGeometry(cabW - 0.12, 0.05, cabD - 0.12));
@@ -253,7 +254,7 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
       cabinetGroup.add(deck);
 
       // Left Rak label
-      const rakLabel = createTextSprite(`Rak ${lvl}${isDouble ? ' (2x)' : ''}`, {
+      const rakLabel = createTextSprite(`Rak ${lvl} • ${lvlSize}${isDouble ? ' (2x)' : ''}`, {
         color: isDouble ? '#3730a3' : '#334155',
         bg: isDouble ? 'rgba(224,231,255,0.95)' : 'rgba(255,255,255,0.92)',
         border: isDouble ? '#818cf8' : '#cbd5e1',
@@ -276,9 +277,7 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
           const isHighlighted = Boolean(slotInfo?.highlighted);
 
           if (firstBox) {
-            const baseColor = isHighlighted
-              ? 0xf59e0b
-              : BOX_STATUS_HEX[firstBox.status] || 0x059669;
+            const baseColor = isHighlighted ? 0xf59e0b : 0x808080;
             const boxMat = trackMat(
               new THREE.MeshStandardMaterial({
                 color: baseColor,
@@ -298,7 +297,7 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
             cap.position.set(x, shelfY + 0.5, z);
             cabinetGroup.add(cap);
           } else if (hasItems) {
-            const trayColor = isHighlighted ? 0xf59e0b : 0x4f46e5;
+            const trayColor = isHighlighted ? 0xf59e0b : 0x808080;
             const trayMat = trackMat(
               new THREE.MeshStandardMaterial({
                 color: trayColor,
@@ -418,7 +417,7 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
-      <div className="lg:col-span-2 relative rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden min-h-[340px] h-[55vh] max-h-[540px]">
+      <div className="lg:col-span-2 relative rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden min-h-85 h-[55vh] max-h-135">
         <div ref={mountRef} className="w-full h-full" />
 
         <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 pointer-events-none">
@@ -450,22 +449,19 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
         </div>
 
         <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center gap-2 pointer-events-none">
-          <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-emerald-800 inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block" /> Box Vault
-          </span>
-          <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-indigo-800 inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-indigo-600 inline-block" /> Tray RFID Hub
+          <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-slate-800 inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#808080] inline-block" /> Terisi (Occupied)
           </span>
           <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-amber-800 inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" /> Hold / Hasil Cari
+            <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" /> Hasil Cari
           </span>
-          <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-rose-800 inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" /> Karantina
+          <span className="px-2 py-0.5 rounded bg-white/90 border text-[10px] font-medium text-slate-500 inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-slate-400 bg-white inline-block" /> Kosong
           </span>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col justify-between space-y-3 text-xs max-h-[540px] overflow-y-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col justify-between space-y-3 text-xs max-h-135 overflow-y-auto">
         {selectedSlot ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between border-b pb-2">
@@ -479,8 +475,8 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
                 {selectedSlot.boxes.length > 0
                   ? `${selectedSlot.boxes.length} Box`
                   : selectedSlot.items.length > 0
-                  ? `${selectedSlot.items.length} Keping`
-                  : 'Kosong'}
+                    ? `${selectedSlot.items.length} Keping`
+                    : 'Kosong'}
               </span>
             </div>
 
@@ -507,11 +503,10 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
                     {b.items.map((it) => (
                       <span
                         key={it.id}
-                        className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${
-                          query && String(it.id).toUpperCase().includes(query)
+                        className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${query && String(it.id).toUpperCase().includes(query)
                             ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
                             : 'bg-white border-slate-200 text-slate-800'
-                        }`}
+                          }`}
                       >
                         {it.id}
                       </span>
@@ -531,11 +526,10 @@ export default function Cabinet3DViewer({ cabinet, zoneColor = '#047857', search
                   {selectedSlot.items.map((it) => (
                     <span
                       key={it.id}
-                      className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${
-                        query && (String(it.id).toUpperCase().includes(query) || String(it.rfidTag || '').toUpperCase().includes(query))
+                      className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${query && (String(it.id).toUpperCase().includes(query) || String(it.rfidTag || '').toUpperCase().includes(query))
                           ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
                           : 'bg-white border-indigo-200 text-slate-800'
-                      }`}
+                        }`}
                     >
                       {it.id}
                     </span>

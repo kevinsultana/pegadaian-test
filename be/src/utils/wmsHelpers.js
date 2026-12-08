@@ -259,7 +259,93 @@ async function allocateCabinetBin(tx, cabinetId, preferredLevel = null, preferre
   };
 }
 
+const crypto = require('crypto');
+
+const SIZE_CATEGORIES = ['KECIL', 'SEDANG', 'BESAR'];
+
+function normalizeSizeCategory(val, fallback = 'SEDANG') {
+  const clean = String(val || '').trim().toUpperCase();
+  return SIZE_CATEGORIES.includes(clean) ? clean : fallback;
+}
+
+function getSizeCategoryFromWeight(weightGrams) {
+  const w = Number(weightGrams);
+  if (!Number.isFinite(w) || w <= 0) return 'SEDANG';
+  if (w <= 10) return 'KECIL';
+  if (w <= 100) return 'SEDANG';
+  return 'BESAR';
+}
+
+function getCabinetLevelSizeCategory(cabinet, masterCabinet, levelNum) {
+  const configs = Array.isArray(masterCabinet?.levelConfigs)
+    ? masterCabinet.levelConfigs
+    : Array.isArray(cabinet?.masterCabinet?.levelConfigs)
+    ? cabinet.masterCabinet.levelConfigs
+    : [];
+  const found = configs.find((c) => Number(c.level) === Number(levelNum));
+  if (found?.sizeCategory) return normalizeSizeCategory(found.sizeCategory);
+  if (cabinet?.sizeCategory) return normalizeSizeCategory(cabinet.sizeCategory);
+  if (masterCabinet?.sizeCategory) return normalizeSizeCategory(masterCabinet.sizeCategory);
+  return 'SEDANG';
+}
+
+async function syncCabinetBuiltInBoxes(tx, cabinet, masterCabinet = null) {
+  if (!cabinet?.id || !cabinet?.code) return 0;
+  const levels = Number(cabinet.levels || masterCabinet?.levels) || 4;
+  const cols = Array.isArray(cabinet.binCols) && cabinet.binCols.length
+    ? cabinet.binCols
+    : Array.isArray(masterCabinet?.binCols) && masterCabinet.binCols.length
+    ? masterCabinet.binCols
+    : ['A', 'B', 'C', 'D'];
+  const rows = Array.isArray(cabinet.binRows) && cabinet.binRows.length
+    ? cabinet.binRows
+    : Array.isArray(masterCabinet?.binRows) && masterCabinet.binRows.length
+    ? masterCabinet.binRows
+    : [1, 2];
+  const outletCode = cabinet.location?.code || 'OUTLET-VAULT';
+  let synced = 0;
+
+  for (let lvl = 1; lvl <= levels; lvl++) {
+    const lvlSize = getCabinetLevelSizeCategory(cabinet, masterCabinet, lvl);
+    for (const r of rows) {
+      for (const c of cols) {
+        const binCode = `${String(c).toUpperCase()}${r}`;
+        const boxCode = `${cabinet.code}-L${lvl}-${binCode}`;
+        const newId = crypto.randomUUID();
+        await tx.$executeRaw`
+          INSERT INTO "vault_boxes" (
+            "id", "boxCode", "brandCode", "weightGrams", "ownershipType", "status",
+            "outletCode", "homeCabinetId", "sizeCategory", "level", "binCode", "createdAt", "updatedAt"
+          )
+          VALUES (
+            ${newId}, ${boxCode}, '0', 0, 'COMPANY'::"OwnershipType", 'EMPTY'::"BoxStatus",
+            ${outletCode}, ${cabinet.id}, ${lvlSize}, ${lvl}, ${binCode}, NOW(), NOW()
+          )
+          ON CONFLICT ("boxCode") DO UPDATE SET
+            "homeCabinetId" = EXCLUDED."homeCabinetId",
+            "sizeCategory" = EXCLUDED."sizeCategory",
+            "outletCode" = CASE WHEN "vault_boxes"."status" = 'EMPTY' THEN EXCLUDED."outletCode" ELSE "vault_boxes"."outletCode" END,
+            "level" = CASE WHEN "vault_boxes"."status" = 'EMPTY' THEN EXCLUDED."level" ELSE "vault_boxes"."level" END,
+            "binCode" = CASE WHEN "vault_boxes"."status" = 'EMPTY' THEN EXCLUDED."binCode" ELSE "vault_boxes"."binCode" END,
+            "updatedAt" = NOW()
+        `;
+        synced += 1;
+      }
+    }
+  }
+  return synced;
+}
+
 async function setBoxBinPosition(tx, boxId, level, binCode) {
+  if (!level && !binCode) {
+    await tx.$executeRaw`
+      UPDATE "vault_boxes"
+      SET "level" = CASE WHEN "homeCabinetId" IS NOT NULL THEN "level" ELSE NULL END,
+          "binCode" = CASE WHEN "homeCabinetId" IS NOT NULL THEN "binCode" ELSE NULL END
+      WHERE "id" = ${boxId}
+    `;
+    return;
+  }
   await tx.$executeRaw`
     UPDATE "vault_boxes"
     SET "level" = ${level ? Number(level) : null},
@@ -289,6 +375,10 @@ module.exports = {
   allocateCabinetBin,
   setBoxBinPosition,
   setItemsBinPosition,
+  normalizeSizeCategory,
+  getSizeCategoryFromWeight,
+  getCabinetLevelSizeCategory,
+  syncCabinetBuiltInBoxes,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,

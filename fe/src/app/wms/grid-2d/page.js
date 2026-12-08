@@ -116,6 +116,7 @@ export default function WmsGrid2dPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCabinets, setExpandedCabinets] = useState({});
   const [cabinet3DId, setCabinet3DId] = useState(null);
+  const [selectedBinDetail, setSelectedBinDetail] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
@@ -336,15 +337,21 @@ export default function WmsGrid2dPage() {
                               const lvl = idx + 1;
                               const lvlCfg = cabLevelConfigs.find((c) => Number(c.level) === lvl);
                               const isDouble = lvlCfg?.widthType === 'DOUBLE';
+                              const lvlSize = lvlCfg?.sizeCategory || cab.sizeCategory || cab.masterCabinet?.sizeCategory || 'SEDANG';
                               const lvlBoxes = (cab.boxes || []).filter((b) => Number(b.level) === lvl);
                               const lvlHubItems = (cab.items || []).filter((it) => Number(it.level) === lvl);
                               return (
                                 <div key={lvl} className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
                                   <div className="flex items-center justify-between text-[10px]">
-                                    <span className="font-bold text-slate-700">
-                                      Rak {lvl}{' '}
+                                    <span className="font-bold text-slate-700 flex flex-wrap items-center gap-1">
+                                      <span>Rak {lvl}</span>
                                       <span className={`px-1.5 py-0.5 rounded font-mono ${isDouble ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200/70 text-slate-600'}`}>
                                         {isDouble ? 'Lebar Ganda 2x' : 'Standar 1x'}
+                                      </span>
+                                      <span className={`px-1.5 py-0.5 rounded font-mono font-bold ${
+                                        lvlSize === 'KECIL' ? 'bg-sky-100 text-sky-800' : lvlSize === 'BESAR' ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-800'
+                                      }`}>
+                                        {lvlSize}
                                       </span>
                                     </span>
                                     <span className="font-mono text-slate-500">
@@ -373,16 +380,17 @@ export default function WmsGrid2dPage() {
                                           ? `Rak ${lvl} • Sekat ${binCode}: ${slotItems.length} keping (${slotItems.map((it) => it.id).join(', ')})`
                                           : `Rak ${lvl} • Sekat ${binCode}: Kosong`;
                                         return (
-                                          <div
+                                          <button
                                             key={binCode}
+                                            type="button"
+                                            disabled={!hasContent}
+                                            onClick={() => hasContent && setSelectedBinDetail({ cabinet: cab, level: lvl, binCode, boxes: slotBoxes, items: slotItems })}
                                             title={titleText}
-                                            className={`px-1 py-1 rounded border text-center font-mono text-[9px] leading-tight ${hasContent
+                                            className={`px-1 py-1 rounded border text-center font-mono text-[9px] leading-tight transition ${hasContent
                                               ? slotHighlighted
-                                                ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold'
-                                                : firstBox
-                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
-                                                : 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                                              : 'bg-white border-dashed border-slate-200 text-slate-400'
+                                                ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold cursor-pointer hover:ring-2 hover:ring-amber-400'
+                                                : 'bg-[#808080] border-[#666666] text-white font-semibold cursor-pointer hover:ring-2 hover:ring-slate-400'
+                                              : 'bg-white border-dashed border-slate-200 text-slate-400 cursor-default'
                                               }`}
                                           >
                                             <div>{binCode}</div>
@@ -393,7 +401,7 @@ export default function WmsGrid2dPage() {
                                                 ? `${slotItems.length} pcs`
                                                 : '—'}
                                             </div>
-                                          </div>
+                                          </button>
                                         );
                                       })
                                     )}
@@ -403,94 +411,6 @@ export default function WmsGrid2dPage() {
                             })}
                           </div>
                         </div>
-
-                        {visibleBoxes.map((b) => {
-                          const sealLabel = b.seals?.[0]?.sealCode || '-';
-                          const boxHighlighted =
-                            query &&
-                            (String(b.boxCode || '').toUpperCase().includes(query) ||
-                              String(sealLabel).toUpperCase().includes(query));
-                          return (
-                            <div
-                              key={b.id}
-                              className={`p-2.5 rounded-xl bg-white border space-y-1.5 ${boxHighlighted ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-slate-200'
-                                }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 font-mono font-bold text-slate-900">
-                                <span>{b.boxCode} ({sealLabel})</span>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px]">
-                                    L{b.level || '-'} • {b.binCode || '-'}
-                                  </span>
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${BOX_STATUS_BADGE[b.status] || 'bg-slate-100 text-slate-700'}`}>
-                                    {b.status}
-                                  </span>
-                                  <span>{b.items?.length || 0} pcs</span>
-                                </div>
-                              </div>
-                              <div className="text-[10px] text-slate-600">
-                                {b.ownershipType} {b.customer ? `(${b.customer.name})` : ''} • Merk {b.brandCode} {Number(b.weightGrams).toLocaleString('id-ID')}g
-                              </div>
-                              {(b.items || []).length > 0 && (
-                                <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
-                                  {b.items.map((it) => {
-                                    const snHighlighted = query && String(it.id || '').toUpperCase().includes(query);
-                                    return (
-                                      <span
-                                        key={it.id}
-                                        className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${snHighlighted
-                                          ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
-                                          : 'bg-slate-50 border-slate-200 text-slate-800'
-                                          }`}
-                                      >
-                                        {it.id}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {visibleItems.length > 0 && (() => {
-                          const bySlot = new Map();
-                          visibleItems.forEach((it) => {
-                            const key = it.level && it.binCode ? `Rak ${it.level} • ${it.binCode}` : 'Belum Dislot';
-                            if (!bySlot.has(key)) bySlot.set(key, []);
-                            bySlot.get(key).push(it);
-                          });
-                          return (
-                            <div className="space-y-2">
-                              {Array.from(bySlot.entries()).map(([slotLabel, slotList]) => (
-                                <div key={slotLabel} className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-bold text-indigo-900">{slotList.length} keping RFID IN_HUB</span>
-                                    <span className="px-1.5 py-0.5 rounded bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
-                                      {slotLabel}
-                                    </span>
-                                  </div>
-                                  <div className="flex flex-wrap gap-1">
-                                    {slotList.map((it) => {
-                                      const snHighlighted = query && String(it.id || '').toUpperCase().includes(query);
-                                      return (
-                                        <span
-                                          key={it.id}
-                                          className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${snHighlighted
-                                            ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
-                                            : 'bg-white border-indigo-100 text-slate-800'
-                                            }`}
-                                        >
-                                          {it.id}
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
                       </div>
                     );
                   })()}
@@ -499,6 +419,143 @@ export default function WmsGrid2dPage() {
             })}
           </div>
         )}
+
+        {selectedBinDetail && (() => {
+          const { cabinet, level, binCode, boxes: slotBoxes, items: slotItems } = selectedBinDetail;
+          const getBrandName = (code) => {
+            const found = products.find((p) => String(p.code).toUpperCase() === String(code).toUpperCase());
+            return found ? `${found.brandName || found.name} (${found.code})` : `Merk ${code}`;
+          };
+          const isItemMatch = (it) =>
+            Boolean(
+              query &&
+                (String(it.id || '').toUpperCase().includes(query) ||
+                  String(it.rfidTag || '').toUpperCase().includes(query))
+            );
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 p-5 space-y-4 max-h-[88vh] overflow-y-auto text-xs">
+                <div className="flex items-start justify-between gap-3 border-b pb-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Detail Isi Sekat — Rak {level} • {binCode}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                      {cabinet.name} ({cabinet.code}) • WH {cabinet.warehouseCode} • Zona {cabinet.zoneType}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBinDetail(null)}
+                    className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {(slotBoxes || []).map((b) => {
+                  const sealLabel = b.seals?.[0]?.sealCode || '-';
+                  const boxMatch =
+                    query &&
+                    (String(b.boxCode || '').toUpperCase().includes(query) ||
+                      String(sealLabel).toUpperCase().includes(query));
+                  return (
+                    <div key={b.id} className={`rounded-xl border overflow-hidden ${boxMatch ? 'border-amber-400 ring-2 ring-amber-300/40' : 'border-slate-200'}`}>
+                      <div className="p-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-bold text-slate-900 text-sm">
+                            {b.boxCode} • Segel: {sealLabel}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {b.ownershipType}{b.customer ? ` (${b.customer.name})` : ''} • {getBrandName(b.brandCode)} • {Number(b.weightGrams).toLocaleString('id-ID')} gram
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${BOX_STATUS_BADGE[b.status] || 'bg-slate-100 text-slate-700'}`}>
+                          {b.status} • {(b.items || []).length} pcs
+                        </span>
+                      </div>
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="bg-slate-50/70 text-slate-500 uppercase text-[10px] border-b">
+                          <tr>
+                            <th className="px-3 py-2">#</th>
+                            <th className="px-3 py-2">Serial Number</th>
+                            <th className="px-3 py-2">Merek</th>
+                            <th className="px-3 py-2">Berat</th>
+                            <th className="px-3 py-2">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(b.items || []).map((it, idx) => {
+                            const matched = isItemMatch(it);
+                            return (
+                              <tr key={it.id} className={matched ? 'bg-amber-100/90 font-semibold' : ''}>
+                                <td className="px-3 py-2 font-mono text-slate-400">{idx + 1}</td>
+                                <td className="px-3 py-2 font-mono font-bold text-slate-900">
+                                  {it.id}
+                                  {matched && (
+                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-400/50 text-amber-950 text-[9px] font-bold">
+                                      Dicari
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2">{getBrandName(it.productCode)}</td>
+                                <td className="px-3 py-2 font-mono">{Number(it.weight).toLocaleString('id-ID')} g</td>
+                                <td className="px-3 py-2 font-mono text-[10px]">{it.currentStatus}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+
+                {(slotItems || []).length > 0 && (
+                  <div className="rounded-xl border border-indigo-200 overflow-hidden">
+                    <div className="p-3 bg-indigo-50 border-b border-indigo-200 flex items-center justify-between">
+                      <div className="font-bold text-indigo-950">Keping Emas RFID IN_HUB</div>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 font-mono text-[10px] font-bold text-indigo-800">
+                        {slotItems.length} pcs
+                      </span>
+                    </div>
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] border-b">
+                        <tr>
+                          <th className="px-3 py-2">#</th>
+                          <th className="px-3 py-2">Serial Number</th>
+                          <th className="px-3 py-2">Merek</th>
+                          <th className="px-3 py-2">Berat</th>
+                          <th className="px-3 py-2">RFID EPC</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {slotItems.map((it, idx) => {
+                          const matched = isItemMatch(it);
+                          return (
+                            <tr key={it.id} className={matched ? 'bg-amber-100/90 font-semibold' : ''}>
+                              <td className="px-3 py-2 font-mono text-slate-400">{idx + 1}</td>
+                              <td className="px-3 py-2 font-mono font-bold text-slate-900">
+                                {it.id}
+                                {matched && (
+                                  <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-400/50 text-amber-950 text-[9px] font-bold">
+                                    Dicari
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">{getBrandName(it.productCode)}</td>
+                              <td className="px-3 py-2 font-mono">{Number(it.weight).toLocaleString('id-ID')} g</td>
+                              <td className="px-3 py-2 font-mono text-[10px] text-indigo-700">{it.rfidTag || '-'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {cabinet3DId && (() => {
           const active3DCab = filteredCabinets.find((c) => c.id === cabinet3DId) || cabinets.find((c) => c.id === cabinet3DId);
