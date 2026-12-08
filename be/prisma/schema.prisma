@@ -94,14 +94,22 @@ enum WoStatus {
   CANCELLED
 }
 
+enum ScannerTechType {
+  QR_OFFLINE
+  RFID_HANDHELD
+  RFID_GATE
+  RFID_PRINTER_ENCODER
+  WEB_BROWSER
+}
+
 // -------------------------------------------------------------
 // MASTER DATA OUTLET, USER, SUPPLIER, CUSTOMER, SEQUENCE
 // -------------------------------------------------------------
 
 model Location {
   id            String       @id @default(uuid())
-  code          String       @unique // "OUTLET-VAULT", "OUTLET-HUB", "VIRTUAL-TRANSIT"
-  warehouseCode String       @unique // "10", "20", "90"
+  code          String       @unique // "OUTLET-VAULT", "JKT-HUB", "SBY-HUB", "VIRTUAL-TRANSIT"
+  warehouseCode String       @unique // "10", "20", "21", "90"
   name          String
   type          LocationType
   address       String?
@@ -109,6 +117,8 @@ model Location {
   updatedAt     DateTime     @updatedAt
 
   users         User[]
+  userLocations UserLocation[]
+  scanners      ScannerDevice[]
   cabinets      Cabinet[]
   rfidTags      RfidTagPool[]
 
@@ -116,19 +126,49 @@ model Location {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  userCode     String?  @unique
-  username     String   @unique
-  passwordHash String
-  fullName     String
-  role         Role
-  locationId   String
-  location     Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String         @id @default(uuid())
+  userCode      String?        @unique
+  username      String         @unique
+  passwordHash  String
+  fullName      String
+  role          Role
+  locationId    String
+  location      Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  userLocations UserLocation[]
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@map("users")
+}
+
+model UserLocation {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locationId String
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, locationId])
+  @@map("user_locations")
+}
+
+model ScannerDevice {
+  id           String          @id @default(uuid())
+  scannerCode  String          @unique
+  name         String
+  techType     ScannerTechType @default(QR_OFFLINE)
+  locationId   String?
+  location     Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  allowedRoles Role[]
+  isActive     Boolean         @default(true)
+  lastSyncAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@map("scanner_devices")
 }
 
 model RoleMaster {

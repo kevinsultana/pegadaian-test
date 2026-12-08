@@ -5,7 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { NumericInput, AppSelect } from '@/components/ui';
-import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp } from 'lucide-react';
+import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp, ScanLine, Users, Shield } from 'lucide-react';
 
 const ZONE_STYLE_MAP = {
   V: {
@@ -85,8 +85,25 @@ function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8) {
   });
 }
 
+const ROLE_OPTIONS = [
+  { value: 'SUPER_ADMIN', label: 'SUPER_ADMIN — Akses Penuh Sistem' },
+  { value: 'ROLE_SPV', label: 'ROLE_SPV — Supervisor Operasional' },
+  { value: 'ROLE_ADM', label: 'ROLE_ADM — Kepala Gudang / Admin' },
+  { value: 'ROLE_RCV', label: 'ROLE_RCV — Petugas Preparasi & Receiving' },
+  { value: 'ROLE_CST', label: 'ROLE_CST — Petugas Penyimpan / Custodian' },
+  { value: 'ROLE_AUD', label: 'ROLE_AUD — Internal Auditor (Read-Only)' },
+];
+
+const SCANNER_TECH_OPTIONS = [
+  { value: 'QR_OFFLINE', label: 'QR_OFFLINE — Mobile QR Scanner (Vault)' },
+  { value: 'RFID_HANDHELD', label: 'RFID_HANDHELD — UHF RFID Bulk Sled (Hub)' },
+  { value: 'RFID_GATE', label: 'RFID_GATE — Portal Gate / Tray Reader (Hub)' },
+  { value: 'RFID_PRINTER_ENCODER', label: 'RFID_PRINTER_ENCODER — Printer & Encoder Transfer' },
+  { value: 'WEB_BROWSER', label: 'WEB_BROWSER — Desktop Office (Non-Scan)' },
+];
+
 export default function WmsMasterPage() {
-  const [tab, setTab] = useState('CABINETS'); // CABINETS | MASTER_CABINETS | WAREHOUSES | ZONES | PRODUCTS | DENOMINATIONS | CUSTOMERS | USERS
+  const [tab, setTab] = useState('CABINETS'); // CABINETS | MASTER_CABINETS | WAREHOUSES | ZONES | PRODUCTS | DENOMINATIONS | CUSTOMERS | USERS | SCANNERS
   const [master, setMaster] = useState({ cabinets: [], masterCabinets: [], customers: [], suppliers: [], locations: [], denominations: [], zoneTypes: [], products: [], boxes: [], seals: [], rfidTags: [] });
   const [editingMasterCabId, setEditingMasterCabId] = useState(null);
   const [masterCabForm, setMasterCabForm] = useState({
@@ -103,6 +120,27 @@ export default function WmsMasterPage() {
   const [sealGenForm, setSealGenForm] = useState({ count: 20, prefix: 'SEAL-' });
   const [rfidGenForm, setRfidGenForm] = useState({ count: 50, batchCode: 'BATCH-MASTER-01', locationId: '' });
   const [users, setUsers] = useState([]);
+  const [editingUserId, setEditingUserId] = useState(null);
+  const [userForm, setUserForm] = useState({
+    userCode: '',
+    username: '',
+    fullName: '',
+    password: '',
+    role: 'ROLE_CST',
+    locationIds: [],
+    defaultLocationId: '',
+    isActive: true,
+  });
+  const [editingScannerId, setEditingScannerId] = useState(null);
+  const [scannerForm, setScannerForm] = useState({
+    scannerCode: '',
+    name: '',
+    techType: 'QR_OFFLINE',
+    locationId: '',
+    allowedRoles: ['ROLE_RCV'],
+    notes: '',
+    isActive: true,
+  });
   const [editingRules, setEditingRules] = useState({});
   const [editingDenomId, setEditingDenomId] = useState(null);
   const [denomForm, setDenomForm] = useState({ weightGrams: '', label: '', isActive: true });
@@ -120,7 +158,6 @@ export default function WmsMasterPage() {
 
   const [cabForm, setCabForm] = useState({ masterCabinetId: '', warehouseCode: '10', zoneType: 'V', subZone: '1', cabinetNumber: '01', name: '' });
   const [custForm, setCustForm] = useState({ code: 'CUST-003', name: '', idNumber: '', phone: '' });
-  const [userForm, setUserForm] = useState({ userCode: '', username: '', fullName: '', role: 'ROLE_RCV', locationId: '' });
 
   const loadData = async () => {
     try {
@@ -163,6 +200,141 @@ export default function WmsMasterPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const nonVirtualLocations = (master.locations || []).filter((l) => l.type !== 'VIRTUAL' && l.isActive !== false);
+
+  const resetUserForm = () => {
+    setEditingUserId(null);
+    const defaultLoc = nonVirtualLocations[0]?.id || '';
+    setUserForm({
+      userCode: '',
+      username: '',
+      fullName: '',
+      password: '',
+      role: 'ROLE_CST',
+      locationIds: defaultLoc ? [defaultLoc] : [],
+      defaultLocationId: defaultLoc,
+      isActive: true,
+    });
+  };
+
+  const handleSaveUser = async (e) => {
+    e.preventDefault();
+    try {
+      if (!userForm.username.trim() || !userForm.fullName.trim()) {
+        return showToast.error('Username dan Nama Lengkap wajib diisi');
+      }
+      if (!userForm.locationIds.length) {
+        return showToast.error('Minimal satu Outlet Tugas wajib dipilih');
+      }
+      const payload = {
+        userCode: userForm.userCode.trim() || undefined,
+        username: userForm.username.trim(),
+        fullName: userForm.fullName.trim(),
+        role: userForm.role,
+        locationIds: userForm.locationIds,
+        defaultLocationId: userForm.defaultLocationId || userForm.locationIds[0],
+        locationId: userForm.defaultLocationId || userForm.locationIds[0],
+        isActive: userForm.isActive,
+        ...(userForm.password.trim() ? { password: userForm.password.trim() } : {}),
+      };
+      if (editingUserId) {
+        const res = await apiClient.put(`/wms/users/${editingUserId}`, payload);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/users', payload);
+        showToast.success(res.message);
+      }
+      resetUserForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.message || 'Gagal menyimpan user');
+    }
+  };
+
+  const handleToggleUserActive = async (u) => {
+    try {
+      const res = await apiClient.put(`/wms/users/${u.id}`, {
+        isActive: !u.isActive,
+        locationIds: u.locationIds?.length ? u.locationIds : [u.locationId],
+        defaultLocationId: u.locationId,
+      });
+      showToast.success(res.message);
+      loadData();
+    } catch (err) {
+      showToast.error(err.message || 'Gagal mengubah status user');
+    }
+  };
+
+  const resetScannerForm = () => {
+    setEditingScannerId(null);
+    const defaultLoc = nonVirtualLocations[0]?.id || '';
+    setScannerForm({
+      scannerCode: '',
+      name: '',
+      techType: 'QR_OFFLINE',
+      locationId: defaultLoc,
+      allowedRoles: ['ROLE_RCV'],
+      notes: '',
+      isActive: true,
+    });
+  };
+
+  const handleSaveScanner = async (e) => {
+    e.preventDefault();
+    try {
+      if (!scannerForm.scannerCode.trim() || !scannerForm.name.trim()) {
+        return showToast.error('Kode Scanner dan Nama Perangkat wajib diisi');
+      }
+      if (!scannerForm.allowedRoles.length) {
+        return showToast.error('Pilih minimal satu Role yang diizinkan');
+      }
+      if (scannerForm.techType !== 'WEB_BROWSER' && !scannerForm.locationId) {
+        return showToast.error('Scanner fisik wajib dikunci ke satu Outlet');
+      }
+      const payload = {
+        scannerCode: scannerForm.scannerCode.trim().toUpperCase(),
+        name: scannerForm.name.trim(),
+        techType: scannerForm.techType,
+        locationId: scannerForm.techType === 'WEB_BROWSER' && !scannerForm.locationId ? null : (scannerForm.locationId || null),
+        allowedRoles: scannerForm.allowedRoles,
+        notes: scannerForm.notes.trim() || null,
+        isActive: scannerForm.isActive,
+      };
+      if (editingScannerId) {
+        const res = await apiClient.put(`/wms/scanners/${editingScannerId}`, payload);
+        showToast.success(res.message);
+      } else {
+        const res = await apiClient.post('/wms/scanners', payload);
+        showToast.success(res.message);
+      }
+      resetScannerForm();
+      loadData();
+    } catch (err) {
+      showToast.error(err.message || 'Gagal menyimpan perangkat scanner');
+    }
+  };
+
+  const handleToggleScannerActive = async (sc) => {
+    try {
+      const res = await apiClient.put(`/wms/scanners/${sc.id}`, { isActive: !sc.isActive });
+      showToast.success(res.message);
+      loadData();
+    } catch (err) {
+      showToast.error(err.message || 'Gagal mengubah status scanner');
+    }
+  };
+
+  const handleDeleteScanner = async (sc) => {
+    if (!window.confirm(`Hapus perangkat scanner ${sc.scannerCode}?`)) return;
+    try {
+      const res = await apiClient.delete(`/wms/scanners/${sc.id}`);
+      showToast.success(res.message);
+      loadData();
+    } catch (err) {
+      showToast.error(err.message || 'Gagal menghapus perangkat scanner');
+    }
+  };
 
   const toggleRule = (cabId, brand, weight) => {
     setEditingRules((prev) => {
@@ -519,7 +691,8 @@ export default function WmsMasterPage() {
               { id: 'RFID_TAGS', label: 'Tag RFID' },
               { id: 'SUPPLIERS', label: 'Produsen' },
               { id: 'CUSTOMERS', label: 'Nasabah' },
-              { id: 'USERS', label: 'Pengguna & Peran' },
+              { id: 'USERS', label: 'Pengguna & Multi-Outlet' },
+              { id: 'SCANNERS', label: 'Perangkat Scanner' },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
                 {t.label}
@@ -1963,17 +2136,456 @@ export default function WmsMasterPage() {
         )}
 
         {tab === 'USERS' && (
-          <div className="bg-white rounded-2xl border overflow-hidden text-xs">
-            <table className="w-full text-left">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                <tr><th className="px-4 py-3">Kode</th><th className="px-4 py-3">Username</th><th className="px-4 py-3">Nama</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Outlet / WH</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {users.map((u) => (
-                  <tr key={u.id}><td className="px-4 py-3 font-mono font-bold">{u.userCode}</td><td className="px-4 py-3 font-mono text-emerald-700">{u.username}</td><td className="px-4 py-3 font-semibold">{u.fullName}</td><td className="px-4 py-3"><span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">{u.role}</span></td><td className="px-4 py-3 font-mono">{u.location?.code} (WH {u.location?.warehouseCode})</td></tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-4">
+            <form onSubmit={handleSaveUser} className="bg-white p-4 rounded-2xl border space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-emerald-700" />
+                  <div>
+                    <div className="font-bold text-slate-800">
+                      {editingUserId ? `Edit User (${userForm.username})` : 'Tambah Pengguna & Assign Multi-Outlet'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Satu akun petugas dapat ditugaskan ke lebih dari satu outlet (Vault/Hub) sekaligus menentukan outlet utama.
+                    </div>
+                  </div>
+                </div>
+                {editingUserId && (
+                  <button type="button" onClick={resetUserForm} className="px-3 py-1.5 rounded-lg border text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+                    <X className="w-3.5 h-3.5" /> Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Kode Pegawai (Opsional)</label>
+                  <input
+                    value={userForm.userCode}
+                    onChange={(e) => setUserForm({ ...userForm, userCode: e.target.value.toUpperCase() })}
+                    placeholder="USR-008"
+                    className="w-full px-3 py-2 border rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Username</label>
+                  <input
+                    required
+                    disabled={Boolean(editingUserId)}
+                    value={userForm.username}
+                    onChange={(e) => setUserForm({ ...userForm, username: e.target.value })}
+                    placeholder="cst_multi_hub"
+                    className="w-full px-3 py-2 border rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nama Lengkap</label>
+                  <input
+                    required
+                    value={userForm.fullName}
+                    onChange={(e) => setUserForm({ ...userForm, fullName: e.target.value })}
+                    placeholder="Budi Santoso"
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">
+                    {editingUserId ? 'Password Baru (Opsional)' : 'Password (Default: Password123!)'}
+                  </label>
+                  <input
+                    type="password"
+                    value={userForm.password}
+                    onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                    placeholder={editingUserId ? 'Kosongkan jika tetap' : 'Password123!'}
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Role / Wewenang</label>
+                  <AppSelect
+                    value={userForm.role}
+                    onValueChange={(val) => setUserForm({ ...userForm, role: val })}
+                    options={ROLE_OPTIONS}
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Outlet Tugas (Bisa Pilih Lebih dari 1)</label>
+                  <AppSelect
+                    isMulti
+                    value={userForm.locationIds}
+                    onValueChange={(vals) => {
+                      const nextIds = Array.isArray(vals) ? vals : [];
+                      const nextDef = nextIds.includes(userForm.defaultLocationId)
+                        ? userForm.defaultLocationId
+                        : (nextIds[0] || '');
+                      setUserForm({ ...userForm, locationIds: nextIds, defaultLocationId: nextDef });
+                    }}
+                    options={nonVirtualLocations.map((l) => ({
+                      value: l.id,
+                      label: `${l.code} (WH ${l.warehouseCode}) — ${l.type}`,
+                    }))}
+                    placeholder="Pilih outlet tugas..."
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Outlet Utama (Default Login)</label>
+                  <AppSelect
+                    value={userForm.defaultLocationId}
+                    onValueChange={(val) => setUserForm({ ...userForm, defaultLocationId: val })}
+                    options={nonVirtualLocations
+                      .filter((l) => userForm.locationIds.includes(l.id))
+                      .map((l) => ({
+                        value: l.id,
+                        label: `${l.code} (WH ${l.warehouseCode})`,
+                      }))}
+                    placeholder="Pilih outlet utama..."
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userForm.isActive}
+                    onChange={(e) => setUserForm({ ...userForm, isActive: e.target.checked })}
+                    className="rounded border-slate-300"
+                  />
+                  Akun Aktif (diizinkan login)
+                </label>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5">
+                  <Save className="w-4 h-4" /> {editingUserId ? 'Simpan Perubahan User' : 'Simpan User Baru'}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl border overflow-hidden text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Kode</th>
+                    <th className="px-4 py-3">Username</th>
+                    <th className="px-4 py-3">Nama Lengkap</th>
+                    <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Outlet Tugas (Multi-Outlet)</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users.map((u) => {
+                    const outlets = u.assignedOutlets?.length ? u.assignedOutlets : (u.location ? [{ ...u.location, isDefault: true }] : []);
+                    return (
+                      <tr key={u.id} className={!u.isActive ? 'bg-slate-50/80 opacity-70' : ''}>
+                        <td className="px-4 py-3 font-mono font-bold">{u.userCode || '-'}</td>
+                        <td className="px-4 py-3 font-mono text-emerald-700 font-semibold">{u.username}</td>
+                        <td className="px-4 py-3 font-semibold">{u.fullName}</td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">{u.role}</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {outlets.map((o) => (
+                              <span
+                                key={o.id}
+                                className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                                  o.isDefault
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    : 'bg-sky-50 text-sky-800 border border-sky-200'
+                                }`}
+                              >
+                                {o.code} (WH {o.warehouseCode}){o.isDefault ? ' ★' : ''}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${u.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                            {u.isActive ? 'AKTIF' : 'NONAKTIF'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUserId(u.id);
+                                const ids = outlets.map((o) => o.id);
+                                const def = outlets.find((o) => o.isDefault)?.id || u.locationId || ids[0] || '';
+                                setUserForm({
+                                  userCode: u.userCode || '',
+                                  username: u.username,
+                                  fullName: u.fullName,
+                                  password: '',
+                                  role: u.role,
+                                  locationIds: ids,
+                                  defaultLocationId: def,
+                                  isActive: u.isActive,
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg border hover:bg-slate-50 flex items-center gap-1"
+                            >
+                              <Pencil className="w-3 h-3" /> Edit
+                            </button>
+                            {u.username !== 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleUserActive(u)}
+                                className={`px-2.5 py-1 rounded-lg border ${
+                                  u.isActive
+                                    ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
+                                    : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {Array.isArray(master.roles) && master.roles.length > 0 && (
+              <div className="bg-white rounded-2xl border p-4 space-y-3 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-800">
+                  <Shield className="w-4 h-4 text-emerald-700" />
+                  <span>Referensi Matriks Peran (Role Master &amp; Dual Control)</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {master.roles.map((r) => (
+                    <div key={r.code} className="p-3 rounded-xl border bg-slate-50/70 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-emerald-800">{r.code}</span>
+                        <span className="text-[11px] font-semibold text-slate-700">{r.name}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">{r.description}</p>
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {(r.permissions || []).map((perm) => (
+                          <span key={perm} className="px-1.5 py-0.5 rounded bg-white border text-[10px] font-mono text-slate-700">
+                            {perm}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'SCANNERS' && (
+          <div className="space-y-4">
+            <form onSubmit={handleSaveScanner} className="bg-white p-4 rounded-2xl border space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ScanLine className="w-4 h-4 text-emerald-700" />
+                  <div>
+                    <div className="font-bold text-slate-800">
+                      {editingScannerId ? `Edit Perangkat Scanner (${scannerForm.scannerCode})` : 'Daftarkan Perangkat Scanner Baru'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Kunci setiap perangkat scanner ke Outlet dan Role tertentu. Scanner yang tidak terdaftar atau beda role/outlet akan ditolak (403) oleh API.
+                    </div>
+                  </div>
+                </div>
+                {editingScannerId && (
+                  <button type="button" onClick={resetScannerForm} className="px-3 py-1.5 rounded-lg border text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+                    <X className="w-3.5 h-3.5" /> Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Kode Scanner</label>
+                  <input
+                    required
+                    disabled={Boolean(editingScannerId)}
+                    value={scannerForm.scannerCode}
+                    onChange={(e) => setScannerForm({ ...scannerForm, scannerCode: e.target.value.toUpperCase() })}
+                    placeholder="SCN-RCV-02"
+                    className="w-full px-3 py-2 border rounded-xl font-mono disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nama Perangkat</label>
+                  <input
+                    required
+                    value={scannerForm.name}
+                    onChange={(e) => setScannerForm({ ...scannerForm, name: e.target.value })}
+                    placeholder="Mobile QR Scanner Receiving #2"
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Teknologi Scanner</label>
+                  <AppSelect
+                    value={scannerForm.techType}
+                    onValueChange={(val) =>
+                      setScannerForm({
+                        ...scannerForm,
+                        techType: val,
+                        locationId: val === 'WEB_BROWSER' ? '' : (scannerForm.locationId || nonVirtualLocations[0]?.id || ''),
+                      })
+                    }
+                    options={SCANNER_TECH_OPTIONS}
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Kunci Outlet</label>
+                  <AppSelect
+                    value={scannerForm.locationId}
+                    onValueChange={(val) => setScannerForm({ ...scannerForm, locationId: val })}
+                    options={[
+                      ...(scannerForm.techType === 'WEB_BROWSER'
+                        ? [{ value: '', label: 'Semua Outlet (Lintas Cabang Web)' }]
+                        : []),
+                      ...nonVirtualLocations.map((l) => ({
+                        value: l.id,
+                        label: `${l.code} (WH ${l.warehouseCode}) — ${l.type}`,
+                      })),
+                    ]}
+                    placeholder="Pilih outlet..."
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Role yang Diizinkan Menggunakan Scanner Ini</label>
+                  <AppSelect
+                    isMulti
+                    value={scannerForm.allowedRoles}
+                    onValueChange={(vals) => setScannerForm({ ...scannerForm, allowedRoles: Array.isArray(vals) ? vals : [] })}
+                    options={ROLE_OPTIONS}
+                    placeholder="Pilih role yang diizinkan..."
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Catatan Lokasi / Station</label>
+                  <input
+                    value={scannerForm.notes}
+                    onChange={(e) => setScannerForm({ ...scannerForm, notes: e.target.value })}
+                    placeholder="Meja Receiving Vault Lantai 1"
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={scannerForm.isActive}
+                    onChange={(e) => setScannerForm({ ...scannerForm, isActive: e.target.checked })}
+                    className="rounded border-slate-300"
+                  />
+                  Perangkat Aktif (diizinkan scan &amp; login)
+                </label>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5">
+                  <Save className="w-4 h-4" /> {editingScannerId ? 'Simpan Perubahan Scanner' : 'Daftarkan Scanner'}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl border overflow-hidden text-xs">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b text-[11px] uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Kode Scanner</th>
+                    <th className="px-4 py-3">Nama &amp; Catatan</th>
+                    <th className="px-4 py-3">Teknologi</th>
+                    <th className="px-4 py-3">Outlet Terkunci</th>
+                    <th className="px-4 py-3">Role Diizinkan</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {(master.scanners || []).map((sc) => (
+                    <tr key={sc.id} className={!sc.isActive ? 'bg-slate-50/80 opacity-70' : ''}>
+                      <td className="px-4 py-3 font-mono font-bold text-slate-900">{sc.scannerCode}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">{sc.name}</div>
+                        {sc.notes && <div className="text-[11px] text-slate-500">{sc.notes}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
+                          {sc.techType}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono">
+                        {sc.location ? `${sc.location.code} (WH ${sc.location.warehouseCode})` : 'Semua Outlet (Web)'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap gap-1">
+                          {(sc.allowedRoles || []).map((r) => (
+                            <span key={r} className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-mono text-[10px] font-semibold">
+                              {r}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sc.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>
+                          {sc.isActive ? 'AKTIF' : 'NONAKTIF'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingScannerId(sc.id);
+                              setScannerForm({
+                                scannerCode: sc.scannerCode,
+                                name: sc.name,
+                                techType: sc.techType,
+                                locationId: sc.locationId || '',
+                                allowedRoles: sc.allowedRoles || [],
+                                notes: sc.notes || '',
+                                isActive: sc.isActive,
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border hover:bg-slate-50 flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleScannerActive(sc)}
+                            className={`px-2.5 py-1 rounded-lg border ${
+                              sc.isActive
+                                ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                                : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {sc.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          {sc.scannerCode !== 'WEB-OFFICE-01' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteScanner(sc)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Hapus
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </div>

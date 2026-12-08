@@ -11,7 +11,8 @@ import { getOfflineQueue, enqueueOfflineTx, clearOfflineQueue } from '@/lib/offl
 import { Layers, Wifi, WifiOff, RefreshCw } from 'lucide-react';
 
 export default function WmsExecCustodianPage() {
-  const { scannerId } = useAuth();
+  const { scannerId, outletCode, warehouseCode } = useAuth();
+  const activeWh = warehouseCode || '10';
   const [tab, setTab] = useState('PTW'); // PTW | TOP | MOV
   const [offlineMode, setOfflineMode] = useState(false);
   const [queue, setQueue] = useState([]);
@@ -80,10 +81,10 @@ export default function WmsExecCustodianPage() {
       const [wRes, mRes] = await Promise.all([apiClient.get('/wms/work-orders?status=RELEASED'), apiClient.get('/wms/master')]);
       const list = wRes.data || [];
       setWos(list);
-      setCabinets((mRes.data?.cabinets || []).filter((c) => c.warehouseCode === '10'));
+      setCabinets((mRes.data?.cabinets || []).filter((c) => c.warehouseCode === activeWh));
       setBoxes(mRes.data?.boxes || []);
       setSeals(mRes.data?.seals || []);
-      const firstPtw = list.find((w) => w.woType === 'WO_PTW' && w.whCode === '10');
+      const firstPtw = list.find((w) => w.woType === 'WO_PTW' && w.whCode === activeWh);
       if (firstPtw) {
         setPtwForm((p) => ({ ...p, woNumber: firstPtw.woNumber, sealCode: firstPtw.payload?.sealCode || p.sealCode }));
       }
@@ -98,7 +99,7 @@ export default function WmsExecCustodianPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [outletCode]);
 
   const handleSyncOffline = async () => {
     const q = getOfflineQueue();
@@ -241,7 +242,7 @@ export default function WmsExecCustodianPage() {
                 <AppSelect
                   value={ptwForm.woNumber}
                   onValueChange={(val) => setPtwForm({ ...ptwForm, woNumber: val })}
-                  options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '10').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
+                  options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeWh).map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
                   placeholder="-- Pilih WO-PTW Vault --"
                 />
               </div>
@@ -290,7 +291,7 @@ export default function WmsExecCustodianPage() {
               </button>
             </form>
             <WoDetailPanel
-              wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === '10' && w.woNumber === ptwForm.woNumber)}
+              wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeWh && w.woNumber === ptwForm.woNumber)}
               title="Detail Work Order (WO-PTW)"
               emptyText="Pilih WO-PTW aktif untuk melihat detail box, segel, dan barang yang akan disimpan."
             />

@@ -3,15 +3,34 @@ const { sendSuccess, sendError } = require('../utils/response');
 
 const getDashboard = async (req, res) => {
   try {
+    const isScoped = !req.isAllOutlets && Boolean(req.outletCode);
+    const woWhere = { status: { in: ['RELEASED', 'IN_PROGRESS'] } };
+    if (isScoped && req.warehouseCode) woWhere.whCode = req.warehouseCode;
+
+    const boxWhere = isScoped ? { outletCode: req.outletCode } : {};
+    const itemWhere = isScoped ? { outletCode: req.outletCode } : {};
+    const auditWhere = isScoped ? { outletCode: req.outletCode } : {};
+
     const [openPos, activeWos, boxes, items, recentLogs] = await Promise.all([
-      prisma.procurementOrder.count({ where: { status: { in: ['SUBMITTED', 'APPROVED', 'PARTIAL'] } } }),
-      prisma.workOrder.findMany({ where: { status: { in: ['RELEASED', 'IN_PROGRESS'] } }, orderBy: { createdAt: 'desc' }, take: 15 }),
-      prisma.vaultBox.findMany({ include: { cabinet: true, items: true, seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } } } }),
-      prisma.item.findMany(),
-      prisma.auditTrail.findMany({ orderBy: { timestamp: 'desc' }, take: 20 }),
+      prisma.procurementOrder.count({
+        where: {
+          status: { in: ['SUBMITTED', 'APPROVED', 'PARTIAL'] },
+          ...(isScoped && req.warehouseCode ? { whCode: req.warehouseCode } : {}),
+        },
+      }),
+      prisma.workOrder.findMany({ where: woWhere, orderBy: { createdAt: 'desc' }, take: 15 }),
+      prisma.vaultBox.findMany({
+        where: boxWhere,
+        include: { cabinet: true, items: true, seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } } },
+      }),
+      prisma.item.findMany({ where: itemWhere }),
+      prisma.auditTrail.findMany({ where: auditWhere, orderBy: { timestamp: 'desc' }, take: 20 }),
     ]);
 
     const summary = {
+      activeOutletCode: req.outletCode || 'ALL',
+      activeWarehouseCode: req.warehouseCode || null,
+      isAllView: Boolean(req.isAllOutlets),
       openProcurementOrders: openPos,
       activeWorkOrders: activeWos.length,
       vaultCompanyPcs: items.filter((i) => i.ownershipType === 'COMPANY' && i.currentStatus === 'IN_VAULT').length,
@@ -32,7 +51,11 @@ const getGridOccupancy2D = async (req, res) => {
   try {
     const { warehouseCode, zoneType } = req.query;
     const where = {};
-    if (warehouseCode) where.warehouseCode = String(warehouseCode);
+    if (warehouseCode) {
+      where.warehouseCode = String(warehouseCode);
+    } else if (!req.isAllOutlets && req.warehouseCode) {
+      where.warehouseCode = req.warehouseCode;
+    }
     if (zoneType) where.zoneType = String(zoneType).toUpperCase();
 
     const cabinets = await prisma.cabinet.findMany({
@@ -77,7 +100,11 @@ const getStockCard = async (req, res) => {
   try {
     const { whCode, ownershipType, customerId, brandCode, cabinetCode, startDate, endDate } = req.query;
     const where = {};
-    if (whCode) where.whCode = String(whCode);
+    if (whCode) {
+      where.whCode = String(whCode);
+    } else if (!req.isAllOutlets && req.warehouseCode) {
+      where.whCode = req.warehouseCode;
+    }
     if (ownershipType) where.ownershipType = String(ownershipType);
     if (customerId) where.customerId = String(customerId);
     if (brandCode) where.brandCode = String(brandCode).toUpperCase();
@@ -100,16 +127,37 @@ const getStockCard = async (req, res) => {
 };
 
 const listDeliveryNotes = async (req, res) => {
-  const rows = await prisma.$queryRaw`SELECT * FROM "delivery_notes" ORDER BY "createdAt" DESC`;
+  const isScoped = !req.isAllOutlets && Boolean(req.warehouseCode);
+  const rows = isScoped
+    ? await prisma.deliveryNote.findMany({
+        where: {
+          OR: [
+            { whCode: req.warehouseCode },
+            { origin: { contains: req.outletCode } },
+            { destination: { contains: req.outletCode } },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+    : await prisma.deliveryNote.findMany({ orderBy: { createdAt: 'desc' } });
   return sendSuccess(res, rows, 'Daftar Surat Jalan berhasil diambil');
 };
 
 const getAuditAndTraceability = async (req, res) => {
-  const { serial, whCode } = req.query;
+  const { serial } = req.query;
+  const isScoped = !req.isAllOutlets && Boolean(req.outletCode);
+  const itemWhere = {
+    ...(serial ? { id: { contains: String(serial).trim().toUpperCase() } } : {}),
+    ...(isScoped ? { outletCode: req.outletCode } : {}),
+  };
   const [auditTrails, items, seals] = await Promise.all([
-    prisma.auditTrail.findMany({ orderBy: { timestamp: 'desc' }, take: 100 }),
+    prisma.auditTrail.findMany({
+      where: isScoped ? { outletCode: req.outletCode } : {},
+      orderBy: { timestamp: 'desc' },
+      take: 100,
+    }),
     prisma.item.findMany({
-      where: serial ? { id: { contains: String(serial).trim().toUpperCase() } } : {},
+      where: itemWhere,
       include: { customer: true, box: true, cabinet: true, histories: { orderBy: { timestamp: 'asc' } } },
       orderBy: { updatedAt: 'desc' },
       take: 60,

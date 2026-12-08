@@ -18,8 +18,21 @@ router.get('/delivery-notes', reportCtrl.listDeliveryNotes);
 router.get('/audit', reportCtrl.getAuditAndTraceability);
 
 // Pengaturan & Master Data (ROLE_ADM & SUPER_ADMIN)
-router.get('/users', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.listUsers);
-router.post('/users', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createUser);
+const accessCtrl = require('../controllers/wmsAccess.controller');
+const { requireScannerTech } = require('../middlewares/rbac.middleware');
+
+router.get('/users', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'ROLE_AUD', 'SUPER_ADMIN']), accessCtrl.listUsers);
+router.post('/users', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.createUser);
+router.put('/users/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.updateUser);
+router.delete('/users/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.deleteUser);
+
+router.get('/roles', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'ROLE_AUD', 'SUPER_ADMIN']), accessCtrl.listRoles);
+router.put('/roles/:code', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.updateRole);
+
+router.get('/scanners', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'ROLE_AUD', 'SUPER_ADMIN']), accessCtrl.listScanners);
+router.post('/scanners', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.createScanner);
+router.put('/scanners/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.updateScanner);
+router.delete('/scanners/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), accessCtrl.deleteScanner);
 router.post('/customers', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.createCustomer);
 router.post('/cabinets', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createCabinet10Digit);
 router.put('/cabinets/:id/filter', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateCabinetFilter);
@@ -71,30 +84,30 @@ router.get('/work-orders', orderCtrl.listWorkOrders);
 router.post('/work-orders', requireRoles(['ROLE_SPV', 'ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createRootWorkOrder);
 router.post('/work-orders/:id/cancel', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.cancelWorkOrder);
 
-// Eksekusi Operasional Command-Driven (No WO, No Movement)
-router.post('/exec/receive', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execReceiveVault);
-router.post('/exec/hold', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.execHoldCutoff);
-router.post('/exec/resume', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execResumeHold);
-router.post('/exec/tag-qc', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execTagQc);
-router.post('/exec/quarantine', requireRoles(['ROLE_RCV', 'ROLE_CST', 'ROLE_ADM', 'SUPER_ADMIN']), execCtrl.execQuarantine);
-router.post('/delivery-notes/:id/complete', requireRoles(['ROLE_RCV', 'ROLE_CST', 'ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), execCtrl.completeDeliveryNote);
-router.post('/exec/staging', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execStaging);
+// Eksekusi Operasional Command-Driven (No WO, No Movement + Dual Control + Tech Lock)
+router.post('/exec/receive', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE', 'RFID_PRINTER_ENCODER']), execCtrl.execReceiveVault);
+router.post('/exec/hold', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execHoldCutoff);
+router.post('/exec/resume', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execResumeHold);
+router.post('/exec/tag-qc', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execTagQc);
+router.post('/exec/quarantine', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execQuarantine);
+router.post('/delivery-notes/:id/complete', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.completeDeliveryNote);
+router.post('/exec/staging', requireRoles(['ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execStaging);
 
-router.post('/exec/putaway', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), execCtrl.execPutaway);
-router.post('/exec/topup', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.execTopupBox);
-router.post('/exec/move', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execMoveBox);
+router.post('/exec/putaway', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE', 'RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.execPutaway);
+router.post('/exec/topup', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execTopupBox);
+router.post('/exec/move', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execMoveBox);
 
-router.post('/exec/transfer-hub', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.execTransferToHub);
-router.post('/exec/hub-receive', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execHubReceive);
-router.post('/exec/hub-outbound', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), execCtrl.execHubOutbound);
+router.post('/exec/transfer-hub', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['RFID_PRINTER_ENCODER', 'QR_OFFLINE']), execCtrl.execTransferToHub);
+router.post('/exec/hub-receive', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.execHubReceive);
+router.post('/exec/hub-outbound', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.execHubOutbound);
 
-router.post('/exec/vault-sale', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.execVaultSale);
-router.post('/exec/customer-withdraw', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), execCtrl.execCustomerWithdraw);
+router.post('/exec/vault-sale', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execVaultSale);
+router.post('/exec/customer-withdraw', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execCustomerWithdraw);
 
 router.get('/opname', execCtrl.listOpnames);
-router.post('/exec/opname', requireRoles(['ROLE_CST', 'ROLE_ADM', 'SUPER_ADMIN']), execCtrl.execOpname);
+router.post('/exec/opname', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE', 'RFID_HANDHELD', 'RFID_GATE']), execCtrl.execOpname);
 router.post('/opname/:id/approve', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), execCtrl.approveOpname);
 
-router.post('/sync/offline-queue', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), execCtrl.syncOfflineQueue);
+router.post('/sync/offline-queue', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE', 'RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.syncOfflineQueue);
 
 module.exports = router;

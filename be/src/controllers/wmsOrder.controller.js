@@ -191,6 +191,13 @@ const listMasterBundle = async (req, res) => {
         include: { assignedItem: true, location: true },
         orderBy: { epc: 'asc' },
       });
+      const scanners = await prisma.scannerDevice.findMany({
+        include: { location: true },
+        orderBy: { scannerCode: 'asc' },
+      });
+      const roles = await prisma.roleMaster.findMany({
+        orderBy: { code: 'asc' },
+      });
       const masterCabinets = await prisma.$queryRaw`
         SELECT mc.*,
                (SELECT c."code" FROM "cabinets" c WHERE c."masterCabinetId" = mc."id" LIMIT 1) AS "placedCabinetCode",
@@ -199,7 +206,7 @@ const listMasterBundle = async (req, res) => {
         ORDER BY mc."code" ASC
       `;
 
-      return { locations, suppliers, customers, products, cabinets, masterCabinets, boxes, seals, rfidTags, denominations, zoneTypes };
+      return { locations, suppliers, customers, products, cabinets, masterCabinets, boxes, seals, rfidTags, denominations, zoneTypes, scanners, roles };
     });
 
     return sendSuccess(res, data, 'Master data WMS v4.0 berhasil diambil');
@@ -531,16 +538,17 @@ const listVaultSaleOrders = async (req, res) => {
 };
 
 const getAvailableCompanyStock = async (req, res) => {
+  const outletFilter = req.isAllOutlets ? 'OUTLET-VAULT' : (req.outletCode || 'OUTLET-VAULT');
   const items = await prisma.item.findMany({
     where: {
       ownershipType: 'COMPANY',
       currentStatus: 'IN_VAULT',
-      outletCode: 'OUTLET-VAULT',
+      outletCode: outletFilter,
     },
     include: { box: { include: { seals: { where: { status: 'ACTIVE' } } } }, cabinet: true },
     orderBy: { id: 'asc' },
   });
-  return sendSuccess(res, items, 'Stok COMPANY tersedia di Vault 10');
+  return sendSuccess(res, items, `Stok COMPANY tersedia di ${outletFilter}`);
 };
 
 const createVaultSaleOrder = async (req, res) => {
@@ -653,7 +661,11 @@ const listWorkOrders = async (req, res) => {
   const where = {};
   if (woType) where.woType = woType;
   if (status) where.status = status;
-  if (whCode) where.whCode = String(whCode);
+  if (whCode) {
+    where.whCode = String(whCode);
+  } else if (!req.isAllOutlets && req.warehouseCode) {
+    where.whCode = req.warehouseCode;
+  }
 
   const wos = await prisma.workOrder.findMany({
     where,
@@ -666,7 +678,7 @@ const createRootWorkOrder = async (req, res) => {
   try {
     const {
       woType,
-      whCode = '10',
+      whCode: requestedWhCode,
       ownershipType = 'COMPANY',
       customerId,
       brandCode,
@@ -677,6 +689,7 @@ const createRootWorkOrder = async (req, res) => {
       notes,
       payload,
     } = req.body;
+    const whCode = requestedWhCode || req.warehouseCode || '10';
 
     if (!woType || !WO_SHORT_MAP[woType]) {
       return sendError(res, 'woType tidak valid', 400);

@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { LayoutDashboard, RefreshCw } from 'lucide-react';
 
 export default function WmsDashboardPage() {
+  const { outletCode } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -24,7 +26,7 @@ export default function WmsDashboardPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [outletCode]);
 
   const s = data?.summary || {};
 

@@ -1,4 +1,5 @@
 const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 
 const prisma = new PrismaClient();
@@ -112,7 +113,8 @@ async function main() {
     locationMap[loc.code] = saved;
   }
 
-  // 3. Users
+  // 3. Users & Penugasan Multi-Outlet (UserLocation)
+  const defaultPasswordHash = await bcrypt.hash('Password123!', 10);
   const usersData = [
     {
       userCode: 'SA-01',
@@ -122,28 +124,173 @@ async function main() {
       passwordHash: '$2a$10$EiQMNVg6FREH392Ys2gN6.X6wr5jKk5t5SL/En9yxNc8ZOzWYVNJy',
       isActive: true,
       locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT', 'JKT-HUB', 'SBY-HUB'],
+    },
+    {
+      userCode: 'SPV-01',
+      username: 'spv_ops',
+      fullName: 'Dewi (SPV Operasional & Procurement)',
+      role: 'ROLE_SPV',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT', 'JKT-HUB', 'SBY-HUB'],
+    },
+    {
+      userCode: 'ADM-01',
+      username: 'adm_vault',
+      fullName: 'Hendra (Kepala Gudang / Admin)',
+      role: 'ROLE_ADM',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT', 'JKT-HUB', 'SBY-HUB'],
+    },
+    {
+      userCode: 'RCV-01',
+      username: 'rcv_vault',
+      fullName: 'Andi (Petugas Penerimaan & Segel Vault)',
+      role: 'ROLE_RCV',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT'],
+    },
+    {
+      userCode: 'CST-01',
+      username: 'cst_vault',
+      fullName: 'Budi (Petugas Penyimpan Vault)',
+      role: 'ROLE_CST',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT'],
+    },
+    {
+      userCode: 'CST-02',
+      username: 'cst_hub',
+      fullName: 'Candra (Petugas Penyimpan Jakarta Hub)',
+      role: 'ROLE_CST',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['JKT-HUB'].id,
+      outletCodes: ['JKT-HUB', 'SBY-HUB'],
+    },
+    {
+      userCode: 'AUD-01',
+      username: 'auditor',
+      fullName: 'Irwan (Auditor Internal)',
+      role: 'ROLE_AUD',
+      passwordHash: defaultPasswordHash,
+      isActive: true,
+      locationId: locationMap['OUTLET-VAULT'].id,
+      outletCodes: ['OUTLET-VAULT', 'JKT-HUB', 'SBY-HUB'],
     },
   ];
+
   for (const u of usersData) {
     const existingUser = await prisma.user.findFirst({
       where: { OR: [{ username: u.username }, { userCode: u.userCode }] },
     });
-    if (existingUser) {
-      await prisma.user.update({
-        where: { id: existingUser.id },
-        data: {
-          userCode: u.userCode,
-          username: u.username,
-          fullName: u.fullName,
-          role: u.role,
-          passwordHash: u.passwordHash,
-          isActive: u.isActive,
-          locationId: u.locationId,
-        },
+    const savedUser = existingUser
+      ? await prisma.user.update({
+          where: { id: existingUser.id },
+          data: {
+            userCode: u.userCode,
+            username: u.username,
+            fullName: u.fullName,
+            role: u.role,
+            passwordHash: u.passwordHash,
+            isActive: u.isActive,
+            locationId: u.locationId,
+          },
+        })
+      : await prisma.user.create({
+          data: {
+            userCode: u.userCode,
+            username: u.username,
+            fullName: u.fullName,
+            role: u.role,
+            passwordHash: u.passwordHash,
+            isActive: u.isActive,
+            locationId: u.locationId,
+          },
+        });
+
+    for (const oCode of u.outletCodes) {
+      const loc = locationMap[oCode];
+      if (!loc) continue;
+      await prisma.userLocation.upsert({
+        where: { userId_locationId: { userId: savedUser.id, locationId: loc.id } },
+        update: { isDefault: loc.id === u.locationId },
+        create: { userId: savedUser.id, locationId: loc.id, isDefault: loc.id === u.locationId },
       });
-    } else {
-      await prisma.user.create({ data: u });
     }
+  }
+
+  // 3b. Master Perangkat Scanner & Kunci Hak Akses Peran
+  const scannersData = [
+    {
+      scannerCode: 'SCN-RCV-01',
+      name: 'Tablet QR Meja QC & Segel Vault 10',
+      techType: 'QR_OFFLINE',
+      locationId: locationMap['OUTLET-VAULT'].id,
+      allowedRoles: ['ROLE_RCV'],
+      isActive: true,
+    },
+    {
+      scannerCode: 'SCN-TRF-01',
+      name: 'Encoder RFID & QR Pengeluaran Vault 10',
+      techType: 'RFID_PRINTER_ENCODER',
+      locationId: locationMap['OUTLET-VAULT'].id,
+      allowedRoles: ['ROLE_RCV'],
+      isActive: true,
+    },
+    {
+      scannerCode: 'SCN-CST-01',
+      name: 'Tablet QR Brankas Custodian Vault 10',
+      techType: 'QR_OFFLINE',
+      locationId: locationMap['OUTLET-VAULT'].id,
+      allowedRoles: ['ROLE_CST'],
+      isActive: true,
+    },
+    {
+      scannerCode: 'SCN-HUB-01',
+      name: 'Gerbang & Handheld RFID Jakarta Hub (20)',
+      techType: 'RFID_GATE',
+      locationId: locationMap['JKT-HUB'].id,
+      allowedRoles: ['ROLE_CST'],
+      isActive: true,
+    },
+    {
+      scannerCode: 'SCN-SBY-01',
+      name: 'Handheld RFID Surabaya Hub (21)',
+      techType: 'RFID_HANDHELD',
+      locationId: locationMap['SBY-HUB'].id,
+      allowedRoles: ['ROLE_CST'],
+      isActive: true,
+    },
+    {
+      scannerCode: 'WEB-OFFICE-01',
+      name: 'Terminal Browser Kantor (SPV / Admin / Auditor)',
+      techType: 'WEB_BROWSER',
+      locationId: null,
+      allowedRoles: ['SUPER_ADMIN', 'ROLE_SPV', 'ROLE_ADM', 'ROLE_AUD'],
+      isActive: true,
+    },
+  ];
+  for (const sc of scannersData) {
+    await prisma.scannerDevice.upsert({
+      where: { scannerCode: sc.scannerCode },
+      update: {
+        name: sc.name,
+        techType: sc.techType,
+        locationId: sc.locationId,
+        allowedRoles: sc.allowedRoles,
+        isActive: sc.isActive,
+      },
+      create: sc,
+    });
   }
 
   // 4. Tipe Zona

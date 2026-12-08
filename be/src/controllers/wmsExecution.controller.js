@@ -18,6 +18,15 @@ function handleErr(res, err, fallbackMsg) {
   return sendError(res, err.message || fallbackMsg, err.statusCode || 500);
 }
 
+function assertOutletWarehouseMatch(req, targetWhCode, contextLabel = 'Work Order') {
+  if (!req.isAllOutlets && req.user?.role !== 'SUPER_ADMIN' && req.warehouseCode && targetWhCode && String(targetWhCode) !== String(req.warehouseCode)) {
+    throw Object.assign(
+      new Error(`${contextLabel} milik Gudang WH ${targetWhCode}, sedangkan sesi scanner aktif terkunci di ${req.outletCode} (WH ${req.warehouseCode})`),
+      { statusCode: 403 }
+    );
+  }
+}
+
 async function createDeliveryNoteTx(tx, {
   sjType,
   whCode,
@@ -807,7 +816,7 @@ const execQuarantine = async (req, res) => {
         whCode: wo.whCode,
         woNumber: wo.woNumber,
         rootDocRef: wo.rootDocRef,
-        origin: `OUTLET-VAULT (Karantina ${wo.targetCabinetCode || quarantineCabinetCode})`,
+        origin: `${req.outletCode || 'OUTLET-VAULT'} (Karantina ${wo.targetCabinetCode || quarantineCabinetCode})`,
         destination: receiverName,
         brandCode: wo.brandCode || 'A',
         weightGrams: Number(wo.weightGrams || 500),
@@ -901,8 +910,12 @@ const execPutaway = async (req, res) => {
       const cab = await tx.cabinet.findFirst({ where: { OR: [{ code: cabKey }, { qrCode: cabKey }] }, include: { location: true } });
       if (!cab) throw Object.assign(new Error(`Lemari ${cabKey} tidak ditemukan`), { statusCode: 404 });
 
-      // HUB RFID PUTAWAY (WH 20)
-      if (wo.whCode === '20' || cab.warehouseCode === '20') {
+      assertOutletWarehouseMatch(req, cab.warehouseCode || wo.whCode, `Lemari ${cab.code}`);
+
+      // HUB RFID PUTAWAY (WH != 10 / HUB)
+      if (cab.location?.type === 'HUB' || (cab.warehouseCode && cab.warehouseCode !== '10') || (wo.whCode && wo.whCode !== '10')) {
+        const hubWh = cab.warehouseCode || wo.whCode || req.warehouseCode || '20';
+        const hubOutletCode = cab.location?.code || req.outletCode || 'JKT-HUB';
         const epcs = normalizeSerials(epcList);
         if (epcs.length === 0) throw Object.assign(new Error('Daftar EPC RFID wajib diisi untuk Put-Away Hub'), { statusCode: 400 });
 
@@ -917,7 +930,7 @@ const execPutaway = async (req, res) => {
 
         await tx.item.updateMany({
           where: { id: { in: items.map((i) => i.id) } },
-          data: { currentStatus: 'IN_HUB', outletCode: 'OUTLET-HUB', cabinetId: cab.id },
+          data: { currentStatus: 'IN_HUB', outletCode: hubOutletCode, cabinetId: cab.id },
         });
 
         for (const it of items) {
@@ -928,11 +941,11 @@ const execPutaway = async (req, res) => {
               event: 'HUB_PUTAWAY_IN_HUB',
               actor: req.user.username,
               actorRole: req.user.role,
-              outletCode: 'OUTLET-HUB',
+              outletCode: hubOutletCode,
               scannerId: req.scannerId,
               cabinetCode: cab.code,
               rfidEpc: it.rfidTag,
-              details: `Bulk Put-Away RFID masuk ${cab.code} (IN_HUB)`,
+              details: `Bulk Put-Away RFID masuk ${cab.code} (${hubOutletCode} / IN_HUB)`,
             },
           });
         }
@@ -943,7 +956,7 @@ const execPutaway = async (req, res) => {
           sealOrRfid: `${items.length} RFID Tags`,
           ownershipType: items[0].ownershipType,
           customerId: items[0].customerId,
-          whCode: '20',
+          whCode: hubWh,
           cabinetCode: cab.code,
           brandCode: items[0].productCode,
           weightPerPcs: items[0].weight,
@@ -953,11 +966,19 @@ const execPutaway = async (req, res) => {
         });
 
         await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-        await logAudit(tx, req, 'WO_PTW_HUB_EXECUTED', `${wo.woNumber}: ${items.length} RFID masuk ${cab.code}`, wo.woNumber);
-        return { mode: 'HUB_RFID', cabinetCode: cab.code, count: items.length };
+        await logAudit(tx, req, 'WO_PTW_HUB_EXECUTED', `${wo.woNumber}: ${items.length} RFID masuk ${cab.code} (${hubOutletCode})`, wo.woNumber);
+        return { mode: 'HUB_RFID', cabinetCode: cab.code, outletCode: hubOutletCode, count: items.length };
       }
 
       // VAULT QR BOX PUTAWAY (WH 10)
+      if (!['QR_OFFLINE', 'RFID_PRINTER_ENCODER'].includes(req.scannerDevice?.techType) && req.user.role !== 'SUPER_ADMIN') {
+        throw Object.assign(
+          new Error(`Perangkat ${req.scannerId} (${req.scannerDevice?.techType}) tidak kompatibel untuk Put-Away QR Vault`),
+          { statusCode: 403 }
+        );
+      }
+      const vaultOutletCode = cab.location?.code || req.outletCode || 'OUTLET-VAULT';
+      const vaultWh = cab.warehouseCode || wo.whCode || '10';
       const sCode = String(sealCode || '').trim().toUpperCase();
       if (!sCode) throw Object.assign(new Error('sealCode wajib discan untuk Put-Away Vault'), { statusCode: 400 });
 
@@ -974,9 +995,9 @@ const execPutaway = async (req, res) => {
       }
 
       const slot = await allocateCabinetBin(tx, cab.id, level, binCode, box.id);
-      await tx.vaultBox.update({ where: { id: box.id }, data: { status: 'IN_VAULT', cabinetId: cab.id } });
+      await tx.vaultBox.update({ where: { id: box.id }, data: { status: 'IN_VAULT', outletCode: vaultOutletCode, cabinetId: cab.id } });
       await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
-      await tx.item.updateMany({ where: { boxId: box.id }, data: { currentStatus: 'IN_VAULT', cabinetId: cab.id } });
+      await tx.item.updateMany({ where: { boxId: box.id }, data: { currentStatus: 'IN_VAULT', outletCode: vaultOutletCode, cabinetId: cab.id } });
 
       for (const it of box.items) {
         await tx.itemHistory.create({
@@ -986,7 +1007,7 @@ const execPutaway = async (req, res) => {
             event: 'VAULT_PUTAWAY_IN_VAULT',
             actor: req.user.username,
             actorRole: req.user.role,
-            outletCode: 'OUTLET-VAULT',
+            outletCode: vaultOutletCode,
             scannerId: req.scannerId,
             boxCode: box.boxCode,
             sealCode: sCode,
@@ -1002,7 +1023,7 @@ const execPutaway = async (req, res) => {
         sealOrRfid: sCode,
         ownershipType: box.ownershipType,
         customerId: box.customerId,
-        whCode: '10',
+        whCode: vaultWh,
         cabinetCode: cab.code,
         brandCode: box.brandCode,
         weightPerPcs: box.weightGrams,
@@ -1298,7 +1319,7 @@ const execMoveBox = async (req, res) => {
               ownershipType: box.ownershipType,
               customerId: box.customerId,
               status: 'IN_VAULT',
-              outletCode: 'OUTLET-VAULT',
+              outletCode: dstCab.location?.code || req.outletCode || 'OUTLET-VAULT',
               cabinetId: dstCab.id,
               activeSealId: newTgtSeal.id,
             },
@@ -1312,7 +1333,7 @@ const execMoveBox = async (req, res) => {
               ownershipType: box.ownershipType,
               customerId: box.customerId,
               status: 'IN_VAULT',
-              outletCode: 'OUTLET-VAULT',
+              outletCode: dstCab.location?.code || req.outletCode || 'OUTLET-VAULT',
               cabinetId: dstCab.id,
               activeSealId: newTgtSeal.id,
             },
@@ -1336,7 +1357,7 @@ const execMoveBox = async (req, res) => {
           event: targetType === 'EXISTING_BOX' ? 'MUTATE_MERGE_BOX' : 'MUTATE_PARTIAL_BOX',
           actor: req.user.username,
           actorRole: req.user.role,
-          outletCode: 'OUTLET-VAULT',
+          outletCode: finalCabinet.location?.code || req.outletCode || 'OUTLET-VAULT',
           scannerId: req.scannerId,
           boxCode: finalBox.boxCode,
           sealCode: tgtSeal,
@@ -1472,13 +1493,25 @@ const execTransferToHub = async (req, res) => {
         });
       }
 
+      const originWh = wo.whCode || req.warehouseCode || '10';
+      const targetWhCode = String(req.body?.targetWhCode || wo.payload?.targetWhCode || '20').trim();
+      assertOutletWarehouseMatch(req, originWh, `Transfer ${wo.woNumber}`);
+
+      const [origLoc, destLoc] = await Promise.all([
+        tx.location.findFirst({ where: { warehouseCode: originWh } }),
+        tx.location.findFirst({ where: { warehouseCode: targetWhCode } }),
+      ]);
+      const originLabel = origLoc ? `${origLoc.code} (WH ${origLoc.warehouseCode})` : `OUTLET-VAULT (WH ${originWh})`;
+      const destWh = destLoc?.warehouseCode || targetWhCode;
+      const destLabel = destLoc ? `${destLoc.code} (WH ${destLoc.warehouseCode})` : `HUB (WH ${destWh})`;
+
       const sj = await createDeliveryNoteTx(tx, {
         sjType: 'TRF',
-        whCode: '10',
+        whCode: originWh,
         woNumber: wo.woNumber,
         rootDocRef: wo.rootDocRef,
-        origin: 'OUTLET-VAULT (WH 10)',
-        destination: 'OUTLET-HUB (WH 20)',
+        origin: originLabel,
+        destination: destLabel,
         shippingSeal,
         brandCode: sampleBrand,
         weightGrams: sampleWeight,
@@ -1492,7 +1525,7 @@ const execTransferToHub = async (req, res) => {
         sourceDocNumber: sj.sjNumber,
         sealOrRfid: `${rfidList.length} RFID`,
         ownershipType: 'COMPANY',
-        whCode: '10',
+        whCode: originWh,
         brandCode: sampleBrand,
         weightPerPcs: sampleWeight,
         mutationType: 'TRANSIT_OUT',
@@ -1514,26 +1547,26 @@ const execTransferToHub = async (req, res) => {
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
 
-      const rcv20Num = await nextSequenceNumber(tx, 'WO-RCV', '20');
+      const rcvHubNum = await nextSequenceNumber(tx, 'WO-RCV', destWh);
       const spawnedRcv20 = await tx.workOrder.create({
         data: {
-          woNumber: rcv20Num,
+          woNumber: rcvHubNum,
           woType: 'WO_RCV',
           status: 'RELEASED',
-          whCode: '20',
+          whCode: destWh,
           ownershipType: 'COMPANY',
           parentWoId: wo.id,
           rootDocRef: sj.sjNumber,
           brandCode: sampleBrand,
           weightGrams: sampleWeight,
           qtyTarget: serialList.length,
-          payload: { sjNumber: sj.sjNumber, rfidList },
+          payload: { sjNumber: sj.sjNumber, rfidList, targetWhCode: destWh },
           createdBy: req.user.username,
-          notes: `Auto-Spawn Penerimaan Hub dari ${sj.sjNumber}`,
+          notes: `Auto-Spawn Penerimaan Hub (${destLabel}) dari ${sj.sjNumber}`,
         },
       });
 
-      await logAudit(tx, req, 'WO_TRF_EXECUTED', `${wo.woNumber}: ${serialList.length} keping -> ${sj.sjNumber} -> ${spawnedRcv20.woNumber}`, wo.woNumber);
+      await logAudit(tx, req, 'WO_TRF_EXECUTED', `${wo.woNumber}: ${serialList.length} keping -> ${sj.sjNumber} -> ${spawnedRcv20.woNumber} (${destLabel})`, wo.woNumber);
       return { deliveryNote: sj, spawnedWo: spawnedRcv20 };
     });
 
@@ -1544,7 +1577,7 @@ const execTransferToHub = async (req, res) => {
 };
 
 // =====================================================================
-// 8. HUB RECEIVING (WO-RCV-20) & OUTBOUND HUB (WO-OUT-20)
+// 8. HUB RECEIVING (WO-RCV HUB) & OUTBOUND HUB (WO-OUT HUB)
 // =====================================================================
 
 const execHubReceive = async (req, res) => {
@@ -1555,6 +1588,9 @@ const execHubReceive = async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_RCV']);
+      const hubWh = wo.whCode && wo.whCode !== '10' ? wo.whCode : (req.warehouseCode || '20');
+      assertOutletWarehouseMatch(req, hubWh, `Penerimaan Hub ${wo.woNumber}`);
+
       const items = await tx.item.findMany({ where: { rfidTag: { in: epcs }, currentStatus: 'IN_TRANSIT' } });
       if (items.length === 0) throw Object.assign(new Error('Tidak ada EPC berstatus IN_TRANSIT yang cocok'), { statusCode: 404 });
 
@@ -1574,13 +1610,13 @@ const execHubReceive = async (req, res) => {
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
 
-      const ptw20Num = await nextSequenceNumber(tx, 'WO-PTW', '20');
+      const ptwHubNum = await nextSequenceNumber(tx, 'WO-PTW', hubWh);
       const spawnedPtw20 = await tx.workOrder.create({
         data: {
-          woNumber: ptw20Num,
+          woNumber: ptwHubNum,
           woType: 'WO_PTW',
           status: 'RELEASED',
-          whCode: '20',
+          whCode: hubWh,
           ownershipType: items[0].ownershipType,
           customerId: items[0].customerId,
           parentWoId: wo.id,
@@ -1590,11 +1626,11 @@ const execHubReceive = async (req, res) => {
           qtyTarget: items.length,
           payload: { epcList: items.map((i) => i.rfidTag) },
           createdBy: req.user.username,
-          notes: `Auto-Spawn Put-Away Hub dari ${wo.woNumber}`,
+          notes: `Auto-Spawn Put-Away Hub (WH ${hubWh}) dari ${wo.woNumber}`,
         },
       });
 
-      await logAudit(tx, req, 'WO_RCV_HUB_EXECUTED', `${wo.woNumber}: Bulk Read ${items.length} EPC di Hub -> ${spawnedPtw20.woNumber}`, wo.woNumber);
+      await logAudit(tx, req, 'WO_RCV_HUB_EXECUTED', `${wo.woNumber}: Bulk Read ${items.length} EPC di Hub WH ${hubWh} -> ${spawnedPtw20.woNumber}`, wo.woNumber);
       return { receivedCount: items.length, spawnedWo: spawnedPtw20 };
     });
 
@@ -1612,6 +1648,12 @@ const execHubOutbound = async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_OUT']);
+      const hubWh = wo.whCode && wo.whCode !== '10' ? wo.whCode : (req.warehouseCode || '20');
+      assertOutletWarehouseMatch(req, hubWh, `Outbound Hub ${wo.woNumber}`);
+
+      const hubLoc = await tx.location.findFirst({ where: { warehouseCode: hubWh } });
+      const hubOutletCode = hubLoc?.code || req.outletCode || 'JKT-HUB';
+
       const items = await tx.item.findMany({ where: { rfidTag: { in: epcs }, currentStatus: 'IN_HUB' } });
       if (items.length === 0) throw Object.assign(new Error('Tidak ada item IN_HUB yang cocok dengan EPC'), { statusCode: 404 });
 
@@ -1625,20 +1667,20 @@ const execHubOutbound = async (req, res) => {
             event: 'HUB_OUTBOUND_RELEASED',
             actor: req.user.username,
             actorRole: req.user.role,
-            outletCode: 'OUTLET-HUB',
+            outletCode: hubOutletCode,
             scannerId: req.scannerId,
             rfidEpc: it.rfidTag,
-            details: `Outbound Hub ke ${destination}`,
+            details: `Outbound Hub (${hubOutletCode}) ke ${destination}`,
           },
         });
       }
 
       const sj = await createDeliveryNoteTx(tx, {
         sjType: 'OUT',
-        whCode: '20',
+        whCode: hubWh,
         woNumber: wo.woNumber,
         rootDocRef: wo.rootDocRef,
-        origin: 'OUTLET-HUB (WH 20)',
+        origin: `${hubOutletCode} (WH ${hubWh})`,
         destination,
         brandCode: items[0].productCode,
         weightGrams: items[0].weight,
@@ -1652,7 +1694,7 @@ const execHubOutbound = async (req, res) => {
         sourceDocNumber: sj.sjNumber,
         sealOrRfid: `${items.length} RFID`,
         ownershipType: items[0].ownershipType,
-        whCode: '20',
+        whCode: hubWh,
         brandCode: items[0].productCode,
         weightPerPcs: items[0].weight,
         mutationType: 'HUB_OUT',
@@ -1661,7 +1703,7 @@ const execHubOutbound = async (req, res) => {
       });
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-      await logAudit(tx, req, 'WO_OUT_HUB_EXECUTED', `${wo.woNumber}: Outbound Hub ${items.length} keping -> ${sj.sjNumber}`, wo.woNumber);
+      await logAudit(tx, req, 'WO_OUT_HUB_EXECUTED', `${wo.woNumber}: Outbound Hub ${items.length} keping -> ${sj.sjNumber} (${hubOutletCode})`, wo.woNumber);
       return { deliveryNote: sj };
     });
 

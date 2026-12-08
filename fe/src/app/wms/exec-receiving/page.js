@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
@@ -9,6 +10,8 @@ import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { QrCode, CheckCircle2, Printer, X } from 'lucide-react';
 
 export default function WmsExecReceivingPage() {
+  const { outletCode, warehouseCode } = useAuth();
+  const activeWh = warehouseCode || '10';
   const [tab, setTab] = useState('RCV'); // RCV | TQC | HLD_RSM | QRT_STG
   const [wos, setWos] = useState([]);
   const [seals, setSeals] = useState([]);
@@ -97,7 +100,7 @@ export default function WmsExecReceivingPage() {
       if (qCab && !quarantineCabinetCode) setQuarantineCabinetCode(qCab.code);
       if (cCab && !qcCabinetCode) setQcCabinetCode(cCab.code);
 
-      const firstOf = (t, wh = '10') => list.find((w) => w.woType === t && w.whCode === wh);
+      const firstOf = (t, wh = activeWh) => list.find((w) => w.woType === t && w.whCode === wh);
       const wRcv = firstOf('WO_RCV');
       setRcvWo(wRcv ? wRcv.woNumber : '');
 
@@ -126,7 +129,7 @@ export default function WmsExecReceivingPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [outletCode]);
 
   const execPost = async (url, body) => {
     try {
@@ -179,7 +182,7 @@ export default function WmsExecReceivingPage() {
         </div>
 
         {tab === 'RCV' && (() => {
-          const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === '10');
+          const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeWh);
           const selectedRcvWo = rcvWos.find((w) => w.woNumber === rcvWo);
           const enteredSerialsCount = rcvSerials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).length;
           const targetQty = Number(selectedRcvWo?.qtyTarget || 0);

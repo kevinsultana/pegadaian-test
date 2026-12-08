@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { apiRequest } from '@/lib/api';
 import { confirmAction, showToast } from '@/lib/alerts';
+import { AppSelect } from '@/components/ui';
 import {
   ShieldCheck,
   LayoutDashboard,
@@ -23,7 +25,21 @@ import {
 } from 'lucide-react';
 
 export default function DashboardLayout({ children }) {
-  const { user, loading, isAuthenticated, logout, outletCode, scannerId, isReadOnly } = useAuth();
+  const {
+    user,
+    loading,
+    isAuthenticated,
+    logout,
+    switchOutlet,
+    outletCode,
+    canViewAllOutlets,
+    assignedOutlets,
+    scannerId,
+    scanner,
+    isReadOnly,
+  } = useAuth();
+  const [registeredScanners, setRegisteredScanners] = useState([]);
+  const [switching, setSwitching] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -32,6 +48,21 @@ export default function DashboardLayout({ children }) {
       router.push('/login');
     }
   }, [loading, isAuthenticated, router]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) return undefined;
+    apiRequest('/auth/login-options')
+      .then((res) => {
+        if (active && res?.success && res?.data?.scanners) {
+          setRegisteredScanners(res.data.scanners);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   if (loading || !user) {
     return (
@@ -47,7 +78,7 @@ export default function DashboardLayout({ children }) {
   const canOrders = isSuper || ['ROLE_SPV', 'ROLE_ADM', 'ROLE_AUD'].includes(r);
   const canExecRcv = isSuper || r === 'ROLE_RCV';
   const canExecCst = isSuper || r === 'ROLE_CST';
-  const canExecOut = isSuper || ['ROLE_RCV', 'ROLE_CST', 'ROLE_SPV', 'ROLE_ADM'].includes(r);
+  const canExecOut = isSuper || ['ROLE_RCV', 'ROLE_CST'].includes(r);
   const canOpname = isSuper || ['ROLE_CST', 'ROLE_ADM'].includes(r);
   const canMaster = isSuper || r === 'ROLE_ADM';
 
@@ -138,7 +169,7 @@ export default function DashboardLayout({ children }) {
           ))}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-100 space-y-2 bg-slate-50/70 text-[11px]">
+        <div className="p-3.5 border-t border-slate-100 space-y-2.5 bg-slate-50/70 text-[11px]">
           <div className="flex items-center justify-between">
             <span className="font-bold text-slate-900 truncate">{user.fullName}</span>
             {isReadOnly && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">READ-ONLY</span>}
@@ -151,7 +182,50 @@ export default function DashboardLayout({ children }) {
             <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-semibold inline-flex items-center gap-1">
               <ScanLine className="w-3 h-3" /> {scannerId}
             </span>
+            {scanner?.techType && (
+              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[9px] font-bold">
+                {scanner.techType}
+              </span>
+            )}
           </div>
+
+          {(assignedOutlets.length > 1 || canViewAllOutlets) && (
+            <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Pindah Outlet Aktif
+              </label>
+              <AppSelect
+                isDisabled={switching}
+                value={outletCode}
+                onValueChange={async (nextCode) => {
+                  if (!nextCode || nextCode === outletCode) return;
+                  setSwitching(true);
+                  const currentIsGlobalWeb = scanner?.techType === 'WEB_BROWSER' && !scanner?.locationId;
+                  let nextScanner = null;
+                  if (nextCode !== 'ALL' && !currentIsGlobalWeb) {
+                    const match = registeredScanners.find(
+                      (s) =>
+                        s.location?.code === nextCode &&
+                        (user.role === 'SUPER_ADMIN' || (s.allowedRoles || []).includes(user.role))
+                    );
+                    if (match) nextScanner = match.scannerCode;
+                  }
+                  await switchOutlet(nextCode, nextScanner);
+                  setSwitching(false);
+                }}
+                options={[
+                  ...(canViewAllOutlets
+                    ? [{ value: 'ALL', label: 'ALL — Semua Outlet (Konsolidasi)' }]
+                    : []),
+                  ...assignedOutlets.map((o) => ({
+                    value: o.code,
+                    label: `${o.code} (WH ${o.warehouseCode})${o.isDefault ? ' ★' : ''}`,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+
           <button
             onClick={handleLogout}
             className="w-full py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 font-semibold flex items-center justify-center gap-1.5 transition"

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
@@ -9,17 +10,21 @@ import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { Truck, Printer, X, CheckCircle2 } from 'lucide-react';
 
 export default function WmsExecOutboundPage() {
-  const [tab, setTab] = useState('TRF'); // TRF | HUB | SLS_WDR | SJ
+  const { user, outletCode, warehouseCode } = useAuth();
+  const isHubContext = user?.location?.type === 'HUB' || String(outletCode || '').includes('HUB');
+  const activeHubWh = warehouseCode && warehouseCode !== '10' ? warehouseCode : '20';
+
+  const [tab, setTab] = useState(isHubContext ? 'HUB' : 'TRF'); // TRF | HUB | SLS_WDR | SJ
   const [wos, setWos] = useState([]);
-  const [master, setMaster] = useState({ cabinets: [], seals: [], rfidTags: [] });
+  const [master, setMaster] = useState({ cabinets: [], seals: [], rfidTags: [], locations: [] });
   const [sjList, setSjList] = useState([]);
   const [previewSj, setPreviewSj] = useState(null);
 
-  const [trfForm, setTrfForm] = useState({ woNumber: '', oldSealCode: '', bindingsText: 'SN-A500-0001:E28011606000020A1B000001', shippingSeal: 'SHIP-01' });
+  const [trfForm, setTrfForm] = useState({ woNumber: '', targetWhCode: '20', oldSealCode: '', bindingsText: 'SN-A500-0001:E28011606000020A1B000001', shippingSeal: 'SHIP-01' });
   const [hubRcvWo, setHubRcvWo] = useState('');
   const [hubPtwWo, setHubPtwWo] = useState('');
   const [hubOutWo, setHubOutWo] = useState('');
-  const [hubCab, setHubCab] = useState('20H1A01');
+  const [hubCab, setHubCab] = useState('');
   const [hubEpcs, setHubEpcs] = useState('');
 
   const [slsWo, setSlsWo] = useState('');
@@ -45,17 +50,24 @@ export default function WmsExecOutboundPage() {
 
       const f = (t, wh) => list.find((w) => w.woType === t && (!wh || w.whCode === wh));
       if (f('WO_TRF')) setTrfForm((p) => ({ ...p, woNumber: f('WO_TRF').woNumber }));
-      if (f('WO_RCV', '20')) {
-        const w = f('WO_RCV', '20');
+      if (f('WO_RCV', activeHubWh)) {
+        const w = f('WO_RCV', activeHubWh);
         setHubRcvWo(w.woNumber);
         if (w.payload?.rfidList) setHubEpcs(w.payload.rfidList.join('\n'));
+      } else {
+        setHubRcvWo('');
       }
-      if (f('WO_PTW', '20')) {
-        const w = f('WO_PTW', '20');
+      if (f('WO_PTW', activeHubWh)) {
+        const w = f('WO_PTW', activeHubWh);
         setHubPtwWo(w.woNumber);
         if (w.payload?.epcList) setHubEpcs(w.payload.epcList.join('\n'));
+      } else {
+        setHubPtwWo('');
       }
-      if (f('WO_OUT', '20')) setHubOutWo(f('WO_OUT', '20').woNumber);
+      if (f('WO_OUT', activeHubWh)) setHubOutWo(f('WO_OUT', activeHubWh).woNumber);
+      else setHubOutWo('');
+      const firstHubCab = (mRes.data?.cabinets || []).find((c) => c.warehouseCode === activeHubWh);
+      if (firstHubCab) setHubCab(firstHubCab.code);
       if (f('WO_SLS')) {
         const w = f('WO_SLS');
         setSlsWo(w.woNumber);
@@ -69,7 +81,8 @@ export default function WmsExecOutboundPage() {
 
   useEffect(() => {
     loadAll();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outletCode]);
 
   const execPost = async (url, body) => {
     try {
@@ -115,19 +128,32 @@ export default function WmsExecOutboundPage() {
                   const [serialNumber, rfidEpc] = line.split(':').map((s) => s.trim());
                   return { serialNumber, rfidEpc };
                 }).filter((b) => b.serialNumber && b.rfidEpc);
-                execPost('/wms/exec/transfer-hub', { woNumber: trfForm.woNumber, oldSealCode: trfForm.oldSealCode || undefined, bindings, shippingSeal: trfForm.shippingSeal });
+                execPost('/wms/exec/transfer-hub', { woNumber: trfForm.woNumber, targetWhCode: trfForm.targetWhCode || '20', oldSealCode: trfForm.oldSealCode || undefined, bindings, shippingSeal: trfForm.shippingSeal });
               }}
               className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
             >
-              <h2 className="text-sm font-bold">WO-TRF-10: Unseal Box, Encode RFID 1-to-1 &amp; Kirim ke Virtual 90</h2>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Transfer (WO-TRF Aktif)</label>
-                <AppSelect
-                  value={trfForm.woNumber}
-                  onValueChange={(val) => setTrfForm({ ...trfForm, woNumber: val })}
-                  options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                  placeholder="-- Pilih WO-TRF Aktif --"
-                />
+              <h2 className="text-sm font-bold">WO-TRF: Unseal Box, Encode RFID 1-to-1 &amp; Kirim ke Hub Tujuan</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Transfer (WO-TRF Aktif)</label>
+                  <AppSelect
+                    value={trfForm.woNumber}
+                    onValueChange={(val) => setTrfForm({ ...trfForm, woNumber: val })}
+                    options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder="-- Pilih WO-TRF Aktif --"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Hub Tujuan (WH)</label>
+                  <AppSelect
+                    value={trfForm.targetWhCode}
+                    onValueChange={(val) => setTrfForm({ ...trfForm, targetWhCode: val })}
+                    options={(master.locations || [])
+                      .filter((l) => l.type === 'HUB' && l.isActive !== false)
+                      .map((l) => ({ value: l.warehouseCode, label: `${l.code} (WH ${l.warehouseCode}) — ${l.name}` }))}
+                    placeholder="Pilih Hub tujuan..."
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -157,43 +183,43 @@ export default function WmsExecOutboundPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-start">
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-receive', { woNumber: hubRcvWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-indigo-700">1. WO-RCV-20 (Bulk Read Hub)</h2>
+                <h2 className="text-sm font-bold text-indigo-700">1. WO-RCV-{activeHubWh} (Bulk Read Hub)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penerimaan Hub (WO-RCV-20)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penerimaan Hub (WO-RCV-{activeHubWh})</label>
                   <AppSelect
                     value={hubRcvWo}
                     onValueChange={(val) => setHubRcvWo(val)}
-                    options={wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === '20').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                    placeholder="-- Pilih WO-RCV-20 --"
+                    options={wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh).map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder={`-- Pilih WO-RCV-${activeHubWh} --`}
                   />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca Massal (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Terima Bulk → Terbit WO-PTW-20</button>
+                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Terima Bulk → Terbit WO-PTW-{activeHubWh}</button>
               </form>
-              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RCV' && w.whCode === '20' && w.woNumber === hubRcvWo)} title="Detail WO-RCV-20" emptyText="Pilih WO-RCV-20 untuk melihat detail kiriman Hub." />
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh && w.woNumber === hubRcvWo)} title={`Detail WO-RCV-${activeHubWh}`} emptyText={`Pilih WO-RCV-${activeHubWh} untuk melihat detail kiriman Hub.`} />
             </div>
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/putaway', { woNumber: hubPtwWo, cabinetQrOrCode: hubCab, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-emerald-700">2. WO-PTW-20 (Put-Away Lemari Hub)</h2>
+                <h2 className="text-sm font-bold text-emerald-700">2. WO-PTW-{activeHubWh} (Put-Away Lemari Hub)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away Hub (WO-PTW-20)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away Hub (WO-PTW-{activeHubWh})</label>
                   <AppSelect
                     value={hubPtwWo}
                     onValueChange={(val) => setHubPtwWo(val)}
-                    options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === '20').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                    placeholder="-- Pilih WO-PTW-20 --"
+                    options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh).map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder={`-- Pilih WO-PTW-${activeHubWh} --`}
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Lemari Hub Tujuan (WH 20)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Lemari Hub Tujuan (WH {activeHubWh})</label>
                   <AppSelect
                     value={hubCab}
                     onValueChange={(val) => setHubCab(val)}
-                    options={(master.cabinets || []).filter((c) => c.warehouseCode === '20').map((c) => ({ value: c.code, label: c.code }))}
+                    options={(master.cabinets || []).filter((c) => c.warehouseCode === activeHubWh).map((c) => ({ value: c.code, label: c.code }))}
                     placeholder="-- Pilih Lemari Hub --"
                   />
                 </div>
@@ -203,19 +229,19 @@ export default function WmsExecOutboundPage() {
                 </div>
                 <button type="submit" className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold">Simpan ke Lemari Hub (IN-HUB)</button>
               </form>
-              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === '20' && w.woNumber === hubPtwWo)} title="Detail WO-PTW-20" emptyText="Pilih WO-PTW-20 untuk melihat detail item put-away Hub." />
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh && w.woNumber === hubPtwWo)} title={`Detail WO-PTW-${activeHubWh}`} emptyText={`Pilih WO-PTW-${activeHubWh} untuk melihat detail item put-away Hub.`} />
             </div>
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-outbound', { woNumber: hubOutWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-rose-700">3. WO-OUT-20 (Outbound Hub)</h2>
+                <h2 className="text-sm font-bold text-rose-700">3. WO-OUT-{activeHubWh} (Outbound Hub)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Outbound Hub (WO-OUT-20)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Outbound Hub (WO-OUT-{activeHubWh})</label>
                   <AppSelect
                     value={hubOutWo}
                     onValueChange={(val) => setHubOutWo(val)}
-                    options={wos.filter((w) => w.woType === 'WO_OUT').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                    placeholder="-- Pilih WO-OUT-20 --"
+                    options={wos.filter((w) => w.woType === 'WO_OUT' && w.whCode === activeHubWh).map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    placeholder={`-- Pilih WO-OUT-${activeHubWh} --`}
                   />
                 </div>
                 <div>
@@ -224,7 +250,7 @@ export default function WmsExecOutboundPage() {
                 </div>
                 <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold">Outbound Bulk &amp; Terbit SJ-OUT</button>
               </form>
-              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_OUT' && w.woNumber === hubOutWo)} title="Detail WO-OUT-20" emptyText="Pilih WO-OUT-20 untuk melihat detail barang outbound Hub." />
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_OUT' && w.whCode === activeHubWh && w.woNumber === hubOutWo)} title={`Detail WO-OUT-${activeHubWh}`} emptyText={`Pilih WO-OUT-${activeHubWh} untuk melihat detail barang outbound Hub.`} />
             </div>
           </div>
         )}
