@@ -12,8 +12,7 @@ async function resolveUserOutlets(prisma, user) {
   if (user.role === 'SUPER_ADMIN') {
     const allLocations = await prisma.location.findMany({
       where: {
-        isActive: true,
-        type: { not: 'VIRTUAL' },
+        type: { not: 'VIRTUAL_TRANSIT' },
       },
       orderBy: [{ warehouseCode: 'asc' }, { code: 'asc' }],
     });
@@ -32,7 +31,7 @@ async function resolveUserOutlets(prisma, user) {
   if (Array.isArray(user.userLocations)) {
     for (const ul of user.userLocations) {
       const loc = ul.location;
-      if (!loc || !loc.isActive || loc.type === 'VIRTUAL') continue;
+      if (!loc || loc.type === 'VIRTUAL_TRANSIT') continue;
       byId.set(loc.id, {
         id: loc.id,
         code: loc.code,
@@ -44,7 +43,7 @@ async function resolveUserOutlets(prisma, user) {
     }
   }
 
-  if (user.location && user.location.isActive && user.location.type !== 'VIRTUAL') {
+  if (user.location && user.location.type !== 'VIRTUAL_TRANSIT') {
     const existing = byId.get(user.location.id);
     byId.set(user.location.id, {
       id: user.location.id,

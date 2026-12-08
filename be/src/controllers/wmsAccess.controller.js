@@ -134,7 +134,7 @@ const createUser = async (req, res) => {
     }
 
     const validLocs = await prisma.location.findMany({
-      where: { id: { in: uniqueIds }, isActive: true, type: { not: 'VIRTUAL' } },
+      where: { id: { in: uniqueIds }, type: { not: 'VIRTUAL_TRANSIT' } },
     });
     if (validLocs.length !== uniqueIds.length) {
       return sendError(res, 'Sebagian outlet yang dipilih tidak valid atau nonaktif', 400);
@@ -224,7 +224,7 @@ const updateUser = async (req, res) => {
     }
 
     const validLocs = await prisma.location.findMany({
-      where: { id: { in: uniqueIds }, isActive: true, type: { not: 'VIRTUAL' } },
+      where: { id: { in: uniqueIds }, type: { not: 'VIRTUAL_TRANSIT' } },
     });
     if (validLocs.length !== uniqueIds.length) {
       return sendError(res, 'Sebagian outlet yang dipilih tidak valid atau nonaktif', 400);

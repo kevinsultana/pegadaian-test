@@ -13,7 +13,7 @@ const getLoginOptions = async (req, res, next) => {
   try {
     const [locations, scanners] = await Promise.all([
       prisma.location.findMany({
-        where: { isActive: true, type: { not: 'VIRTUAL' } },
+        where: { type: { not: 'VIRTUAL_TRANSIT' } },
         select: {
           id: true,
           code: true,
