@@ -344,10 +344,11 @@ model ProcurementOrder {
   qtyOrdered   Int
   qtyReceived  Int       @default(0)
   status       String    @default("SUBMITTED") // DRAFT | SUBMITTED | APPROVED | PARTIAL | COMPLETED
-  createdBy    String
-  approvedBy   String?
-  approvedAt   DateTime?
-  notes        String?
+  createdBy          String
+  approvedBy         String?
+  approvedAt         DateTime?
+  estimatedArrivalAt DateTime?
+  notes              String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -410,6 +411,7 @@ model WorkOrder {
   payload           Json          @default("{}")
   createdBy         String
   approvedBy        String?
+  plannedAt         DateTime?
   executedBy        String?
   executedAt        DateTime?
   notes             String?
@@ -437,10 +439,11 @@ model DeliveryNote {
   rfidList     String[]
   issuedBy     String
   receiverName String?
-  status       String    @default("ISSUED") // ISSUED | COMPLETED
-  completedBy  String?
-  completedAt  DateTime?
-  qrPayload    String
+  status             String    @default("ISSUED") // ISSUED | COMPLETED
+  completedBy        String?
+  completedAt        DateTime?
+  estimatedArrivalAt DateTime?
+  qrPayload          String
   createdAt    DateTime @default(now())
 
   @@map("delivery_notes")

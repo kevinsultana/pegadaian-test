@@ -4,6 +4,7 @@ const { requireRoles } = require('../middlewares/rbac.middleware');
 const orderCtrl = require('../controllers/wmsOrder.controller');
 const execCtrl = require('../controllers/wmsExecution.controller');
 const reportCtrl = require('../controllers/wmsReport.controller');
+const importCtrl = require('../controllers/wmsImport.controller');
 
 const router = express.Router();
 
@@ -110,5 +111,11 @@ router.post('/exec/opname', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), requireSc
 router.post('/opname/:id/approve', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), execCtrl.approveOpname);
 
 router.post('/sync/offline-queue', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE', 'RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.syncOfflineQueue);
+
+// Migrasi / Import Data Awal (ROLE_ADM & SUPER_ADMIN)
+router.post('/import/cabinets/preview', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), importCtrl.previewCabinetImport);
+router.post('/import/cabinets/commit', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), importCtrl.commitCabinetImport);
+router.post('/import/gold/preview', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), importCtrl.previewGoldImport);
+router.post('/import/gold/commit', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), importCtrl.commitGoldImport);
 
 module.exports = router;

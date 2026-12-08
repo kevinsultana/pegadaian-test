@@ -5,6 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { NumericInput, AppSelect } from '@/components/ui';
+import WmsImportTab from '@/components/wms/WmsImportTab';
 import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp, ScanLine, Users, Shield, RefreshCw, Loader2 } from 'lucide-react';
 
 const ZONE_STYLE_MAP = {
@@ -726,6 +727,7 @@ export default function WmsMasterPage() {
               { id: 'CUSTOMERS', label: 'Nasabah' },
               { id: 'USERS', label: 'Pengguna & Akses Cabang' },
               { id: 'SCANNERS', label: 'Perangkat Scanner' },
+              { id: 'IMPORT', label: 'Migrasi / Import' },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
                 {t.label}
@@ -2626,6 +2628,8 @@ export default function WmsMasterPage() {
             </div>
           </div>
         )}
+
+        {tab === 'IMPORT' && <WmsImportTab onImported={loadData} />}
       </div>
     </DashboardLayout>
   );

@@ -137,19 +137,27 @@ const getStockCard = async (req, res) => {
 
 const listDeliveryNotes = async (req, res) => {
   const isScoped = !req.isAllOutlets && Boolean(req.warehouseCode);
-  const rows = isScoped
-    ? await prisma.deliveryNote.findMany({
-        where: {
-          OR: [
-            { whCode: req.warehouseCode },
-            { origin: { contains: req.outletCode } },
-            { destination: { contains: req.outletCode } },
-          ],
-        },
-        orderBy: { createdAt: 'desc' },
-      })
-    : await prisma.deliveryNote.findMany({ orderBy: { createdAt: 'desc' } });
-  return sendSuccess(res, rows, 'Daftar Surat Jalan berhasil diambil');
+  const [rows, etaRows] = await Promise.all([
+    isScoped
+      ? prisma.deliveryNote.findMany({
+          where: {
+            OR: [
+              { whCode: req.warehouseCode },
+              { origin: { contains: req.outletCode } },
+              { destination: { contains: req.outletCode } },
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      : prisma.deliveryNote.findMany({ orderBy: { createdAt: 'desc' } }),
+    prisma.$queryRaw`SELECT "id", "estimatedArrivalAt" FROM "delivery_notes"`,
+  ]);
+  const etaMap = new Map(etaRows.map((r) => [r.id, r.estimatedArrivalAt]));
+  const enriched = rows.map((r) => ({
+    ...r,
+    estimatedArrivalAt: etaMap.get(r.id) ?? r.estimatedArrivalAt ?? null,
+  }));
+  return sendSuccess(res, enriched, 'Daftar Surat Jalan berhasil diambil');
 };
 
 const getAuditAndTraceability = async (req, res) => {
@@ -159,7 +167,7 @@ const getAuditAndTraceability = async (req, res) => {
     ...(serial ? { id: { contains: String(serial).trim().toUpperCase() } } : {}),
     ...(isScoped ? { outletCode: req.outletCode } : {}),
   };
-  const [auditTrails, items, seals] = await Promise.all([
+  const [auditTrails, items, seals, rawWorkOrders] = await Promise.all([
     prisma.auditTrail.findMany({
       where: isScoped ? { outletCode: req.outletCode } : {},
       orderBy: { timestamp: 'desc' },
@@ -172,9 +180,38 @@ const getAuditAndTraceability = async (req, res) => {
       take: 60,
     }),
     prisma.qrSeal.findMany({ include: { box: true }, orderBy: { updatedAt: 'desc' }, take: 60 }),
+    isScoped && req.warehouseCode
+      ? prisma.$queryRaw`
+          SELECT "id", "woNumber", "woType", "status", "whCode", "rootDocRef", "plannedAt", "executedAt", "executedBy", "createdAt", "createdBy"
+          FROM "work_orders"
+          WHERE "whCode" = ${String(req.warehouseCode)}
+          ORDER BY "createdAt" DESC
+          LIMIT 100
+        `
+      : prisma.$queryRaw`
+          SELECT "id", "woNumber", "woType", "status", "whCode", "rootDocRef", "plannedAt", "executedAt", "executedBy", "createdAt", "createdBy"
+          FROM "work_orders"
+          ORDER BY "createdAt" DESC
+          LIMIT 100
+        `,
   ]);
 
-  return sendSuccess(res, { auditTrails, items, seals }, 'Audit Trail & Traceability berhasil diambil');
+  const workOrders = rawWorkOrders.map((w) => ({
+    ...w,
+    plannedAt: w.plannedAt || w.createdAt,
+  }));
+  const woMap = new Map(workOrders.map((w) => [w.woNumber, w]));
+  const enrichedTrails = auditTrails.map((a) => {
+    const wo = a.woNumber ? woMap.get(a.woNumber) : null;
+    return {
+      ...a,
+      woPlannedAt: wo ? wo.plannedAt : null,
+      woActualAt: wo ? wo.executedAt : null,
+      woStatus: wo ? wo.status : null,
+    };
+  });
+
+  return sendSuccess(res, { auditTrails: enrichedTrails, workOrders, items, seals }, 'Audit Trail & Traceability berhasil diambil');
 };
 
 module.exports = {

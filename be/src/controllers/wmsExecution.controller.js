@@ -79,13 +79,14 @@ async function createDeliveryNoteTx(tx, {
   rfidList = [],
   issuedBy,
   receiverName = null,
+  estimatedArrivalAt = null,
 }) {
   const sjNumber = await nextSequenceNumber(tx, `SJ-${sjType}`, whCode);
   const qty = serialList.length;
   const totalGrams = Number((qty * Number(weightGrams)).toFixed(4));
   const qrPayload = JSON.stringify({ sjNumber, sjType, woNumber, qty, totalGrams });
 
-  return tx.deliveryNote.create({
+  const created = await tx.deliveryNote.create({
     data: {
       sjNumber,
       sjType,
@@ -106,6 +107,12 @@ async function createDeliveryNoteTx(tx, {
       qrPayload,
     },
   });
+  const etaDate = estimatedArrivalAt ? new Date(`${String(estimatedArrivalAt).slice(0, 10)}T00:00:00.000Z`) : null;
+  if (etaDate && !Number.isNaN(etaDate.getTime())) {
+    await tx.$executeRaw`UPDATE "delivery_notes" SET "estimatedArrivalAt" = ${etaDate} WHERE "id" = ${created.id}`;
+    created.estimatedArrivalAt = etaDate;
+  }
+  return created;
 }
 
 const REENTRY_ALLOWED_STATUSES = ['RELEASED', 'RETURNED'];
@@ -848,57 +855,49 @@ const execQuarantine = async (req, res) => {
           where: { id: { in: sns } },
           data: { currentStatus: 'PENDING_RCV', boxId: null, cabinetId: cab?.id || null },
         });
-      } else {
-        // RETURN_VENDOR -> keluarkan item dari box & lemari
-        await tx.item.updateMany({
-          where: { id: { in: sns } },
-          data: { currentStatus: 'RETURNED', cabinetId: null, boxId: null },
-        });
-      }
 
-      // Buka segel box (VOID permanen) & dispose box jika sudah kosong
-      for (const bId of affectedBoxIds) {
-        const activeSeals = await tx.qrSeal.findMany({
-          where: { boxId: bId, status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } },
-        });
-        for (const sl of activeSeals) {
-          await tx.qrSeal.update({
-            where: { id: sl.id },
-            data: {
-              status: 'VOID',
-              voidedBy: req.user.username,
-              voidReason: action === 'RE_QC' ? 'QUARANTINE_RE_QC' : 'QUARANTINE_RETURN_VENDOR',
-              voidedAt: new Date(),
-            },
+        // Buka segel box (VOID permanen) & dispose box jika sudah kosong
+        for (const bId of affectedBoxIds) {
+          const activeSeals = await tx.qrSeal.findMany({
+            where: { boxId: bId, status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } },
           });
+          for (const sl of activeSeals) {
+            await tx.qrSeal.update({
+              where: { id: sl.id },
+              data: {
+                status: 'VOID',
+                voidedBy: req.user.username,
+                voidReason: 'QUARANTINE_RE_QC',
+                voidedAt: new Date(),
+              },
+            });
+          }
+          const remainingCount = await tx.item.count({ where: { boxId: bId } });
+          if (remainingCount === 0) {
+            await tx.vaultBox.update({
+              where: { id: bId },
+              data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
+            });
+            await setBoxBinPosition(tx, bId, null, null);
+          } else {
+            const newSealCode = await nextAutoSealCode(tx);
+            const newSeal = await tx.qrSeal.create({
+              data: {
+                sealCode: newSealCode,
+                boxId: bId,
+                status: 'ACTIVE',
+                woNumber: wo.woNumber,
+                activatedBy: req.user.username,
+                activatedAt: new Date(),
+              },
+            });
+            await tx.vaultBox.update({
+              where: { id: bId },
+              data: { activeSealId: newSeal.id },
+            });
+          }
         }
-        const remainingCount = await tx.item.count({ where: { boxId: bId } });
-        if (remainingCount === 0) {
-          await tx.vaultBox.update({
-            where: { id: bId },
-            data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
-          });
-        } else {
-          // Jika masih ada sisa item di box, re-seal otomatis agar tetap terlindungi
-          const newSealCode = await nextAutoSealCode(tx);
-          const newSeal = await tx.qrSeal.create({
-            data: {
-              sealCode: newSealCode,
-              boxId: bId,
-              status: 'ACTIVE',
-              woNumber: wo.woNumber,
-              activatedBy: req.user.username,
-              activatedAt: new Date(),
-            },
-          });
-          await tx.vaultBox.update({
-            where: { id: bId },
-            data: { activeSealId: newSeal.id },
-          });
-        }
-      }
 
-      if (action === 'RE_QC') {
         const tqcNum = await nextSequenceNumber(tx, 'WO-TQC', wo.whCode);
         const reTqc = await tx.workOrder.create({
           data: {
@@ -923,7 +922,7 @@ const execQuarantine = async (req, res) => {
         return { spawnedWo: reTqc };
       }
 
-      // RETURN_VENDOR -> Terbitkan SJ-RTR
+      // RETURN_VENDOR -> Terbitkan SJ-RTR (Menunggu Diambil); box & item tetap di Lemari Karantina sampai SJ selesai diambil
       const sj = await createDeliveryNoteTx(tx, {
         sjType: 'RTR',
         whCode: wo.whCode,
@@ -942,21 +941,27 @@ const execQuarantine = async (req, res) => {
         data: sns.map((sn) => ({
           itemId: sn,
           woNumber: wo.woNumber,
-          event: 'QUARANTINE_RETURNED',
+          event: 'QUARANTINE_SJ_ISSUED',
           actor: req.user.username,
           actorRole: req.user.role,
           outletCode: req.outletCode || 'OUTLET-VAULT',
           scannerId: req.scannerId,
-          details: `Retur Defect via ${sj.sjNumber} (box kosong di-dispose, segel VOID)`,
+          details: `Menunggu pengambilan produsen via ${sj.sjNumber} (stok tetap di lemari karantina sampai SJ Selesai Diambil)`,
         })),
       });
 
       await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-      await logAudit(tx, req, 'WO_QRT_RETURN', `${wo.woNumber}: Retur ${sns.length} keping -> ${sj.sjNumber} (segel VOID, box disposed jika kosong)`, wo.woNumber);
+      await logAudit(tx, req, 'WO_QRT_RETURN_ISSUED', `${wo.woNumber}: Terbit ${sj.sjNumber} (${sns.length} keping, menunggu diambil produsen)`, wo.woNumber);
       return { deliveryNote: sj };
     }, { maxWait: 10000, timeout: 30000 });
 
-    return sendSuccess(res, result, result.deliveryNote ? `Retur selesai dengan ${result.deliveryNote.sjNumber}` : `Re-QC dijadwalkan (${result.spawnedWo.woNumber})`);
+    return sendSuccess(
+      res,
+      result,
+      result.deliveryNote
+        ? `Surat Jalan ${result.deliveryNote.sjNumber} terbit (Menunggu Diambil). Lemari karantina akan berkurang saat SJ ditandai Selesai Diambil.`
+        : `Re-QC dijadwalkan (${result.spawnedWo.woNumber})`
+    );
   } catch (err) {
     return handleErr(res, err, 'Gagal eksekusi Karantina');
   }
@@ -1747,7 +1752,7 @@ const execTagTransferToHub = async (req, res) => {
 
 const execTransferToHub = async (req, res) => {
   try {
-    const { woNumber, oldSealCode, bindings: rawBindings, shippingSeal = 'SHIP-SEAL-01' } = req.body;
+    const { woNumber, oldSealCode, bindings: rawBindings, shippingSeal = 'SHIP-SEAL-01', estimatedArrivalAt } = req.body;
     const oldCode = oldSealCode ? String(oldSealCode).trim().toUpperCase() : null;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -1842,6 +1847,12 @@ const execTransferToHub = async (req, res) => {
       const destWh = destLoc?.warehouseCode || targetWhCode;
       const destLabel = destLoc ? `${destLoc.code} (WH ${destLoc.warehouseCode})` : `HUB (WH ${destWh})`;
 
+      const etaStr = estimatedArrivalAt
+        ? String(estimatedArrivalAt).slice(0, 10)
+        : wo.payload?.estimatedArrivalAt
+        ? String(wo.payload.estimatedArrivalAt).slice(0, 10)
+        : null;
+
       const sj = await createDeliveryNoteTx(tx, {
         sjType: 'TRF',
         whCode: originWh,
@@ -1855,6 +1866,7 @@ const execTransferToHub = async (req, res) => {
         serialList,
         rfidList,
         issuedBy: req.user.username,
+        estimatedArrivalAt: etaStr,
       });
 
       await appendStockCardLedger(tx, {
@@ -1882,7 +1894,14 @@ const execTransferToHub = async (req, res) => {
         officerRcv: req.user.username,
       });
 
-      await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
+      const updatedTrfPayload = {
+        ...(wo.payload && typeof wo.payload === 'object' ? wo.payload : {}),
+        ...(etaStr ? { estimatedArrivalAt: etaStr } : {}),
+      };
+      await tx.workOrder.update({
+        where: { id: wo.id },
+        data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date(), payload: updatedTrfPayload },
+      });
 
       const rcvHubNum = await nextSequenceNumber(tx, 'WO-RCV', destWh);
       const spawnedRcv20 = await tx.workOrder.create({
@@ -1897,11 +1916,20 @@ const execTransferToHub = async (req, res) => {
           brandCode: sampleBrand,
           weightGrams: sampleWeight,
           qtyTarget: serialList.length,
-          payload: { sjNumber: sj.sjNumber, rfidList, targetWhCode: destWh },
+          payload: {
+            sjNumber: sj.sjNumber,
+            rfidList,
+            targetWhCode: destWh,
+            ...(etaStr ? { estimatedArrivalAt: etaStr } : {}),
+          },
           createdBy: req.user.username,
           notes: `Auto-Spawn Penerimaan Hub (${destLabel}) dari ${sj.sjNumber}`,
         },
       });
+
+      const rcvPlanDate = etaStr ? new Date(`${etaStr}T00:00:00.000Z`) : new Date();
+      await tx.$executeRaw`UPDATE "work_orders" SET "plannedAt" = ${rcvPlanDate} WHERE "id" = ${spawnedRcv20.id}`;
+      spawnedRcv20.plannedAt = rcvPlanDate;
 
       await logAudit(tx, req, 'WO_TRF_EXECUTED', `${wo.woNumber}: ${serialList.length} keping -> ${sj.sjNumber} -> ${spawnedRcv20.woNumber} (${destLabel})`, wo.woNumber);
       return { deliveryNote: sj, spawnedWo: spawnedRcv20 };
@@ -2375,6 +2403,60 @@ const completeDeliveryNote = async (req, res) => {
         WHERE "id" = ${id}
       `;
       const updated = { ...sj, status: 'COMPLETED', completedBy: req.user.username, completedAt: now, receiverName: finalReceiver };
+
+      if (sj.sjType === 'RTR' && Array.isArray(sj.serialList) && sj.serialList.length > 0) {
+        const itemsBefore = await tx.item.findMany({
+          where: { id: { in: sj.serialList } },
+          select: { id: true, boxId: true },
+        });
+        const affectedBoxIds = Array.from(new Set(itemsBefore.map((i) => i.boxId).filter(Boolean)));
+
+        await tx.item.updateMany({
+          where: { id: { in: sj.serialList } },
+          data: { currentStatus: 'RETURNED', cabinetId: null, boxId: null },
+        });
+
+        for (const bId of affectedBoxIds) {
+          const activeSeals = await tx.qrSeal.findMany({
+            where: { boxId: bId, status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } },
+          });
+          for (const sl of activeSeals) {
+            await tx.qrSeal.update({
+              where: { id: sl.id },
+              data: {
+                status: 'VOID',
+                voidedBy: req.user.username,
+                voidReason: `QUARANTINE_RETURN_${sj.sjNumber}`,
+                voidedAt: now,
+              },
+            });
+          }
+          const remainingCount = await tx.item.count({ where: { boxId: bId } });
+          if (remainingCount === 0) {
+            await tx.vaultBox.update({
+              where: { id: bId },
+              data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
+            });
+            await setBoxBinPosition(tx, bId, null, null);
+          } else {
+            const newSealCode = await nextAutoSealCode(tx);
+            const newSeal = await tx.qrSeal.create({
+              data: {
+                sealCode: newSealCode,
+                boxId: bId,
+                status: 'ACTIVE',
+                woNumber: sj.woNumber,
+                activatedBy: req.user.username,
+                activatedAt: now,
+              },
+            });
+            await tx.vaultBox.update({
+              where: { id: bId },
+              data: { activeSealId: newSeal.id },
+            });
+          }
+        }
+      }
 
       if (Array.isArray(sj.serialList) && sj.serialList.length > 0) {
         await tx.itemHistory.createMany({

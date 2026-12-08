@@ -31,7 +31,22 @@ export default function WoDetailPanel({
 
   const epcList = Array.isArray(payload.epcList) ? payload.epcList : [];
 
+  const etaFormatted = payload.estimatedArrivalAt
+    ? new Date(payload.estimatedArrivalAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+    : null;
+  const planFormatted = wo.plannedAt
+    ? new Date(wo.plannedAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+    : wo.createdAt
+    ? new Date(wo.createdAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+    : null;
+  const actualFormatted = wo.executedAt
+    ? new Date(wo.executedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : null;
+
   const payloadMeta = [
+    planFormatted && { label: 'Tanggal Planning', value: planFormatted },
+    actualFormatted && { label: 'Tanggal Actual', value: actualFormatted },
+    etaFormatted && { label: 'Estimasi Tiba', value: etaFormatted },
     payload.boxCode && { label: 'Kode Box', value: payload.boxCode },
     payload.sealCode && { label: 'Segel QR', value: payload.sealCode },
     payload.holdSealCode && { label: 'Segel Hold', value: payload.holdSealCode },

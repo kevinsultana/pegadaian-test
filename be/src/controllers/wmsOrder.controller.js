@@ -415,18 +415,31 @@ const updateCabinetFilter = async (req, res) => {
 // =====================================================================
 
 const listProcurementOrders = async (req, res) => {
-  const orders = await prisma.procurementOrder.findMany({
-    include: { supplier: true },
-    orderBy: { createdAt: 'desc' },
-  });
-  return sendSuccess(res, orders, 'Daftar PO Emas berhasil diambil');
+  const [orders, etaRows] = await Promise.all([
+    prisma.procurementOrder.findMany({
+      include: { supplier: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.$queryRaw`SELECT "id", "estimatedArrivalAt" FROM "procurement_orders"`,
+  ]);
+  const etaMap = new Map(etaRows.map((r) => [r.id, r.estimatedArrivalAt]));
+  const enriched = orders.map((o) => ({
+    ...o,
+    estimatedArrivalAt: etaMap.get(o.id) ?? o.estimatedArrivalAt ?? null,
+  }));
+  return sendSuccess(res, enriched, 'Daftar PO Emas berhasil diambil');
 };
 
 const createProcurementOrder = async (req, res) => {
   try {
-    const { supplierId, brandCode, weightGrams, qtyOrdered, notes } = req.body;
+    const { supplierId, brandCode, weightGrams, qtyOrdered, notes, estimatedArrivalAt } = req.body;
     if (!supplierId || !brandCode || !weightGrams || !qtyOrdered) {
       return sendError(res, 'supplierId, brandCode, weightGrams, dan qtyOrdered wajib diisi', 400);
+    }
+
+    const etaDate = estimatedArrivalAt ? new Date(`${String(estimatedArrivalAt).slice(0, 10)}T00:00:00.000Z`) : null;
+    if (etaDate && Number.isNaN(etaDate.getTime())) {
+      return sendError(res, 'Format tanggal estimasi tiba tidak valid', 400);
     }
 
     const supplier = await prisma.supplier.findUnique({ where: { id: supplierId } });
@@ -458,8 +471,16 @@ const createProcurementOrder = async (req, res) => {
         },
         include: { supplier: true },
       });
-      await logAudit(tx, req, 'PO_GLD_CREATED', `Order Pengadaan ${po.docNumber} (${po.qtyOrdered} x Merk ${po.brandCode} ${po.weightGrams}g) diajukan`);
-      return po;
+      if (etaDate) {
+        await tx.$executeRaw`UPDATE "procurement_orders" SET "estimatedArrivalAt" = ${etaDate} WHERE "id" = ${po.id}`;
+      }
+      await logAudit(
+        tx,
+        req,
+        'PO_GLD_CREATED',
+        `Order Pengadaan ${po.docNumber} (${po.qtyOrdered} x Merk ${po.brandCode} ${po.weightGrams}g${etaDate ? `, Estimasi Tiba ${etaDate.toISOString().slice(0, 10)}` : ''}) diajukan`
+      );
+      return { ...po, estimatedArrivalAt: etaDate };
     });
 
     return sendSuccess(res, created, `PO ${created.docNumber} berhasil diajukan ke Admin untuk Approval`, 201);
@@ -475,6 +496,9 @@ const approveProcurementOrder = async (req, res) => {
     const po = await prisma.procurementOrder.findUnique({ where: { id }, include: { supplier: true } });
     if (!po) return sendError(res, 'PO tidak ditemukan', 404);
     if (po.status !== 'SUBMITTED') return sendError(res, `PO berstatus ${po.status}, tidak dapat disetujui`, 400);
+
+    const etaRows = await prisma.$queryRaw`SELECT "estimatedArrivalAt" FROM "procurement_orders" WHERE "id" = ${id} LIMIT 1`;
+    const poEta = etaRows[0]?.estimatedArrivalAt || null;
 
     const result = await prisma.$transaction(async (tx) => {
       const updatedPo = await tx.procurementOrder.update({
@@ -494,6 +518,7 @@ const approveProcurementOrder = async (req, res) => {
           brandCode: po.brandCode,
           weightGrams: po.weightGrams,
           qtyTarget: po.qtyOrdered,
+          payload: poEta ? { estimatedArrivalAt: poEta.toISOString().slice(0, 10) } : {},
           createdBy: req.user.username,
           approvedBy: req.user.username,
           notes: `Auto-Spawn dari Approval ${po.docNumber} (${po.supplier.name})`,
@@ -501,7 +526,9 @@ const approveProcurementOrder = async (req, res) => {
       });
 
       await logAudit(tx, req, 'PO_GLD_APPROVED', `PO ${po.docNumber} disetujui -> Auto-Spawn ${wo.woNumber}`, wo.woNumber);
-      return { po: updatedPo, spawnedWo: wo };
+      const woPlanDate = poEta || new Date();
+      await tx.$executeRaw`UPDATE "work_orders" SET "plannedAt" = ${woPlanDate} WHERE "id" = ${wo.id}`;
+      return { po: { ...updatedPo, estimatedArrivalAt: poEta }, spawnedWo: { ...wo, plannedAt: woPlanDate } };
     });
 
     return sendSuccess(res, result, `PO ${po.docNumber} disetujui & menerbitkan ${result.spawnedWo.woNumber}`);
@@ -730,11 +757,19 @@ const listWorkOrders = async (req, res) => {
     where.whCode = req.warehouseCode;
   }
 
-  const wos = await prisma.workOrder.findMany({
-    where,
-    orderBy: { createdAt: 'desc' },
-  });
-  return sendSuccess(res, wos, 'Daftar Work Order berhasil diambil');
+  const [wos, planRows] = await Promise.all([
+    prisma.workOrder.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.$queryRaw`SELECT "id", "plannedAt" FROM "work_orders"`,
+  ]);
+  const planMap = new Map(planRows.map((r) => [r.id, r.plannedAt]));
+  const enriched = wos.map((w) => ({
+    ...w,
+    plannedAt: planMap.get(w.id) ?? w.plannedAt ?? w.createdAt,
+  }));
+  return sendSuccess(res, enriched, 'Daftar Work Order berhasil diambil');
 };
 
 const createRootWorkOrder = async (req, res) => {
@@ -751,6 +786,7 @@ const createRootWorkOrder = async (req, res) => {
       rootDocRef,
       notes,
       payload,
+      plannedAt,
     } = req.body;
     const whCode = requestedWhCode || req.warehouseCode || '10';
 
@@ -760,6 +796,12 @@ const createRootWorkOrder = async (req, res) => {
 
     if (woType === 'WO_TRF' && ownershipType !== 'COMPANY') {
       return sendError(res, 'Ditolak (Segregasi Kepemilikan): WO-TRF hanya untuk stok COMPANY', 403);
+    }
+
+    const rawPlan = plannedAt || payload?.estimatedArrivalAt || null;
+    const planDate = rawPlan ? new Date(`${String(rawPlan).slice(0, 10)}T00:00:00.000Z`) : new Date();
+    if (Number.isNaN(planDate.getTime())) {
+      return sendError(res, 'Format tanggal planning tidak valid', 400);
     }
 
     const wo = await prisma.$transaction(async (tx) => {
@@ -783,8 +825,15 @@ const createRootWorkOrder = async (req, res) => {
           notes: notes || `Root WO diterbitkan oleh ${req.user.username}`,
         },
       });
-      await logAudit(tx, req, 'ROOT_WO_RELEASED', `Root WO ${created.woNumber} (${woType}) dirilis oleh ${req.user.username}`, created.woNumber);
-      return created;
+      await tx.$executeRaw`UPDATE "work_orders" SET "plannedAt" = ${planDate} WHERE "id" = ${created.id}`;
+      await logAudit(
+        tx,
+        req,
+        'ROOT_WO_RELEASED',
+        `Root WO ${created.woNumber} (${woType}) dirilis oleh ${req.user.username} • Planning: ${planDate.toISOString().slice(0, 10)}`,
+        created.woNumber
+      );
+      return { ...created, plannedAt: planDate };
     });
 
     return sendSuccess(res, wo, `Work Order ${wo.woNumber} berhasil dirilis`, 201);

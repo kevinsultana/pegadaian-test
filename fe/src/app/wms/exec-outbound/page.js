@@ -28,6 +28,7 @@ export default function WmsExecOutboundPage() {
     oldSealCode: '',
     remainingNewSealCode: '',
     shippingSeal: 'SHIP-01',
+    estimatedArrivalAt: '',
   });
   const [trfPairs, setTrfPairs] = useState([]); // [{ serialNumber, rfidEpc }]
   const [hubRcvWo, setHubRcvWo] = useState('');
@@ -47,6 +48,7 @@ export default function WmsExecOutboundPage() {
       targetWhCode: pl.targetWhCode || p.targetWhCode || '20',
       oldSealCode: pl.sourceSealCode || '',
       remainingNewSealCode: '',
+      estimatedArrivalAt: pl.estimatedArrivalAt ? String(pl.estimatedArrivalAt).slice(0, 10) : '',
     }));
     if (Array.isArray(pl.bindings) && pl.bindings.length > 0) {
       setTrfPairs(pl.bindings.map((b) => ({ serialNumber: b.serialNumber, rfidEpc: b.rfidEpc })));
@@ -362,20 +364,32 @@ export default function WmsExecOutboundPage() {
                     woNumber: trfForm.woNumber,
                     targetWhCode: trfForm.targetWhCode || '20',
                     shippingSeal: trfForm.shippingSeal,
+                    estimatedArrivalAt: trfForm.estimatedArrivalAt || undefined,
                   }, 'Mengirim fisik ke Hub & menerbitkan SJ-TRF...');
                 }}
                 className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-3"
               >
                 <div className="font-bold text-emerald-900">Tahap 2 — Konfirmasi Kirim Fisik &amp; Terbit SJ-TRF</div>
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Segel Pengiriman (Surat Jalan)</label>
-                  <input
-                    required
-                    value={trfForm.shippingSeal}
-                    onChange={(e) => setTrfForm({ ...trfForm, shippingSeal: e.target.value.toUpperCase() })}
-                    placeholder="SHIP-01"
-                    className="w-full px-3 py-2 rounded-xl border font-mono bg-white"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Nomor Segel Pengiriman (Surat Jalan)</label>
+                    <input
+                      required
+                      value={trfForm.shippingSeal}
+                      onChange={(e) => setTrfForm({ ...trfForm, shippingSeal: e.target.value.toUpperCase() })}
+                      placeholder="SHIP-01"
+                      className="w-full px-3 py-2 rounded-xl border font-mono bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Tanggal Estimasi Tiba (Opsional)</label>
+                    <input
+                      type="date"
+                      value={trfForm.estimatedArrivalAt}
+                      onChange={(e) => setTrfForm({ ...trfForm, estimatedArrivalAt: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border font-mono bg-white"
+                    />
+                  </div>
                 </div>
                 <button
                   type="submit"
@@ -604,15 +618,28 @@ export default function WmsExecOutboundPage() {
           <div className="bg-white rounded-2xl border overflow-hidden">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                <tr><th className="px-4 py-3">No. Surat Jalan</th><th className="px-4 py-3">WO / Sumber</th><th className="px-4 py-3">Asal → Tujuan</th><th className="px-4 py-3">Qty / Gram</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr>
+                <tr><th className="px-4 py-3">No. Surat Jalan</th><th className="px-4 py-3">WO / Sumber</th><th className="px-4 py-3">Asal → Tujuan</th><th className="px-4 py-3">Qty / Gram</th><th className="px-4 py-3">Estimasi Tiba</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {sjList.map((sj) => (
+                {sjList.map((sj) => {
+                  const etaDate = sj.estimatedArrivalAt ? new Date(sj.estimatedArrivalAt) : null;
+                  const isOverdue = etaDate && sj.status !== 'COMPLETED' && etaDate < new Date(new Date().toDateString());
+                  return (
                   <tr key={sj.id}>
                     <td className="px-4 py-3 font-mono font-bold text-emerald-700">{sj.sjNumber}</td>
                     <td className="px-4 py-3 font-mono">{sj.woNumber}</td>
                     <td className="px-4 py-3">{sj.origin} → {sj.destination}</td>
                     <td className="px-4 py-3 font-bold">{sj.qty} keping / {sj.totalGrams} g</td>
+                    <td className="px-4 py-3 font-mono">
+                      {etaDate ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span>{etaDate.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                          {isOverdue && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Lewat</span>}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">-</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sj.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                         {sj.status === 'COMPLETED' ? 'Selesai Diambil' : 'Menunggu Diambil'}
@@ -635,7 +662,8 @@ export default function WmsExecOutboundPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

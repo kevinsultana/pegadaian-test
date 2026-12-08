@@ -21,10 +21,10 @@ export default function WmsOrdersAndWoCenterPage() {
   const [wos, setWos] = useState([]);
   const [printWo, setPrintWo] = useState(null);
 
-  const [poForm, setPoForm] = useState({ supplierId: '', brandCode: 'A', weightGrams: 500, qtyOrdered: 5, notes: '' });
+  const [poForm, setPoForm] = useState({ supplierId: '', brandCode: 'A', weightGrams: 500, qtyOrdered: 5, estimatedArrivalAt: '', notes: '' });
   const [custForm, setCustForm] = useState({ orderType: 'DEPOSIT', customerId: '', whCode: '10', brandCode: 'A', weightGrams: 500, qty: 2 });
   const [saleForm, setSaleForm] = useState({ customerId: '', serialNumbers: [] });
-  const [rootWoForm, setRootWoForm] = useState({ woType: 'WO_TOP', whCode: '10', ownershipType: 'COMPANY', brandCode: 'A', weightGrams: 500, qtyTarget: 5, notes: '' });
+  const [rootWoForm, setRootWoForm] = useState({ woType: 'WO_TOP', whCode: '10', ownershipType: 'COMPANY', brandCode: 'A', weightGrams: 500, qtyTarget: 5, plannedAt: '', notes: '' });
   const [movPlan, setMovPlan] = useState({
     moveMode: 'PARTIAL', // PARTIAL | FULL
     sourceBoxId: '',
@@ -35,9 +35,12 @@ export default function WmsOrdersAndWoCenterPage() {
     destCabinetCode: '',
   });
   const [trfPlan, setTrfPlan] = useState({
-    sourceBoxId: '',
-    serialNumbers: [],
     targetWhCode: '20',
+    brandCode: 'A',
+    weightGrams: 500,
+    targetQty: 1,
+    serialNumbers: [],
+    estimatedArrivalAt: '',
   });
 
   const canApprove = !isReadOnly && ['ROLE_ADM', 'SUPER_ADMIN'].includes(user?.role);
@@ -72,6 +75,7 @@ export default function WmsOrdersAndWoCenterPage() {
         const firstCode = m.products[0].code;
         if (!m.products.some((p) => p.code === custForm.brandCode)) setCustForm((p) => ({ ...p, brandCode: firstCode }));
         if (!m.products.some((p) => p.code === rootWoForm.brandCode)) setRootWoForm((p) => ({ ...p, brandCode: firstCode }));
+        if (!m.products.some((p) => p.code === trfPlan.brandCode)) setTrfPlan((p) => ({ ...p, brandCode: firstCode }));
       }
       const activeDenoms = (m.denominations || []).filter((d) => d.isActive).map((d) => Number(d.weightGrams));
       const firstHub = (m.locations || []).find((l) => l.type === 'HUB');
@@ -83,6 +87,7 @@ export default function WmsOrdersAndWoCenterPage() {
         if (!activeDenoms.includes(Number(poForm.weightGrams))) setPoForm((p) => ({ ...p, weightGrams: defaultW }));
         if (!activeDenoms.includes(Number(custForm.weightGrams))) setCustForm((p) => ({ ...p, weightGrams: defaultW }));
         if (!activeDenoms.includes(Number(rootWoForm.weightGrams))) setRootWoForm((p) => ({ ...p, weightGrams: defaultW }));
+        if (!activeDenoms.includes(Number(trfPlan.weightGrams))) setTrfPlan((p) => ({ ...p, weightGrams: defaultW }));
       }
     } catch {
       showToast.error('Gagal memuat data Order & WO Center');
@@ -180,7 +185,14 @@ export default function WmsOrdersAndWoCenterPage() {
   const selectedMovTargetBox = activeVaultBoxes.find((b) => b.id === movPlan.targetBoxId);
   const hubLocations = (master.locations || []).filter((l) => l.type === 'HUB');
   const trfEligibleBoxes = activeVaultBoxes.filter((b) => b.warehouseCode === '10' && b.ownershipType === 'COMPANY');
-  const selectedTrfSourceBox = trfEligibleBoxes.find((b) => b.id === trfPlan.sourceBoxId);
+  const trfFilteredBoxes = trfEligibleBoxes.filter(
+    (b) =>
+      String(b.brandCode || '').toUpperCase() === String(trfPlan.brandCode || '').toUpperCase() &&
+      Number(b.weightGrams) === Number(trfPlan.weightGrams)
+  );
+  const trfTargetQty = Math.max(1, Number(trfPlan.targetQty) || 0);
+  const trfPickedCount = trfPlan.serialNumbers.length;
+  const trfIsTargetMet = trfPickedCount === trfTargetQty && trfTargetQty > 0;
 
   const handleCreateRootWo = async (e) => {
     e.preventDefault();
@@ -245,32 +257,35 @@ export default function WmsOrdersAndWoCenterPage() {
           },
         };
       } else if (rootWoForm.woType === 'WO_TRF') {
-        if (!selectedTrfSourceBox) {
-          return showToast.error('Pilih Box Sumber di Vault yang akan ditransfer ke Hub');
-        }
-        if (trfPlan.serialNumbers.length === 0) {
-          return showToast.error('Pilih minimal 1 keping (SN) yang akan ditransfer');
-        }
         if (!trfPlan.targetWhCode) {
           return showToast.error('Pilih Hub Tujuan transfer');
         }
+        if (trfPickedCount !== trfTargetQty) {
+          return showToast.error(`Jumlah keping terpilih (${trfPickedCount}) harus sama dengan Target Qty (${trfTargetQty})`);
+        }
+        const selectedSnSet = new Set(trfPlan.serialNumbers);
+        const touchedBoxes = trfFilteredBoxes.filter((b) => (b.items || []).some((it) => selectedSnSet.has(it.id)));
+        const firstBox = touchedBoxes[0];
         const hubLoc = hubLocations.find((l) => l.warehouseCode === trfPlan.targetWhCode);
+        const totalPcsInTouched = touchedBoxes.reduce((sum, b) => sum + (b.items || []).length, 0);
         body = {
           ...rootWoForm,
           whCode: '10',
           ownershipType: 'COMPANY',
-          brandCode: selectedTrfSourceBox.brandCode,
-          weightGrams: Number(selectedTrfSourceBox.weightGrams),
+          brandCode: trfPlan.brandCode,
+          weightGrams: Number(trfPlan.weightGrams),
           qtyTarget: trfPlan.serialNumbers.length,
           payload: {
-            sourceBoxId: selectedTrfSourceBox.id,
-            sourceBoxCode: selectedTrfSourceBox.boxCode,
-            sourceSealCode: selectedTrfSourceBox.sealCode,
-            sourceTotalPcs: (selectedTrfSourceBox.items || []).length,
-            sourceCabinetCode: selectedTrfSourceBox.cabinetCode,
+            sourceBoxId: firstBox?.id || null,
+            sourceBoxCode: touchedBoxes.map((b) => b.boxCode).join(', '),
+            sourceSealCode: firstBox?.sealCode || '',
+            sourceSealCodes: touchedBoxes.map((b) => b.sealCode).filter(Boolean),
+            sourceTotalPcs: totalPcsInTouched,
+            sourceCabinetCode: touchedBoxes.map((b) => b.cabinetCode).join(', '),
             serialNumbers: trfPlan.serialNumbers,
             targetWhCode: trfPlan.targetWhCode,
             targetOutletCode: hubLoc?.code || `HUB-${trfPlan.targetWhCode}`,
+            ...(trfPlan.estimatedArrivalAt ? { estimatedArrivalAt: trfPlan.estimatedArrivalAt } : {}),
           },
         };
       }
@@ -278,7 +293,7 @@ export default function WmsOrdersAndWoCenterPage() {
       const res = await apiClient.post('/wms/work-orders', body);
       showToast.success(res.message);
       if (rootWoForm.woType === 'WO_TRF') {
-        setTrfPlan((p) => ({ ...p, sourceBoxId: '', serialNumbers: [] }));
+        setTrfPlan((p) => ({ ...p, serialNumbers: [], estimatedArrivalAt: '' }));
       }
       if (rootWoForm.woType === 'WO_MOV') {
         setMovPlan({
@@ -528,80 +543,179 @@ export default function WmsOrdersAndWoCenterPage() {
                   </div>
                 ) : rootWoForm.woType === 'WO_TRF' ? (
                   <div className="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div>
-                      <label className="block font-medium text-slate-600 mb-1">Hub Tujuan Pengiriman (Stok COMPANY)</label>
-                      <AppSelect
-                        value={trfPlan.targetWhCode}
-                        onValueChange={(val) => setTrfPlan((p) => ({ ...p, targetWhCode: val }))}
-                        options={hubLocations.map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name} (${l.code})` }))}
-                        placeholder="-- Pilih Hub Tujuan --"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Hub Tujuan (Stok COMPANY)</label>
+                        <AppSelect
+                          value={trfPlan.targetWhCode}
+                          onValueChange={(val) => setTrfPlan((p) => ({ ...p, targetWhCode: val }))}
+                          options={hubLocations.map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name}` }))}
+                          placeholder="-- Pilih Hub Tujuan --"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Estimasi Tiba di Hub (Opsional)</label>
+                        <input
+                          type="date"
+                          value={trfPlan.estimatedArrivalAt}
+                          onChange={(e) => setTrfPlan((p) => ({ ...p, estimatedArrivalAt: e.target.value }))}
+                          className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-xs"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block font-medium text-slate-600 mb-1">Box Sumber di Vault (Stok COMPANY)</label>
-                      <AppSelect
-                        value={trfPlan.sourceBoxId}
-                        onValueChange={(boxId) => {
-                          const found = trfEligibleBoxes.find((b) => b.id === boxId);
-                          setTrfPlan((p) => ({
-                            ...p,
-                            sourceBoxId: boxId,
-                            serialNumbers: found ? (found.items || []).map((it) => it.id) : [],
-                          }));
-                        }}
-                        options={trfEligibleBoxes.map((b) => ({
-                          value: b.id,
-                          label: `${b.boxCode} (${b.sealCode || '-'}) • ${b.cabinetCode} • Merk ${b.brandCode} ${Number(b.weightGrams).toLocaleString('id-ID')}g • ${(b.items || []).length} pcs`,
-                        }))}
-                        placeholder={trfEligibleBoxes.length ? '-- Pilih Box Vault --' : 'Tidak ada box COMPANY aktif di Vault'}
-                      />
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Merek</label>
+                        <AppSelect
+                          value={trfPlan.brandCode}
+                          onValueChange={(val) => setTrfPlan((p) => ({ ...p, brandCode: val, serialNumbers: [] }))}
+                          options={(master.products || []).map((p) => ({ value: p.code, label: `${p.code} — ${p.brandName || p.name}` }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Denom (Gram)</label>
+                        <AppSelect
+                          value={Number(trfPlan.weightGrams)}
+                          onValueChange={(val) => setTrfPlan((p) => ({ ...p, weightGrams: val, serialNumbers: [] }))}
+                          options={(master.denominations || []).filter((d) => d.isActive).map((d) => ({ value: Number(d.weightGrams), label: `${Number(d.weightGrams).toLocaleString('id-ID')} g` }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Target Qty (Pcs)</label>
+                        <NumericInput
+                          min={1}
+                          value={trfPlan.targetQty}
+                          onValueChange={(val) => setTrfPlan((p) => ({ ...p, targetQty: val }))}
+                          className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono"
+                        />
+                      </div>
                     </div>
-                    {selectedTrfSourceBox && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <label className="font-medium text-slate-600">
-                            Pilih Keping yang Ditransfer ({trfPlan.serialNumbers.length}/{(selectedTrfSourceBox.items || []).length} pcs)
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setTrfPlan((p) => ({
-                                ...p,
-                                serialNumbers: (selectedTrfSourceBox.items || []).map((it) => it.id),
-                              }))
-                            }
-                            className="text-[11px] font-semibold text-emerald-700 hover:underline"
-                          >
-                            Pilih Semua
-                          </button>
+
+                    {/* Progress Bar */}
+                    {(() => {
+                      const pct = Math.min(100, Math.round((trfPickedCount / trfTargetQty) * 100));
+                      const barColor =
+                        trfPickedCount === trfTargetQty
+                          ? 'bg-emerald-600'
+                          : trfPickedCount > trfTargetQty
+                          ? 'bg-rose-600'
+                          : 'bg-amber-500';
+                      const totalAvailPcs = trfFilteredBoxes.reduce((s, b) => s + (b.items || []).length, 0);
+                      return (
+                        <div className="p-2.5 rounded-xl bg-white border space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-slate-700">
+                              Progres Pemilihan Keping: <span className="font-mono">{trfPickedCount} / {trfTargetQty} pcs</span> ({pct}%)
+                            </span>
+                            <button
+                              type="button"
+                              disabled={totalAvailPcs === 0}
+                              onClick={() => {
+                                const autoSns = [];
+                                for (const b of trfFilteredBoxes) {
+                                  for (const it of b.items || []) {
+                                    if (autoSns.length < trfTargetQty) autoSns.push(it.id);
+                                  }
+                                }
+                                setTrfPlan((p) => ({ ...p, serialNumbers: autoSns }));
+                              }}
+                              className="text-emerald-700 font-semibold hover:underline disabled:opacity-40"
+                            >
+                              Auto-Pilih ({Math.min(trfTargetQty, totalAvailPcs)} pcs)
+                            </button>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div className={`h-full transition-all duration-300 ${barColor}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="text-[10px] text-slate-500 flex justify-between">
+                            <span>Tersedia di Vault: {totalAvailPcs} pcs ({trfFilteredBoxes.length} box)</span>
+                            {trfPickedCount > trfTargetQty && (
+                              <span className="text-rose-600 font-bold">Kelebihan {trfPickedCount - trfTargetQty} pcs!</span>
+                            )}
+                            {trfIsTargetMet && (
+                              <span className="text-emerald-700 font-bold">Target terpenuhi!</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="max-h-36 overflow-y-auto space-y-1 bg-white p-2 rounded-lg border">
-                          {(selectedTrfSourceBox.items || []).map((it) => {
-                            const checked = trfPlan.serialNumbers.includes(it.id);
-                            return (
-                              <label key={it.id} className="flex items-center gap-2 text-[11px] font-mono cursor-pointer py-0.5">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => {
-                                    setTrfPlan((p) => ({
-                                      ...p,
-                                      serialNumbers: checked
-                                        ? p.serialNumbers.filter((sn) => sn !== it.id)
-                                        : [...p.serialNumbers, it.id],
-                                    }));
-                                  }}
-                                />
-                                <span>{it.id}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          {trfPlan.serialNumbers.length === (selectedTrfSourceBox.items || []).length
-                            ? `Seluruh isi box ${selectedTrfSourceBox.boxCode} ditransfer → segel ${selectedTrfSourceBox.sealCode || '-'} akan di-VOID & box dikosongkan.`
-                            : `Sisa ${(selectedTrfSourceBox.items || []).length - trfPlan.serialNumbers.length} keping di ${selectedTrfSourceBox.boxCode} akan disegel ulang otomatis saat tagging RFID.`}
-                        </div>
+                      );
+                    })()}
+
+                    {/* Box list filtered by Merek + Denom */}
+                    {trfFilteredBoxes.length === 0 ? (
+                      <div className="p-3 rounded-xl bg-white border border-dashed text-center text-[11px] text-slate-400">
+                        Tidak ada box stok COMPANY di Vault untuk Merk {trfPlan.brandCode} {Number(trfPlan.weightGrams).toLocaleString('id-ID')}g.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        {trfFilteredBoxes.map((box) => {
+                          const boxItems = box.items || [];
+                          const pickedInBox = boxItems.filter((it) => trfPlan.serialNumbers.includes(it.id)).length;
+                          const allInBoxPicked = pickedInBox === boxItems.length && boxItems.length > 0;
+                          return (
+                            <div key={box.id} className="p-2.5 rounded-xl bg-white border space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="font-mono font-bold text-slate-800 text-[11px]">
+                                  {box.boxCode} ({box.sealCode || '-'}) • {box.cabinetCode}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-mono text-slate-500">
+                                    {pickedInBox}/{boxItems.length} pcs
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const boxIds = boxItems.map((it) => it.id);
+                                      if (allInBoxPicked) {
+                                        setTrfPlan((p) => ({
+                                          ...p,
+                                          serialNumbers: p.serialNumbers.filter((sn) => !boxIds.includes(sn)),
+                                        }));
+                                      } else {
+                                        setTrfPlan((p) => {
+                                          const merged = Array.from(new Set([...p.serialNumbers, ...boxIds]));
+                                          return { ...p, serialNumbers: merged };
+                                        });
+                                      }
+                                    }}
+                                    className="text-[10px] font-semibold text-emerald-700 hover:underline"
+                                  >
+                                    {allInBoxPicked ? 'Batal Box' : 'Pilih Box'}
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+                                {boxItems.map((it) => {
+                                  const checked = trfPlan.serialNumbers.includes(it.id);
+                                  return (
+                                    <label
+                                      key={it.id}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] cursor-pointer ${
+                                        checked
+                                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-bold'
+                                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          setTrfPlan((p) => ({
+                                            ...p,
+                                            serialNumbers: checked
+                                              ? p.serialNumbers.filter((sn) => sn !== it.id)
+                                              : [...p.serialNumbers, it.id],
+                                          }));
+                                        }}
+                                      />
+                                      <span>{it.id}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -654,10 +768,23 @@ export default function WmsOrdersAndWoCenterPage() {
                   </>
                 )}
                 <div>
+                  <label className="block font-medium text-slate-600 mb-1">Tanggal Planning WO (Opsional, default hari ini)</label>
+                  <input
+                    type="date"
+                    value={rootWoForm.plannedAt}
+                    onChange={(e) => setRootWoForm({ ...rootWoForm, plannedAt: e.target.value })}
+                    className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-xs"
+                  />
+                </div>
+                <div>
                   <label className="block font-medium text-slate-600 mb-1">Catatan Perintah</label>
                   <input placeholder="Catatan perintah (opsional)" value={rootWoForm.notes} onChange={(e) => setRootWoForm({ ...rootWoForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
                 </div>
-                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                <button
+                  type="submit"
+                  disabled={Boolean(busyKey) || (rootWoForm.woType === 'WO_TRF' && !trfIsTargetMet)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
                   {busyKey === 'CREATE_WO' && <Loader2 className="w-4 h-4 animate-spin" />}
                   {busyKey === 'CREATE_WO' ? 'Membuat WO...' : 'Buat Work Order'}
                 </button>
@@ -670,6 +797,7 @@ export default function WmsOrdersAndWoCenterPage() {
                     <th className="px-4 py-3">No. WO</th>
                     <th className="px-4 py-3">Tipe / Sumber</th>
                     <th className="px-4 py-3">WH / Kepemilikan</th>
+                    <th className="px-4 py-3">Planning / Actual</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 text-right">Cetak</th>
                   </tr>
@@ -683,6 +811,12 @@ export default function WmsOrdersAndWoCenterPage() {
                         <div className="text-[10px] text-slate-400 font-mono">{w.rootDocRef || '-'}</div>
                       </td>
                       <td className="px-4 py-3">WH {w.whCode} • {w.ownershipType}</td>
+                      <td className="px-4 py-3 font-mono text-[11px]">
+                        <div>P: {w.plannedAt ? new Date(w.plannedAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</div>
+                        <div className={w.executedAt ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
+                          A: {w.executedAt ? new Date(w.executedAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Pending'}
+                        </div>
+                      </td>
                       <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${w.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : w.status === 'RELEASED' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100'}`}>{w.status}</span></td>
                       <td className="px-4 py-3 text-right">
                         <button onClick={() => setPrintWo(w)} className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1"><Printer className="w-3 h-3" /> QR WO</button>
@@ -755,7 +889,20 @@ export default function WmsOrdersAndWoCenterPage() {
                       <NumericInput min={1} required value={poForm.qtyOrdered} onValueChange={(val) => setPoForm({ ...poForm, qtyOrdered: val })} className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200" />
                     </div>
                   </div>
-                  <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Tanggal Estimasi Tiba (Opsional)</label>
+                    <input
+                      type="date"
+                      value={poForm.estimatedArrivalAt}
+                      onChange={(e) => setPoForm({ ...poForm, estimatedArrivalAt: e.target.value })}
+                      className="w-full h-9 px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <button
+                  type="submit"
+                  disabled={Boolean(busyKey) || (rootWoForm.woType === 'WO_TRF' && !trfIsTargetMet)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
                     {busyKey === 'CREATE_PO' && <Loader2 className="w-4 h-4 animate-spin" />}
                     {busyKey === 'CREATE_PO' ? 'Menyimpan PO...' : 'Buat PO Pengadaan'}
                   </button>
@@ -765,14 +912,27 @@ export default function WmsOrdersAndWoCenterPage() {
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr><th className="px-4 py-3">No. PO</th><th className="px-4 py-3">Produsen</th><th className="px-4 py-3">Detail</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr>
+                  <tr><th className="px-4 py-3">No. PO</th><th className="px-4 py-3">Produsen</th><th className="px-4 py-3">Detail</th><th className="px-4 py-3">Estimasi Tiba</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Aksi</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {pos.map((p) => (
+                  {pos.map((p) => {
+                    const etaDate = p.estimatedArrivalAt ? new Date(p.estimatedArrivalAt) : null;
+                    const isOverdue = etaDate && p.status !== 'COMPLETED' && etaDate < new Date(new Date().toDateString());
+                    return (
                     <tr key={p.id}>
                       <td className="px-4 py-3 font-mono font-bold">{p.docNumber}</td>
                       <td className="px-4 py-3">{p.supplier?.name}</td>
                       <td className="px-4 py-3">Merk {p.brandCode} {p.weightGrams}g ({p.qtyReceived}/{p.qtyOrdered})</td>
+                      <td className="px-4 py-3 font-mono">
+                        {etaDate ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span>{etaDate.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                            {isOverdue && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">Lewat</span>}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold">{p.status}</span></td>
                       <td className="px-4 py-3 text-right">
                         {canApprove && p.status === 'SUBMITTED' && (
@@ -788,7 +948,8 @@ export default function WmsOrdersAndWoCenterPage() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -904,7 +1065,11 @@ export default function WmsOrdersAndWoCenterPage() {
                     ))}
                   </div>
                 </div>
-                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                <button
+                  type="submit"
+                  disabled={Boolean(busyKey) || (rootWoForm.woType === 'WO_TRF' && !trfIsTargetMet)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
                   {busyKey === 'CREATE_SALE' && <Loader2 className="w-4 h-4 animate-spin" />}
                   {busyKey === 'CREATE_SALE' ? 'Membuat Order...' : 'Buat Order Penjualan'}
                 </button>
