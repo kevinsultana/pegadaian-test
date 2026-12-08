@@ -368,42 +368,137 @@ async function main() {
     });
   }
 
-  // 8. Master Lemari (MasterCabinet) dengan Kategori Ukuran (KECIL / SEDANG / BESAR)
+  // 8. Master Lemari (MasterCabinet) dengan Kategori Ukuran & Aturan Merek
   const masterCabinetsData = [
-    ...Array.from({ length: 10 }, (_, idx) => {
-      const num = String(idx + 1).padStart(2, '0');
-      const sizeCategory = idx < 4 ? 'KECIL' : idx < 8 ? 'SEDANG' : 'BESAR';
-      return {
-        code: `LEMARI-${num}`,
-        name: `Lemari Fisik ${num} (${sizeCategory})`,
-        levels: 4,
-        binCols: ['A', 'B', 'C', 'D'],
-        binRows: [1, 2],
-        maxBoxPerLevel: 8,
-        sizeCategory,
-        levelConfigs: buildDefaultLevelConfigs(4, 8, sizeCategory),
-        description: `4 Lantai, Kesamping (A-D) x Kedalam (1-2), kategori ${sizeCategory}`,
-      };
-    }),
     {
-      code: 'LEMARI-123123123123',
-      name: 'lemari fisik 123123123',
+      code: 'LEMARI-01',
+      name: 'Lemari Receiving Vault 01 (Kecil)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori KECIL (0,5-10g), semua merek',
+    },
+    {
+      code: 'LEMARI-02',
+      name: 'Lemari QC Vault 01 (Kecil)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori KECIL (0,5-10g), semua merek',
+    },
+    {
+      code: 'LEMARI-03',
+      name: 'Lemari Staging Vault 01 (Kecil)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori KECIL (0,5-10g), semua merek',
+    },
+    {
+      code: 'LEMARI-04',
+      name: 'Lemari Karantina Vault 01 (Kecil)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori KECIL (0,5-10g), semua merek',
+    },
+    {
+      code: 'LEMARI-05',
+      name: 'Lemari Vault 01 (Kecil • Antam & UBS)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [{ brand: 'A', weights: [] }, { brand: 'U', weights: [] }],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori KECIL, khusus Merk A & U',
+    },
+    {
+      code: 'LEMARI-06',
+      name: 'Lemari Vault 02 (Sedang • Antam)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'SEDANG',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'SEDANG'),
+      allowedRules: [{ brand: 'A', weights: [] }],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori SEDANG (25-100g), khusus Merk A',
+    },
+    {
+      code: 'LEMARI-07',
+      name: 'Lemari Hub Jakarta 01 (Besar • Antam)',
       levels: 4,
       binCols: ['A', 'B', 'C', 'D'],
       binRows: [1, 2],
       maxBoxPerLevel: 8,
       sizeCategory: 'BESAR',
       levelConfigs: buildDefaultLevelConfigs(4, 8, 'BESAR'),
-      description: '4 Lantai, Kesamping (A-D) x Kedalam (1-2), kategori BESAR',
+      allowedRules: [{ brand: 'A', weights: [] }],
+      description: '4 Lantai, Kolom A-D x Baris 1-2, kategori BESAR (250-1000g), khusus Merk A',
+    },
+    {
+      code: 'LEMARI-08',
+      name: 'Lemari Cadangan 08 (Sedang)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'SEDANG',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'SEDANG'),
+      allowedRules: [],
+      description: 'Unit siap ditempatkan • kategori SEDANG (25-100g)',
+    },
+    {
+      code: 'LEMARI-09',
+      name: 'Lemari Cadangan 09 (Besar)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'BESAR',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'BESAR'),
+      allowedRules: [],
+      description: 'Unit siap ditempatkan • kategori BESAR (250-1000g)',
+    },
+    {
+      code: 'LEMARI-10',
+      name: 'Lemari Cadangan 10 (Kecil)',
+      levels: 4,
+      binCols: ['A', 'B', 'C', 'D'],
+      binRows: [1, 2],
+      maxBoxPerLevel: 8,
+      sizeCategory: 'KECIL',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'KECIL'),
+      allowedRules: [],
+      description: 'Unit siap ditempatkan • kategori KECIL (0,5-10g)',
     },
   ];
 
   const masterCabinetMap = {};
+  const masterCabinetObjMap = {};
   for (const mc of masterCabinetsData) {
     const id = crypto.randomUUID();
     await prisma.$executeRawUnsafe(
-      `INSERT INTO master_cabinets (id, code, name, levels, "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", description, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5::text[], $6::int4[], $7, $8, $9::jsonb, $10, NOW(), NOW())
+      `INSERT INTO master_cabinets (id, code, name, levels, "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", "allowedRules", description, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5::text[], $6::int4[], $7, $8, $9::jsonb, $10::jsonb, $11, NOW(), NOW())
        ON CONFLICT (code) DO UPDATE SET
          name = EXCLUDED.name,
          levels = EXCLUDED.levels,
@@ -412,6 +507,7 @@ async function main() {
          "maxBoxPerLevel" = EXCLUDED."maxBoxPerLevel",
          "sizeCategory" = EXCLUDED."sizeCategory",
          "levelConfigs" = EXCLUDED."levelConfigs",
+         "allowedRules" = EXCLUDED."allowedRules",
          description = EXCLUDED.description,
          "updatedAt" = NOW()`,
       id,
@@ -423,64 +519,37 @@ async function main() {
       mc.maxBoxPerLevel,
       mc.sizeCategory,
       JSON.stringify(mc.levelConfigs),
+      JSON.stringify(mc.allowedRules),
       mc.description
     );
     const rows = await prisma.$queryRawUnsafe(`SELECT id, code FROM master_cabinets WHERE code = $1 LIMIT 1`, mc.code);
     masterCabinetMap[mc.code] = rows[0]?.id || id;
+    masterCabinetObjMap[mc.code] = mc;
   }
 
-  // 9. Penempatan Lemari (Cabinets)
+  // 9. Penempatan Lemari (Cabinets) — semua terrelasi ke MasterCabinet LEMARI-01..07 (LEMARI-08..10 tersedia)
   const cabinetsData = [
-    {
-      code: '10C1A01',
-      locationCode10: '10C1A011A1',
-      warehouseCode: '10',
-      zoneType: 'C',
-      subZone: '1',
-      productCode: 'A',
-      cabinetNumber: '01',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'lemari qc1',
-      qrCode: 'QR-10C1A01',
-      locationCode: 'OUTLET-VAULT',
-      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
-      masterCabinetCode: null,
-    },
-    {
-      code: '10Q1A01',
-      locationCode10: '10Q1A011A1',
-      warehouseCode: '10',
-      zoneType: 'Q',
-      subZone: '1',
-      productCode: 'A',
-      cabinetNumber: '01',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'lemari qua1',
-      qrCode: 'QR-10Q1A01',
-      locationCode: 'OUTLET-VAULT',
-      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
-      masterCabinetCode: null,
-    },
     {
       code: '10R1A01',
       locationCode10: '10R1A011A1',
       warehouseCode: '10',
       zoneType: 'R',
       subZone: '1',
-      productCode: 'A',
+      productCode: '0',
       cabinetNumber: '01',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'lemari R 1',
-      qrCode: 'QR-10R1A01',
       locationCode: 'OUTLET-VAULT',
-      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
-      masterCabinetCode: null,
+      masterCabinetCode: 'LEMARI-01',
+    },
+    {
+      code: '10C1A01',
+      locationCode10: '10C1A011A1',
+      warehouseCode: '10',
+      zoneType: 'C',
+      subZone: '1',
+      productCode: '0',
+      cabinetNumber: '01',
+      locationCode: 'OUTLET-VAULT',
+      masterCabinetCode: 'LEMARI-02',
     },
     {
       code: '10S1A01',
@@ -488,16 +557,21 @@ async function main() {
       warehouseCode: '10',
       zoneType: 'S',
       subZone: '1',
-      productCode: 'A',
+      productCode: '0',
       cabinetNumber: '01',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'lemari stg1',
-      qrCode: 'QR-10S1A01',
       locationCode: 'OUTLET-VAULT',
-      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
-      masterCabinetCode: null,
+      masterCabinetCode: 'LEMARI-03',
+    },
+    {
+      code: '10Q1A01',
+      locationCode10: '10Q1A011A1',
+      warehouseCode: '10',
+      zoneType: 'Q',
+      subZone: '1',
+      productCode: '0',
+      cabinetNumber: '01',
+      locationCode: 'OUTLET-VAULT',
+      masterCabinetCode: 'LEMARI-04',
     },
     {
       code: '10V1A01',
@@ -505,19 +579,10 @@ async function main() {
       warehouseCode: '10',
       zoneType: 'V',
       subZone: '1',
-      productCode: 'A',
+      productCode: '0',
       cabinetNumber: '01',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'lemari v1',
-      qrCode: 'QR-10V1A01',
       locationCode: 'OUTLET-VAULT',
-      allowedRules: [
-        { brand: 'A', weights: [1, 2, 5] },
-        { brand: 'U', weights: [5] },
-      ],
-      masterCabinetCode: null,
+      masterCabinetCode: 'LEMARI-05',
     },
     {
       code: '10V1A02',
@@ -525,41 +590,31 @@ async function main() {
       warehouseCode: '10',
       zoneType: 'V',
       subZone: '1',
-      productCode: 'A',
+      productCode: '0',
       cabinetNumber: '02',
-      levels: 5,
-      binCols: ['A', 'B', 'C'],
-      binRows: [1, 2, 3],
-      name: 'Lemari v2',
-      qrCode: 'QR-10V1A02',
       locationCode: 'OUTLET-VAULT',
-      allowedRules: [{ brand: 'A', weights: [1, 2, 5] }],
-      masterCabinetCode: null,
+      masterCabinetCode: 'LEMARI-06',
     },
     {
-      code: '20H1A12',
-      locationCode10: '20H1A121A1',
+      code: '20H1A01',
+      locationCode10: '20H1A011A1',
       warehouseCode: '20',
       zoneType: 'H',
       subZone: '1',
-      productCode: 'A',
-      cabinetNumber: '12',
-      levels: 4,
-      binCols: ['A', 'B', 'C', 'D'],
-      binRows: [1, 2],
-      name: 'lemari fisik 123123123',
-      qrCode: 'QR-20H1A12',
+      productCode: '0',
+      cabinetNumber: '01',
       locationCode: 'JKT-HUB',
-      allowedRules: [{ brand: 'A', weights: [500, 1000] }],
-      masterCabinetCode: 'LEMARI-123123123123',
+      masterCabinetCode: 'LEMARI-07',
     },
   ];
 
   for (const cab of cabinetsData) {
     const locId = locationMap[cab.locationCode].id;
-    const masterId = cab.masterCabinetCode ? masterCabinetMap[cab.masterCabinetCode] : null;
+    const masterId = masterCabinetMap[cab.masterCabinetCode];
+    const mcObj = masterCabinetObjMap[cab.masterCabinetCode];
+    const qrCode = `QR-${cab.code}`;
     const existingCab = await prisma.cabinet.findFirst({
-      where: { OR: [{ code: cab.code }, { locationCode10: cab.locationCode10 }, { qrCode: cab.qrCode }] },
+      where: { OR: [{ code: cab.code }, { locationCode10: cab.locationCode10 }, { qrCode }] },
     });
     const cabPayload = {
       code: cab.code,
@@ -569,10 +624,10 @@ async function main() {
       subZone: cab.subZone,
       productCode: cab.productCode,
       cabinetNumber: cab.cabinetNumber,
-      name: cab.name,
-      qrCode: cab.qrCode,
+      name: mcObj.name,
+      qrCode,
       locationId: locId,
-      allowedRules: cab.allowedRules,
+      allowedRules: mcObj.allowedRules,
       status: 'ACTIVE',
     };
     const savedCab = existingCab
@@ -582,10 +637,10 @@ async function main() {
       `UPDATE cabinets
        SET levels = $1, "binCols" = $2::text[], "binRows" = $3::int4[], "sizeCategory" = $4, "masterCabinetId" = $5, "updatedAt" = NOW()
        WHERE id = $6`,
-      cab.levels,
-      cab.binCols,
-      cab.binRows,
-      cab.sizeCategory || (cab.code === '20H1A12' ? 'BESAR' : 'KECIL'),
+      mcObj.levels,
+      mcObj.binCols,
+      mcObj.binRows,
+      mcObj.sizeCategory,
       masterId,
       savedCab.id
     );
@@ -625,7 +680,7 @@ async function main() {
   });
 
   console.log('=== SEEDING MASTER DATA SELESAI ===');
-  console.log(`Ringkasan: 3 Gudang, 6 Tipe Zona, 5 Produk, 12 Denominasi, 5 Produsen, 11 Master Lemari, ${placedCabinets.length} Lemari Terpasang (${totalBuiltInBoxes} Box Bawaan), 100 Segel, 500 Tag RFID.`);
+  console.log(`Ringkasan: 3 Gudang, 6 Tipe Zona, 5 Produk, 12 Denominasi, 5 Produsen, ${masterCabinetsData.length} Master Lemari, ${placedCabinets.length} Lemari Terpasang (${totalBuiltInBoxes} Box Bawaan), 100 Segel, 500 Tag RFID.`);
 }
 
 main()

@@ -18,6 +18,7 @@ const ALL_TABLES = [
   'procurement_orders',
   'document_sequences',
   'cabinets',
+  'master_cabinets',
   'zone_types',
   'gold_denominations',
   'sku_masters',
