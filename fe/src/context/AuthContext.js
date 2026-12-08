@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/api';
 import { showToast } from '@/lib/alerts';
+import { startRequestLoading, finishRequestLoading } from '@/lib/loadingTracker';
 
 const AuthContext = createContext(null);
 
@@ -93,6 +94,7 @@ export function AuthProvider({ children }) {
     if (typeof window === 'undefined') return { success: false };
     const prevOutlet = localStorage.getItem('pegadaian_outlet_code');
     const prevScanner = localStorage.getItem('pegadaian_scanner_id');
+    const loadingToken = startRequestLoading('POST', 'Mengganti cabang aktif...');
 
     try {
       if (nextOutletCode) localStorage.setItem('pegadaian_outlet_code', nextOutletCode);
@@ -115,6 +117,8 @@ export function AuthProvider({ children }) {
       if (prevScanner) localStorage.setItem('pegadaian_scanner_id', prevScanner);
       else localStorage.removeItem('pegadaian_scanner_id');
       return { success: false, message: err.message };
+    } finally {
+      finishRequestLoading(loadingToken);
     }
   };
 

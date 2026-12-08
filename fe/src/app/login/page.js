@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock, LogIn, User, ScanLine, Building2, ShieldCheck } from 'lucide-react';
+import { Lock, LogIn, User, ScanLine, Building2, ShieldCheck, Loader2 } from 'lucide-react';
 import { useAuth, getHomeRouteForUser } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { showToast } from '@/lib/alerts';
@@ -203,7 +203,7 @@ export default function LoginPage() {
               disabled={submitting}
               className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60 shadow-lg shadow-emerald-700/20"
             >
-              <LogIn className="w-4 h-4" />
+              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
               {submitting ? 'Memeriksa akses...' : 'Masuk'}
             </button>
           </form>

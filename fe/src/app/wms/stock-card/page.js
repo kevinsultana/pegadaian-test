@@ -5,7 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
-import { FileSpreadsheet, Download, Printer } from 'lucide-react';
+import { FileSpreadsheet, Download, Printer, RefreshCw, Loader2 } from 'lucide-react';
 
 export default function WmsStockCardPage() {
   const [rows, setRows] = useState([]);
@@ -14,6 +14,7 @@ export default function WmsStockCardPage() {
   const [whCode, setWhCode] = useState('');
   const [ownershipType, setOwnershipType] = useState('');
   const [brandCode, setBrandCode] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     try {
@@ -31,6 +32,8 @@ export default function WmsStockCardPage() {
       setLocations(locRes.data || []);
     } catch {
       showToast.error('Gagal memuat Kartu Stok');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -79,6 +82,17 @@ export default function WmsStockCardPage() {
             <p className="text-xs text-slate-500 mt-0.5">Mutasi masuk, keluar, dan saldo akhir per Work Order, segel QR/RFID, serta kepemilikan.</p>
           </div>
           <div className="flex gap-2 text-xs">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData();
+              }}
+              className="px-3.5 py-2 rounded-xl border bg-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Muat Ulang
+            </button>
             <button onClick={exportCsv} className="px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1.5">
               <Download className="w-3.5 h-3.5" /> Unduh CSV
             </button>
@@ -138,7 +152,13 @@ export default function WmsStockCardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 ? (
+              {loading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
+                    <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin text-emerald-700" /> Memuat kartu stok...</span>
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
                 <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Belum ada mutasi kartu stok.</td></tr>
               ) : rows.map((r) => (
                 <tr key={r.id}>

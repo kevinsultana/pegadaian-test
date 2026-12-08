@@ -5,7 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { NumericInput, AppSelect } from '@/components/ui';
-import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp, ScanLine, Users, Shield } from 'lucide-react';
+import { Settings, Plus, Save, Pencil, Trash2, X, Eye, MapPin, ChevronDown, ChevronUp, ScanLine, Users, Shield, RefreshCw, Loader2 } from 'lucide-react';
 
 const ZONE_STYLE_MAP = {
   V: {
@@ -120,6 +120,8 @@ export default function WmsMasterPage() {
   const [sealGenForm, setSealGenForm] = useState({ count: 20, prefix: 'SEAL-' });
   const [rfidGenForm, setRfidGenForm] = useState({ count: 50, batchCode: 'BATCH-MASTER-01', locationId: '' });
   const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState(null);
   const [editingUserId, setEditingUserId] = useState(null);
   const [userForm, setUserForm] = useState({
     userCode: '',
@@ -194,6 +196,8 @@ export default function WmsMasterPage() {
       }
     } catch {
       showToast.error('Gagal memuat Master Data');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -222,6 +226,7 @@ export default function WmsMasterPage() {
 
   const handleSaveUser = async (e) => {
     e.preventDefault();
+    setBusyKey('SAVE_USER');
     try {
       if (!userForm.username.trim() || !userForm.fullName.trim()) {
         return showToast.error('Username dan Nama Lengkap wajib diisi');
@@ -251,10 +256,13 @@ export default function WmsMasterPage() {
       loadData();
     } catch (err) {
       showToast.error(err.message || 'Gagal menyimpan user');
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleToggleUserActive = async (u) => {
+    setBusyKey(`TOGGLE_USER_${u.id}`);
     try {
       const res = await apiClient.put(`/wms/users/${u.id}`, {
         isActive: !u.isActive,
@@ -265,6 +273,8 @@ export default function WmsMasterPage() {
       loadData();
     } catch (err) {
       showToast.error(err.message || 'Gagal mengubah status user');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -284,6 +294,7 @@ export default function WmsMasterPage() {
 
   const handleSaveScanner = async (e) => {
     e.preventDefault();
+    setBusyKey('SAVE_SCANNER');
     try {
       if (!scannerForm.scannerCode.trim() || !scannerForm.name.trim()) {
         return showToast.error('Kode Scanner dan Nama Perangkat wajib diisi');
@@ -314,27 +325,35 @@ export default function WmsMasterPage() {
       loadData();
     } catch (err) {
       showToast.error(err.message || 'Gagal menyimpan perangkat scanner');
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleToggleScannerActive = async (sc) => {
+    setBusyKey(`TOGGLE_SCANNER_${sc.id}`);
     try {
       const res = await apiClient.put(`/wms/scanners/${sc.id}`, { isActive: !sc.isActive });
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.message || 'Gagal mengubah status scanner');
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleDeleteScanner = async (sc) => {
     if (!window.confirm(`Hapus perangkat scanner ${sc.scannerCode}?`)) return;
+    setBusyKey(`DELETE_SCANNER_${sc.id}`);
     try {
       const res = await apiClient.delete(`/wms/scanners/${sc.id}`);
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.message || 'Gagal menghapus perangkat scanner');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -674,11 +693,23 @@ export default function WmsMasterPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Settings className="w-6 h-6 text-emerald-700" />
               Master Data
             </h1>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData();
+              }}
+              className="px-3.5 py-2 rounded-xl border bg-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
@@ -2258,8 +2289,9 @@ export default function WmsMasterPage() {
                   />
                   Akun Aktif (diizinkan login)
                 </label>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5">
-                  <Save className="w-4 h-4" /> {editingUserId ? 'Simpan Perubahan User' : 'Simpan User Baru'}
+                <button type="submit" disabled={Boolean(busyKey)} className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5 disabled:opacity-60">
+                  {busyKey === 'SAVE_USER' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {busyKey === 'SAVE_USER' ? 'Menyimpan...' : (editingUserId ? 'Simpan Perubahan User' : 'Simpan User Baru')}
                 </button>
               </div>
             </form>
@@ -2492,8 +2524,9 @@ export default function WmsMasterPage() {
                   />
                   Perangkat Aktif (diizinkan scan &amp; login)
                 </label>
-                <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5">
-                  <Save className="w-4 h-4" /> {editingScannerId ? 'Simpan Perubahan Scanner' : 'Daftarkan Scanner'}
+                <button type="submit" disabled={Boolean(busyKey)} className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold flex items-center gap-1.5 disabled:opacity-60">
+                  {busyKey === 'SAVE_SCANNER' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {busyKey === 'SAVE_SCANNER' ? 'Menyimpan...' : (editingScannerId ? 'Simpan Perubahan Scanner' : 'Daftarkan Scanner')}
                 </button>
               </div>
             </form>

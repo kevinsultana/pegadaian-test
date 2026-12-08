@@ -1,6 +1,7 @@
 import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import { AuthProvider } from '@/context/AuthContext';
 import { Toaster } from 'react-hot-toast';
+import GlobalLoadingIndicator from '@/components/ui/GlobalLoadingIndicator';
 import './globals.css';
 
 const ibmPlexSans = IBM_Plex_Sans({
@@ -27,6 +28,7 @@ export default function RootLayout({ children }) {
     <html lang="id" className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-[#f4f6f8] text-slate-900 font-sans antialiased min-h-screen">
         <AuthProvider>
+          <GlobalLoadingIndicator />
           {children}
           <Toaster
             position="top-right"

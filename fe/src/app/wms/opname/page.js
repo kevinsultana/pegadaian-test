@@ -7,7 +7,7 @@ import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
-import { ClipboardCheck, CheckCircle2 } from 'lucide-react';
+import { ClipboardCheck, CheckCircle2, Loader2 } from 'lucide-react';
 
 export default function WmsOpnamePage() {
   const { user } = useAuth();
@@ -18,6 +18,8 @@ export default function WmsOpnamePage() {
   const [mode, setMode] = useState('VAULT_QR');
   const [cabinetCode, setCabinetCode] = useState('10V3A01');
   const [scannedText, setScannedText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [approvingId, setApprovingId] = useState(null);
 
   const canApprove = ['ROLE_ADM', 'SUPER_ADMIN'].includes(user?.role);
 
@@ -44,27 +46,37 @@ export default function WmsOpnamePage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
-      const res = await apiClient.post('/wms/exec/opname', {
-        woNumber,
-        cabinetQrOrCode: cabinetCode,
-        mode,
-        scannedCodes: scannedText.split(/[\n,]+/),
-      });
+      const res = await apiClient.post(
+        '/wms/exec/opname',
+        {
+          woNumber,
+          cabinetQrOrCode: cabinetCode,
+          mode,
+          scannedCodes: scannedText.split(/[\n,]+/),
+        },
+        { loadingLabel: 'Menyimpan hasil stock opname...' }
+      );
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Opname gagal');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleApprove = async (id) => {
+    setApprovingId(id);
     try {
-      const res = await apiClient.post(`/wms/opname/${id}/approve`);
+      const res = await apiClient.post(`/wms/opname/${id}/approve`, {}, { loadingLabel: 'Menyetujui penyesuaian opname...' });
       showToast.success(res.message);
       loadData();
     } catch {
       showToast.error('Gagal menyetujui penyesuaian opname');
+    } finally {
+      setApprovingId(null);
     }
   };
 
@@ -112,7 +124,10 @@ export default function WmsOpnamePage() {
               </label>
               <textarea rows={5} value={scannedText} onChange={(e) => setScannedText(e.target.value)} placeholder="1 kode per baris" className="w-full px-3 py-2 rounded-xl border font-mono" />
             </div>
-            <button type="submit" className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Kirim Hasil Opname</button>
+            <button type="submit" disabled={submitting} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting ? 'Mengirim Opname...' : 'Kirim Hasil Opname'}
+            </button>
           </form>
 
           <div className="space-y-4">
@@ -131,8 +146,14 @@ export default function WmsOpnamePage() {
                 </div>
                 <div>Sesuai: {op.matchedCodes?.length || 0} | Hilang: {op.missingCodes?.length || 0} | Salah Lemari: {op.misplacedCodes?.length || 0}</div>
                 {canApprove && op.approvalStatus === 'PENDING' && (
-                  <button onClick={() => handleApprove(op.id)} className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Setujui Penyesuaian
+                  <button
+                    type="button"
+                    disabled={approvingId === op.id}
+                    onClick={() => handleApprove(op.id)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+                  >
+                    {approvingId === op.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                    {approvingId === op.id ? 'Menyetujui...' : 'Setujui Penyesuaian'}
                   </button>
                 )}
               </div>

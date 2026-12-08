@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { confirmAction, showToast } from '@/lib/alerts';
+import { setRoutePending } from '@/lib/loadingTracker';
 import { AppSelect } from '@/components/ui';
 import {
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   LogOut,
   ScanLine,
   MapPin,
+  Loader2,
 } from 'lucide-react';
 
 export default function DashboardLayout({ children }) {
@@ -40,6 +42,7 @@ export default function DashboardLayout({ children }) {
   } = useAuth();
   const [registeredScanners, setRegisteredScanners] = useState([]);
   const [switching, setSwitching] = useState(false);
+  const [navigatingTarget, setNavigatingTarget] = useState(null);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -66,8 +69,9 @@ export default function DashboardLayout({ children }) {
 
   if (loading || !user) {
     return (
-      <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
-        Memuat sistem...
+      <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500 gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+        <span>Memuat sistem...</span>
       </div>
     );
   }
@@ -150,17 +154,29 @@ export default function DashboardLayout({ children }) {
               {sec.items.map((item) => {
                 const Icon = item.icon;
                 const active = pathname === item.href;
+                const isNavigating =
+                  navigatingTarget?.href === item.href && navigatingTarget?.from === pathname && !active;
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    onClick={() => {
+                      if (item.href !== pathname) {
+                        setNavigatingTarget({ href: item.href, from: pathname });
+                        setRoutePending(true);
+                      }
+                    }}
                     className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
                       active
                         ? 'bg-emerald-700 text-white font-semibold shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    {isNavigating ? (
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin text-emerald-700" />
+                    ) : (
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    )}
                     <span className="truncate">{item.name}</span>
                   </Link>
                 );
@@ -191,8 +207,13 @@ export default function DashboardLayout({ children }) {
 
           {(assignedOutlets.length > 1 || canViewAllOutlets) && (
             <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Cabang / Outlet Aktif
+              <label className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <span>Cabang / Outlet Aktif</span>
+                {switching && (
+                  <span className="inline-flex items-center gap-1 text-emerald-700 normal-case font-semibold">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Memindahkan...
+                  </span>
+                )}
               </label>
               <AppSelect
                 isDisabled={switching}

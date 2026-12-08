@@ -5,7 +5,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
-import { Grid, Search, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { Grid, Search, ChevronDown, ChevronUp, X, RefreshCw, Loader2 } from 'lucide-react';
 
 const BOX_STATUS_BADGE = {
   IN_VAULT: 'bg-emerald-100 text-emerald-800',
@@ -105,6 +105,7 @@ export default function WmsGrid2dPage() {
   const [zoneFilter, setZoneFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCabinets, setExpandedCabinets] = useState({});
+  const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     try {
@@ -123,6 +124,8 @@ export default function WmsGrid2dPage() {
       setProducts(prodRes.data || []);
     } catch {
       showToast.error('Gagal memuat Peta Okupansi Lemari');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -160,14 +163,28 @@ export default function WmsGrid2dPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div className="space-y-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Grid className="w-6 h-6 text-emerald-700" />
-              Peta Lemari
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Daftar lemari per gudang dan zona beserta isi box bersegel QR dan keping RFID.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                <Grid className="w-6 h-6 text-emerald-700" />
+                Peta Lemari
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daftar lemari per gudang dan zona beserta isi box bersegel QR dan keping RFID.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData();
+              }}
+              className="px-3.5 py-2 rounded-xl border bg-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="relative flex-1 min-w-60 max-w-md">
@@ -209,7 +226,12 @@ export default function WmsGrid2dPage() {
           </div>
         </div>
 
-        {filteredCabinets.length === 0 ? (
+        {loading && cabinets.length === 0 ? (
+          <div className="bg-white rounded-2xl border p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+            <span>Memuat data lemari...</span>
+          </div>
+        ) : filteredCabinets.length === 0 ? (
           <div className="bg-white rounded-2xl border border-dashed p-10 text-center text-xs text-slate-500">
             {query
               ? `Tidak ditemukan lemari dengan Serial Number, Box, atau Segel "${searchQuery}".`

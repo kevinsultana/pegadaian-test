@@ -4,11 +4,12 @@ import React, { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
-import { FileText, Search } from 'lucide-react';
+import { FileText, Search, Loader2 } from 'lucide-react';
 
 export default function WmsAuditPage() {
   const [data, setData] = useState({ auditTrails: [], items: [], seals: [] });
   const [serial, setSerial] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const loadData = async (sn = '') => {
     try {
@@ -16,6 +17,8 @@ export default function WmsAuditPage() {
       setData(res.data || { auditTrails: [], items: [], seals: [] });
     } catch {
       showToast.error('Gagal memuat jejak audit');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -36,7 +39,18 @@ export default function WmsAuditPage() {
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
             <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari nomor seri (Serial Number)..." className="w-full sm:w-72 px-3 py-1.5 rounded-xl border font-mono bg-white" />
-            <button onClick={() => loadData(serial)} className="px-3.5 py-1.5 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1"><Search className="w-3.5 h-3.5" /> Cari</button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData(serial);
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              {loading ? 'Mencari...' : 'Cari'}
+            </button>
           </div>
         </div>
 

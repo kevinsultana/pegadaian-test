@@ -7,7 +7,7 @@ import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
-import { Truck, Printer, X, CheckCircle2 } from 'lucide-react';
+import { Truck, Printer, X, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 
 export default function WmsExecOutboundPage() {
   const { user, outletCode, warehouseCode } = useAuth();
@@ -15,6 +15,8 @@ export default function WmsExecOutboundPage() {
   const activeHubWh = warehouseCode && warehouseCode !== '10' ? warehouseCode : '20';
 
   const [tab, setTab] = useState(isHubContext ? 'HUB' : 'TRF'); // TRF | HUB | SLS_WDR | SJ
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState(null);
   const [wos, setWos] = useState([]);
   const [master, setMaster] = useState({ cabinets: [], seals: [], rfidTags: [], locations: [] });
   const [sjList, setSjList] = useState([]);
@@ -76,6 +78,8 @@ export default function WmsExecOutboundPage() {
       if (f('WO_WDR')) setWdrWo(f('WO_WDR').woNumber);
     } catch {
       showToast.error('Gagal memuat data Outbound & Transisi');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -84,13 +88,16 @@ export default function WmsExecOutboundPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outletCode]);
 
-  const execPost = async (url, body) => {
+  const execPost = async (url, body, label = 'Memproses transaksi...') => {
+    setBusyKey(url);
     try {
-      const res = await apiClient.post(url, body);
+      const res = await apiClient.post(url, body, { loadingLabel: label });
       showToast.success(res.message);
       loadAll();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Eksekusi gagal');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -98,12 +105,26 @@ export default function WmsExecOutboundPage() {
     <DashboardLayout>
       <div className="space-y-6">
         <div className="space-y-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <Truck className="w-6 h-6 text-emerald-700" />
-              Pengiriman &amp; Penjualan
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Kirim stok ke Hub, penerimaan &amp; penyerahan di Hub, penjualan Vault, penarikan nasabah, dan Surat Jalan.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                <Truck className="w-6 h-6 text-emerald-700" />
+                Pengiriman &amp; Penjualan
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">Kirim stok ke Hub, penerimaan &amp; penyerahan di Hub, penjualan Vault, penarikan nasabah, dan Surat Jalan.</p>
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadAll();
+              }}
+              className="px-3.5 py-2 rounded-xl border bg-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
@@ -169,7 +190,10 @@ export default function WmsExecOutboundPage() {
                 <label className="block font-medium text-slate-600 mb-1">Pairing 1-to-1 Serial Number : RFID EPC (1 pasang per baris)</label>
                 <textarea rows={4} required value={trfForm.bindingsText} onChange={(e) => setTrfForm({ ...trfForm, bindingsText: e.target.value })} placeholder="SN-A500-0001:E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Encode RFID, Terbit SJ-TRF &amp; Kirim (WH 90)</button>
+              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                {busyKey === '/wms/exec/transfer-hub' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {busyKey === '/wms/exec/transfer-hub' ? 'Mengirim ke Hub...' : 'Encode RFID, Terbit SJ-TRF & Kirim (WH 90)'}
+              </button>
             </form>
             <WoDetailPanel
               wo={wos.find((w) => w.woType === 'WO_TRF' && w.woNumber === trfForm.woNumber)}
@@ -197,7 +221,10 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Konfirmasi Terima di Hub</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === '/wms/exec/hub-receive' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/hub-receive' ? 'Memproses...' : 'Konfirmasi Terima di Hub'}
+                </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh && w.woNumber === hubRcvWo)} title={`Detail WO-RCV-${activeHubWh}`} emptyText={`Pilih WO-RCV-${activeHubWh} untuk melihat detail kiriman Hub.`} />
             </div>
@@ -227,7 +254,10 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Disimpan (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold">Simpan ke Lemari Hub</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === '/wms/exec/putaway' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/putaway' ? 'Menyimpan...' : 'Simpan ke Lemari Hub'}
+                </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh && w.woNumber === hubPtwWo)} title={`Detail WO-PTW-${activeHubWh}`} emptyText={`Pilih WO-PTW-${activeHubWh} untuk melihat detail item put-away Hub.`} />
             </div>
@@ -248,7 +278,10 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Keluar (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold">Serahkan &amp; Buat Surat Jalan</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === '/wms/exec/hub-outbound' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/hub-outbound' ? 'Memproses...' : 'Serahkan & Buat Surat Jalan'}
+                </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_OUT' && w.whCode === activeHubWh && w.woNumber === hubOutWo)} title={`Detail WO-OUT-${activeHubWh}`} emptyText={`Pilih WO-OUT-${activeHubWh} untuk melihat detail barang outbound Hub.`} />
             </div>
@@ -281,7 +314,10 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
                   <input value={slsRemSeal} onChange={(e) => setSlsRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0003 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Serahkan &amp; Buat Surat Jalan</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === '/wms/exec/vault-sale' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/vault-sale' ? 'Memproses...' : 'Serahkan & Buat Surat Jalan'}
+                </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_SLS' && w.woNumber === slsWo)} title="Detail WO Penjualan" emptyText="Pilih WO penjualan aktif untuk melihat detail barang." />
             </div>
@@ -310,7 +346,10 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
                   <input value={wdrRemSeal} onChange={(e) => setWdrRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0011 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Serahkan ke Nasabah &amp; Buat Surat Jalan</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === '/wms/exec/customer-withdraw' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/customer-withdraw' ? 'Memproses...' : 'Serahkan ke Nasabah & Buat Surat Jalan'}
+                </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_WDR' && w.woNumber === wdrWo)} title="Detail WO Penarikan" emptyText="Pilih WO penarikan aktif untuk melihat detail titipan nasabah." />
             </div>
@@ -340,10 +379,12 @@ export default function WmsExecOutboundPage() {
                         {sj.status !== 'COMPLETED' && (
                           <button
                             type="button"
+                            disabled={Boolean(busyKey)}
                             onClick={() => execPost(`/wms/delivery-notes/${sj.id}/complete`, {})}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-semibold inline-flex items-center gap-1"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 disabled:opacity-60"
                           >
-                            <CheckCircle2 className="w-3 h-3" /> Selesai Diambil
+                            {busyKey === `/wms/delivery-notes/${sj.id}/complete` ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                            {busyKey === `/wms/delivery-notes/${sj.id}/complete` ? 'Memproses...' : 'Selesai Diambil'}
                           </button>
                         )}
                         <button onClick={() => setPreviewSj(sj)} className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1"><Printer className="w-3 h-3" /> Cetak SJ</button>

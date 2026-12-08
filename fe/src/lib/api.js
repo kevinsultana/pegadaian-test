@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { showToast } from './alerts';
+import { startRequestLoading, finishRequestLoading } from './loadingTracker';
 
 // Ambil base URL endpoint dari environment variable
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
@@ -34,10 +35,17 @@ apiClient.interceptors.request.use(
       if (outletCode) {
         config.headers['X-Outlet-Code'] = outletCode;
       }
+      if (!config.skipGlobalOverlay) {
+        config._loadingToken = startRequestLoading(config.method, config.loadingLabel);
+      }
     }
     return config;
   },
   (error) => {
+    if (error?.config?._loadingToken && !error.config._loadingFinished) {
+      error.config._loadingFinished = true;
+      finishRequestLoading(error.config._loadingToken);
+    }
     return Promise.reject(error);
   }
 );
@@ -49,10 +57,18 @@ apiClient.interceptors.request.use(
  */
 apiClient.interceptors.response.use(
   (response) => {
+    if (response?.config?._loadingToken && !response.config._loadingFinished) {
+      response.config._loadingFinished = true;
+      finishRequestLoading(response.config._loadingToken);
+    }
     // Kembalikan data dari API jika berformat standar { success: true, ... }
     return response.data;
   },
   (error) => {
+    if (error?.config?._loadingToken && !error.config._loadingFinished) {
+      error.config._loadingFinished = true;
+      finishRequestLoading(error.config._loadingToken);
+    }
     if (error.response) {
       const { status, data } = error.response;
       const message = data?.message || error.message || 'Terjadi kesalahan pada server';
@@ -100,6 +116,8 @@ export async function apiRequest(endpoint, options = {}) {
     data,
     params: options.params,
     headers: options.headers,
+    loadingLabel: options.loadingLabel,
+    skipGlobalOverlay: options.skipGlobalOverlay,
   });
 }
 

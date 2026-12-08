@@ -8,13 +8,15 @@ import { showToast, confirmAction } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { getOfflineQueue, enqueueOfflineTx, clearOfflineQueue } from '@/lib/offlineQueue';
-import { Layers, Wifi, WifiOff, RefreshCw } from 'lucide-react';
+import { Layers, Wifi, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
 
 export default function WmsExecCustodianPage() {
   const { scannerId, outletCode, warehouseCode } = useAuth();
   const activeWh = warehouseCode || '10';
   const [tab, setTab] = useState('PTW'); // PTW | TOP | MOV
   const [offlineMode, setOfflineMode] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState(null);
   const [queue, setQueue] = useState([]);
   const [wos, setWos] = useState([]);
   const [cabinets, setCabinets] = useState([]);
@@ -94,6 +96,8 @@ export default function WmsExecCustodianPage() {
       if (firstMov) syncMovFromWo(firstMov);
     } catch {
       showToast.error('Gagal memuat data Custodian');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -104,14 +108,17 @@ export default function WmsExecCustodianPage() {
   const handleSyncOffline = async () => {
     const q = getOfflineQueue();
     if (q.length === 0) return showToast.error('Antrian offline kosong');
+    setBusyKey('SYNC');
     try {
-      const res = await apiClient.post('/wms/sync/offline-queue', { queue: q });
+      const res = await apiClient.post('/wms/sync/offline-queue', { queue: q }, { loadingLabel: 'Mengirim antrian offline...' });
       clearOfflineQueue();
       setQueue([]);
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Gagal sinkronisasi offline');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -123,30 +130,36 @@ export default function WmsExecCustodianPage() {
       showToast.success('Mode Offline Vault: Transaksi Put-Away disimpan ke Antrian Lokal (SQLite/Storage)');
       return;
     }
+    setBusyKey('PUTAWAY');
     try {
       const res = await apiClient.post('/wms/exec/putaway', {
         ...ptwForm,
         level: ptwForm.level ? Number(ptwForm.level) : undefined,
         binCode: ptwForm.binCode || undefined,
-      });
+      }, { loadingLabel: 'Menyimpan box ke lemari...' });
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Put-Away ditolak');
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleTopup = async (e) => {
     e.preventDefault();
+    setBusyKey('TOPUP');
     try {
       const res = await apiClient.post('/wms/exec/topup', {
         ...topForm,
         addedSerialNumbers: topForm.addedText.split(/[\n,]+/),
-      });
+      }, { loadingLabel: 'Menambah isi box & segel baru...' });
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Top-Up gagal');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -184,12 +197,15 @@ export default function WmsExecCustodianPage() {
       showToast.success('Mode Offline Vault: Transaksi Mutasi disimpan ke Antrian Lokal');
       return;
     }
+    setBusyKey('MOVE');
     try {
-      const res = await apiClient.post('/wms/exec/move', payload);
+      const res = await apiClient.post('/wms/exec/move', payload, { loadingLabel: 'Memproses pindah lemari...' });
       showToast.success(res.message);
       loadData();
     } catch (err) {
       showToast.error(err.response?.data?.message || 'Mutasi gagal');
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -207,6 +223,18 @@ export default function WmsExecCustodianPage() {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
+              disabled={loading}
+              onClick={() => {
+                setLoading(true);
+                loadData();
+              }}
+              className="px-3 py-2 rounded-xl border bg-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Memuat...' : 'Muat Ulang'}
+            </button>
+            <button
+              type="button"
               onClick={() => setOfflineMode(!offlineMode)}
               className={`px-3 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 border ${offlineMode ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-emerald-700 border-emerald-300'}`}
             >
@@ -214,8 +242,9 @@ export default function WmsExecCustodianPage() {
               {offlineMode ? 'Mode Offline Aktif' : 'Mode Online'}
             </button>
             {queue.length > 0 && (
-              <button type="button" onClick={handleSyncOffline} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold inline-flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5" /> Kirim Antrian Offline ({queue.length})
+              <button type="button" disabled={Boolean(busyKey)} onClick={handleSyncOffline} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-60">
+                <RefreshCw className={`w-3.5 h-3.5 ${busyKey === 'SYNC' ? 'animate-spin' : ''}`} />
+                {busyKey === 'SYNC' ? 'Mengirim...' : `Kirim Antrian Offline (${queue.length})`}
               </button>
             )}
           </div>
@@ -286,8 +315,9 @@ export default function WmsExecCustodianPage() {
                 <label className="block font-medium text-slate-600 mb-1">Scan QR Segel Box</label>
                 <input required value={ptwForm.sealCode} onChange={(e) => setPtwForm({ ...ptwForm, sealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">
-                {offlineMode ? 'Simpan ke Antrian Offline' : 'Simpan Box ke Lemari'}
+              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                {busyKey === 'PUTAWAY' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {busyKey === 'PUTAWAY' ? 'Menyimpan...' : (offlineMode ? 'Simpan ke Antrian Offline' : 'Simpan Box ke Lemari')}
               </button>
             </form>
             <WoDetailPanel
@@ -333,7 +363,10 @@ export default function WmsExecCustodianPage() {
                   placeholder="-- Pilih Segel Baru --"
                 />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold">Simpan &amp; Pasang Segel Baru</button>
+              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                {busyKey === 'TOPUP' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {busyKey === 'TOPUP' ? 'Menyimpan...' : 'Simpan & Pasang Segel Baru'}
+              </button>
             </form>
             <WoDetailPanel
               wo={wos.find((w) => w.woType === 'WO_TOP' && w.woNumber === topForm.woNumber)}
@@ -531,7 +564,10 @@ export default function WmsExecCustodianPage() {
                     })()}
                   </div>
                 )}
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-bold">Simpan Mutasi Lemari</button>
+                <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                  {busyKey === 'MOVE' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === 'MOVE' ? 'Memindahkan...' : 'Simpan Mutasi Lemari'}
+                </button>
               </form>
               <WoDetailPanel
                 wo={selectedMovWo}
