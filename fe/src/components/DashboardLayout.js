@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -24,7 +24,34 @@ import {
   ScanLine,
   MapPin,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  X,
 } from 'lucide-react';
+
+const SIDEBAR_STORAGE_KEY = 'wms_sidebar_collapsed';
+const SIDEBAR_EVENT = 'wms-sidebar-collapsed-change';
+
+function subscribeSidebarState(listener) {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => listener();
+  window.addEventListener('storage', handler);
+  window.addEventListener(SIDEBAR_EVENT, handler);
+  return () => {
+    window.removeEventListener('storage', handler);
+    window.removeEventListener(SIDEBAR_EVENT, handler);
+  };
+}
+
+function getSidebarSnapshot() {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+}
+
+function getSidebarServerSnapshot() {
+  return false;
+}
 
 export default function DashboardLayout({ children }) {
   const {
@@ -43,8 +70,21 @@ export default function DashboardLayout({ children }) {
   const [registeredScanners, setRegisteredScanners] = useState([]);
   const [switching, setSwitching] = useState(false);
   const [navigatingTarget, setNavigatingTarget] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isCollapsed = useSyncExternalStore(
+    subscribeSidebarState,
+    getSidebarSnapshot,
+    getSidebarServerSnapshot
+  );
   const pathname = usePathname();
   const router = useRouter();
+
+  const toggleSidebarCollapsed = () => {
+    if (typeof window === 'undefined') return;
+    const next = !isCollapsed;
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
+  };
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -124,6 +164,30 @@ export default function DashboardLayout({ children }) {
     },
   ].filter((sec) => sec.items.length > 0);
 
+  const initials = String(user.fullName || user.username || 'U')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
+  const handleSwitchOutlet = async (nextCode) => {
+    if (!nextCode || nextCode === outletCode) return;
+    setSwitching(true);
+    const currentIsGlobalWeb = scanner?.techType === 'WEB_BROWSER' && !scanner?.locationId;
+    let nextScanner = null;
+    if (nextCode !== 'ALL' && !currentIsGlobalWeb) {
+      const match = registeredScanners.find(
+        (s) =>
+          s.location?.code === nextCode &&
+          (user.role === 'SUPER_ADMIN' || (s.allowedRoles || []).includes(user.role))
+      );
+      if (match) nextScanner = match.scannerCode;
+    }
+    await switchOutlet(nextCode, nextScanner);
+    setSwitching(false);
+  };
+
   const handleLogout = async () => {
     const ok = await confirmAction('Keluar Akun', 'Yakin ingin keluar dari sesi saat ini?', 'Ya, Keluar');
     if (ok) {
@@ -134,21 +198,68 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className="h-screen overflow-hidden bg-slate-50 text-slate-800 flex flex-col md:flex-row font-sans">
-      <aside className="w-full md:w-72 h-full bg-white border-r border-slate-200 flex flex-col shrink-0">
-        <div className="h-16 shrink-0 px-5 border-b border-slate-100 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-bold shrink-0">
-            <ShieldCheck className="w-5 h-5" />
+      {mobileMenuOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px] md:hidden print:hidden"
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-72 h-full bg-white border-r border-slate-200 flex flex-col shrink-0 transition-all duration-200 ease-out md:static print:hidden ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        } ${isCollapsed ? 'md:w-[74px]' : 'md:w-72'}`}
+      >
+        <div
+          className={`h-14 shrink-0 border-b border-slate-100 flex items-center ${
+            isCollapsed ? 'md:justify-center md:px-2 px-4 justify-between' : 'px-4 justify-between gap-2'
+          }`}
+        >
+          <div className={`flex items-center gap-2.5 min-w-0 ${isCollapsed ? 'md:hidden' : ''}`}>
+            <div className="w-8 h-8 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-bold shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 truncate">Khazanah Pegadaian</div>
+              <div className="text-[10px] text-emerald-700 font-semibold truncate">Manajemen Stok &amp; Vault</div>
+            </div>
           </div>
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 truncate">Khazanah Pegadaian</div>
-            <div className="text-[11px] text-emerald-700 font-semibold truncate">Manajemen Stok &amp; Vault</div>
-          </div>
+
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            title={isCollapsed ? 'Perluas Side Menu' : 'Perkecil Side Menu'}
+            aria-label={isCollapsed ? 'Perluas Side Menu' : 'Perkecil Side Menu'}
+            aria-expanded={!isCollapsed}
+            className="hidden md:inline-flex w-8 h-8 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 items-center justify-center shrink-0 transition"
+          >
+            {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Tutup Menu"
+            className="md:hidden w-8 h-8 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-100 inline-flex items-center justify-center shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
-          {menuSections.map((sec) => (
+        <nav className={`flex-1 py-3 space-y-4 overflow-y-auto ${isCollapsed ? 'md:px-2 px-3' : 'px-3'}`}>
+          {menuSections.map((sec, idx) => (
             <div key={sec.title} className="space-y-1">
-              <div className="px-2 pt-1 pb-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              {isCollapsed ? (
+                <div className="hidden md:block">
+                  {idx > 0 && <div className="my-2 border-t border-slate-100 mx-1" />}
+                </div>
+              ) : null}
+              <div
+                className={`px-2 pt-1 pb-0.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider ${
+                  isCollapsed ? 'md:hidden' : ''
+                }`}
+              >
                 {sec.title}
               </div>
               {sec.items.map((item) => {
@@ -160,24 +271,31 @@ export default function DashboardLayout({ children }) {
                   <Link
                     key={item.href}
                     href={item.href}
+                    title={isCollapsed ? item.name : undefined}
+                    aria-label={item.name}
                     onClick={() => {
+                      setMobileMenuOpen(false);
                       if (item.href !== pathname) {
                         setNavigatingTarget({ href: item.href, from: pathname });
                         setRoutePending(true);
                       }
                     }}
                     className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                      isCollapsed ? 'md:justify-center md:px-0 md:h-10' : ''
+                    } ${
                       active
                         ? 'bg-emerald-700 text-white font-semibold shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                     }`}
                   >
                     {isNavigating ? (
-                      <Loader2 className="w-4 h-4 shrink-0 animate-spin text-emerald-700" />
+                      <Loader2
+                        className={`w-4 h-4 shrink-0 animate-spin ${active ? 'text-white' : 'text-emerald-700'}`}
+                      />
                     ) : (
                       <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
                     )}
-                    <span className="truncate">{item.name}</span>
+                    <span className={`truncate ${isCollapsed ? 'md:hidden' : ''}`}>{item.name}</span>
                   </Link>
                 );
               })}
@@ -185,78 +303,110 @@ export default function DashboardLayout({ children }) {
           ))}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-100 space-y-2.5 bg-slate-50/70 text-[11px]">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-900 truncate">{user.fullName}</span>
-            {isReadOnly && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">READ-ONLY</span>}
-          </div>
-          <div className="flex flex-wrap gap-1">
-            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">{user.role}</span>
-            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-mono font-semibold inline-flex items-center gap-1">
-              <MapPin className="w-3 h-3" /> {outletCode}
-            </span>
-            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-mono font-semibold inline-flex items-center gap-1">
-              <ScanLine className="w-3 h-3" /> {scannerId}
-            </span>
-            {scanner?.techType && (
-              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[9px] font-bold">
-                {scanner.techType}
-              </span>
-            )}
-          </div>
-
-          {(assignedOutlets.length > 1 || canViewAllOutlets) && (
-            <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-              <label className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <span>Cabang / Outlet Aktif</span>
-                {switching && (
-                  <span className="inline-flex items-center gap-1 text-emerald-700 normal-case font-semibold">
-                    <Loader2 className="w-3 h-3 animate-spin" /> Memindahkan...
+        <div className="p-3 border-t border-slate-100 bg-slate-50/70">
+          <div
+            title={`${user.fullName} (${user.role})`}
+            className={`flex items-center gap-2.5 ${isCollapsed ? 'md:justify-center' : ''}`}
+          >
+            <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            <div className={`min-w-0 flex-1 ${isCollapsed ? 'md:hidden' : ''}`}>
+              <div className="text-xs font-bold text-slate-900 truncate">{user.fullName}</div>
+              <div className="flex items-center gap-1 mt-0.5">
+                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                  {user.role}
+                </span>
+                {isReadOnly && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                    READ-ONLY
                   </span>
                 )}
-              </label>
-              <AppSelect
-                isDisabled={switching}
-                value={outletCode}
-                onValueChange={async (nextCode) => {
-                  if (!nextCode || nextCode === outletCode) return;
-                  setSwitching(true);
-                  const currentIsGlobalWeb = scanner?.techType === 'WEB_BROWSER' && !scanner?.locationId;
-                  let nextScanner = null;
-                  if (nextCode !== 'ALL' && !currentIsGlobalWeb) {
-                    const match = registeredScanners.find(
-                      (s) =>
-                        s.location?.code === nextCode &&
-                        (user.role === 'SUPER_ADMIN' || (s.allowedRoles || []).includes(user.role))
-                    );
-                    if (match) nextScanner = match.scannerCode;
-                  }
-                  await switchOutlet(nextCode, nextScanner);
-                  setSwitching(false);
-                }}
-                options={[
-                  ...(canViewAllOutlets
-                    ? [{ value: 'ALL', label: 'Semua Outlet' }]
-                    : []),
-                  ...assignedOutlets.map((o) => ({
-                    value: o.code,
-                    label: `${o.code} (WH ${o.warehouseCode})${o.isDefault ? ' ★' : ''}`,
-                  })),
-                ]}
-              />
+              </div>
             </div>
-          )}
-
-          <button
-            onClick={handleLogout}
-            className="w-full py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 font-semibold flex items-center justify-center gap-1.5 transition"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Keluar
-          </button>
+          </div>
         </div>
       </aside>
 
-      <main className="flex-1 h-full overflow-y-auto p-5 md:p-7">{children}</main>
+      <div className="flex-1 min-w-0 h-full flex flex-col">
+        <header className="h-14 shrink-0 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between gap-3 print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka Menu Navigasi"
+              className="md:hidden w-9 h-9 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 inline-flex items-center justify-center shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={isCollapsed ? 'Perluas Side Menu' : 'Perkecil Side Menu'}
+              aria-label={isCollapsed ? 'Perluas Side Menu' : 'Perkecil Side Menu'}
+              className="hidden md:inline-flex w-8 h-8 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 items-center justify-center shrink-0 transition"
+            >
+              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap text-[11px]">
+              <span className="px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-mono font-semibold inline-flex items-center gap-1">
+                <MapPin className="w-3 h-3 shrink-0" /> {outletCode}
+              </span>
+              <span className="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-mono font-semibold inline-flex items-center gap-1">
+                <ScanLine className="w-3 h-3 shrink-0" /> {scannerId}
+              </span>
+              {scanner?.techType && (
+                <span className="hidden sm:inline-block px-2 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
+                  {scanner.techType}
+                </span>
+              )}
+              {isReadOnly && (
+                <span className="hidden sm:inline-block px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-bold">
+                  READ-ONLY
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {(assignedOutlets.length > 1 || canViewAllOutlets) && (
+              <div className="flex items-center gap-2">
+                {switching && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 shrink-0" />}
+                <div className="w-40 sm:w-56 text-xs">
+                  <AppSelect
+                    isDisabled={switching}
+                    isSearchable={false}
+                    value={outletCode}
+                    onValueChange={handleSwitchOutlet}
+                    options={[
+                      ...(canViewAllOutlets ? [{ value: 'ALL', label: 'Semua Outlet' }] : []),
+                      ...assignedOutlets.map((o) => ({
+                        value: o.code,
+                        label: `${o.code} (WH ${o.warehouseCode})${o.isDefault ? ' ★' : ''}`,
+                      })),
+                    ]}
+                    placeholder="Cabang Aktif"
+                  />
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar Akun"
+              className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 min-h-0 overflow-y-auto p-5 md:p-7">{children}</main>
+      </div>
     </div>
   );
 }
