@@ -743,7 +743,7 @@ export default function WmsMasterPage() {
                     {editingMasterCabId ? `Edit Master Lemari (${masterCabForm.code})` : 'Tambah Master Lemari Baru'}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Atur unit fisik lemari, jumlah level, koordinat Bin X (A–J) &amp; Y (1–10), serta konfigurasi lebar SINGLE / DOUBLE per level.
+                    Daftarkan unit fisik lemari beserta jumlah rak, susunan kolom &amp; baris sekat (A–J × 1–10), serta ukuran slot per rak.
                   </div>
                 </div>
                 {editingMasterCabId && (
@@ -776,7 +776,7 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jumlah Level (1-10)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Jumlah Rak (1–10)</label>
                   <NumericInput
                     value={masterCabForm.levels}
                     onValueChange={(val) => {
@@ -792,7 +792,7 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Maks Box / Level</label>
+                  <label className="block font-medium text-slate-600 mb-1">Batas Default Box / Rak</label>
                   <NumericInput
                     value={masterCabForm.maxBoxPerLevel}
                     onValueChange={(val) => setMasterCabForm({ ...masterCabForm, maxBoxPerLevel: Number(val) || 8 })}
@@ -805,7 +805,7 @@ export default function WmsMasterPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Axis X / Kolom Bin (A–J)</span>
+                    <span className="font-semibold text-slate-700">Kolom Sekat (A–J)</span>
                     <div className="flex gap-1">
                       <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-D</button>
                       <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D', 'E'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-E</button>
@@ -831,7 +831,7 @@ export default function WmsMasterPage() {
 
                 <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Axis Y / Baris Bin (1–10)</span>
+                    <span className="font-semibold text-slate-700">Baris Sekat (1–10)</span>
                     <div className="flex gap-1">
                       <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-2</button>
                       <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2, 3, 4, 5] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-5</button>
@@ -857,26 +857,29 @@ export default function WmsMasterPage() {
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
-                <div className="font-semibold text-slate-700">Konfigurasi Per Level (Lebar Single / Double &amp; Kapasitas Box)</div>
+                <div className="font-semibold text-slate-700">Ukuran Sekat &amp; Kapasitas per Rak</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {(masterCabForm.levelConfigs || []).map((lc) => (
                     <div key={lc.level} className="p-2.5 rounded-xl bg-white border space-y-1.5">
-                      <div className="font-bold text-slate-800">Level {lc.level}</div>
-                      <AppSelect
-                        value={lc.widthType}
-                        onValueChange={(val) =>
-                          setMasterCabForm((prev) => ({
-                            ...prev,
-                            levelConfigs: prev.levelConfigs.map((item) => (item.level === lc.level ? { ...item, widthType: val } : item)),
-                          }))
-                        }
-                        options={[
-                          { value: 'SINGLE', label: 'Single (1x Lebar)' },
-                          { value: 'DOUBLE', label: 'Double (2x Lebar)' },
-                        ]}
-                      />
+                      <div className="font-bold text-slate-800">Rak {lc.level}</div>
                       <div>
-                        <label className="block text-[10px] text-slate-500 mb-0.5">Kapasitas Box</label>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Ukuran Sekat</label>
+                        <AppSelect
+                          value={lc.widthType}
+                          onValueChange={(val) =>
+                            setMasterCabForm((prev) => ({
+                              ...prev,
+                              levelConfigs: prev.levelConfigs.map((item) => (item.level === lc.level ? { ...item, widthType: val } : item)),
+                            }))
+                          }
+                          options={[
+                            { value: 'SINGLE', label: 'Standar (1x Lebar)' },
+                            { value: 'DOUBLE', label: 'Lebar Ganda (2x Lebar)' },
+                          ]}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Kapasitas Maks. Box</label>
                         <NumericInput
                           value={lc.capacity}
                           onValueChange={(val) =>
@@ -897,7 +900,7 @@ export default function WmsMasterPage() {
                 <input
                   value={masterCabForm.description}
                   onChange={(e) => setMasterCabForm({ ...masterCabForm, description: e.target.value })}
-                  placeholder="Catatan / keterangan spesifikasi lemari (opsional)"
+                  placeholder="Catatan spesifikasi fisik lemari (opsional)"
                   className="flex-1 min-w-55 px-3 py-2 rounded-xl border"
                 />
                 <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-700 text-white font-semibold flex items-center gap-1.5">
@@ -912,9 +915,9 @@ export default function WmsMasterPage() {
                   <tr>
                     <th className="p-3">Kode</th>
                     <th className="p-3">Nama Lemari</th>
-                    <th className="p-3">Level</th>
-                    <th className="p-3">Grid Bin (X × Y)</th>
-                    <th className="p-3">Konfigurasi Level</th>
+                    <th className="p-3">Jumlah Rak</th>
+                    <th className="p-3">Susunan Sekat (Kolom × Baris)</th>
+                    <th className="p-3">Pengaturan per Rak</th>
                     <th className="p-3">Status Penempatan</th>
                     <th className="p-3 text-right">Aksi</th>
                   </tr>
@@ -931,15 +934,15 @@ export default function WmsMasterPage() {
                           <div className="font-semibold text-slate-800">{mc.name}</div>
                           {mc.description && <div className="text-[11px] text-slate-500">{mc.description}</div>}
                         </td>
-                        <td className="p-3 font-mono">{mc.levels} level (maks {mc.maxBoxPerLevel} box)</td>
+                        <td className="p-3 font-mono">{mc.levels} rak (maks {mc.maxBoxPerLevel} box/rak)</td>
                         <td className="p-3 font-mono">
-                          {cols[0] || '-'}-{cols[cols.length - 1] || '-'} × {rows[0] || '-'}-{rows[rows.length - 1] || '-'} ({cols.length * rows.length} bin/lvl)
+                          {cols[0] || '-'}-{cols[cols.length - 1] || '-'} × {rows[0] || '-'}-{rows[rows.length - 1] || '-'} ({cols.length * rows.length} sekat/rak)
                         </td>
                         <td className="p-3">
                           <div className="flex flex-wrap gap-1">
                             {configs.map((c) => (
                               <span key={c.level} className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${c.widthType === 'DOUBLE' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
-                                L{c.level}: {c.widthType === 'DOUBLE' ? '2x' : '1x'} ({c.capacity})
+                                Rak {c.level}: {c.widthType === 'DOUBLE' ? 'Lebar Ganda 2x' : 'Standar 1x'} ({c.capacity} box)
                               </span>
                             ))}
                           </div>
@@ -947,11 +950,11 @@ export default function WmsMasterPage() {
                         <td className="p-3">
                           {mc.placedCabinetCode ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-semibold text-[11px]">
-                              Terpasang: {mc.placedCabinetCode}
+                              Terpasang di: {mc.placedCabinetCode}
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold text-[11px]">
-                              Tersedia
+                              Belum Ditempatkan
                             </span>
                           )}
                         </td>
@@ -996,14 +999,14 @@ export default function WmsMasterPage() {
               className="bg-white p-4 rounded-2xl border space-y-3 text-xs"
             >
               <div>
-                <div className="font-bold text-slate-800">Tempatkan Master Lemari ke Gudang &amp; Zona</div>
+                <div className="font-bold text-slate-800">Tempatkan Unit Lemari ke Cabang &amp; Zona</div>
                 <div className="text-[11px] text-slate-500">
-                  Pilih unit fisik dari Master Lemari lalu tentukan Gudang (WH), Tipe Zona, Sub-Zona, dan Nomor Lemari. Filter merek &amp; berat diatur per lemari di kartu bawah.
+                  Pilih unit lemari dari Master Lemari lalu tentukan cabang, zona penyimpanan, nomor urut, serta aturan isi pada kartu di bawah.
                 </div>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-7 gap-2 items-end">
                 <div className="col-span-2">
-                  <label className="block font-medium text-slate-600 mb-1">Unit Master Lemari</label>
+                  <label className="block font-medium text-slate-600 mb-1">Unit Lemari (dari Master)</label>
                   <AppSelect
                     value={cabForm.masterCabinetId}
                     onValueChange={(val) => {
@@ -1016,13 +1019,13 @@ export default function WmsMasterPage() {
                     }}
                     options={availableMasterCabinets.map((mc) => ({
                       value: mc.id,
-                      label: `${mc.code} — ${mc.name} (${mc.levels} Lvl, ${(mc.binCols || []).join('')})`,
+                      label: `${mc.code} — ${mc.name} (${mc.levels} Rak, Kolom ${(mc.binCols || []).join('')})`,
                     }))}
-                    placeholder={availableMasterCabinets.length ? '-- Pilih Master Lemari Tersedia --' : 'Semua Master Lemari sudah terpasang'}
+                    placeholder={availableMasterCabinets.length ? '-- Pilih Unit Belum Ditempatkan --' : 'Semua unit lemari sudah ditempatkan'}
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Gudang (WH)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Cabang / Gudang</label>
                   <AppSelect
                     value={cabForm.warehouseCode}
                     onValueChange={(val) => setCabForm({ ...cabForm, warehouseCode: val })}
@@ -1030,7 +1033,7 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Tipe Zona</label>
+                  <label className="block font-medium text-slate-600 mb-1">Zona Penyimpanan</label>
                   <AppSelect
                     value={cabForm.zoneType}
                     onValueChange={(val) => setCabForm({ ...cabForm, zoneType: val })}
@@ -1038,15 +1041,15 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Sub-Zona (1-9)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Sub-Zona / Lorong (1–9)</label>
                   <input value={cabForm.subZone} onChange={(e) => setCabForm({ ...cabForm, subZone: e.target.value })} placeholder="1" className="w-full px-2 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">No. Lemari (2 digit)</label>
+                  <label className="block font-medium text-slate-600 mb-1">No. Urut Lemari (2 digit)</label>
                   <input value={cabForm.cabinetNumber} onChange={(e) => setCabForm({ ...cabForm, cabinetNumber: e.target.value })} placeholder="01" className="w-full px-2 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nama Lemari di Zona</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nama Tampilan Lemari</label>
                   <input value={cabForm.name} onChange={(e) => setCabForm({ ...cabForm, name: e.target.value })} placeholder="Lemari Vault 01" className="w-full px-2 py-2 rounded-xl border" />
                 </div>
                 <button type="submit" disabled={!availableMasterCabinets.length} className="col-span-2 md:col-span-7 lg:col-span-1 px-3 py-2 rounded-xl bg-emerald-700 text-white font-semibold flex items-center justify-center gap-1 disabled:opacity-50"><Plus className="w-3.5 h-3.5" /> Tempatkan</button>
@@ -1061,8 +1064,8 @@ export default function WmsMasterPage() {
                 const rules = editingRules[cab.id] || [];
                 const activeSummary =
                   rules.length > 0
-                    ? rules.map((r) => `Merk ${r.brand} (${(r.weights || []).length})`).join(', ')
-                    : 'Belum ada aturan dipilih';
+                    ? rules.map((r) => `Merk ${r.brand} (${(r.weights || []).length} pecahan)`).join(', ')
+                    : 'Semua merek & pecahan diizinkan';
 
                 return (
                   <div key={cab.id} style={style.cardStyle} className={`p-4 rounded-2xl border space-y-2.5 ${style.card}`}>
@@ -1086,7 +1089,7 @@ export default function WmsMasterPage() {
                         }}
                         className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-semibold inline-flex items-center gap-1 shrink-0"
                       >
-                        <Save className="w-3 h-3" /> Simpan Filter
+                        <Save className="w-3 h-3" /> Simpan Aturan
                       </button>
                     </div>
 
@@ -1096,7 +1099,7 @@ export default function WmsMasterPage() {
                       className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 hover:bg-white border border-slate-200 text-left transition"
                     >
                       <div className="min-w-0">
-                        <span className="font-semibold text-slate-800">Filter Merk &amp; Denominasi</span>
+                        <span className="font-semibold text-slate-800">Aturan Isi Lemari</span>
                         <span className="ml-2 text-[11px] text-slate-500 truncate">{activeSummary}</span>
                       </div>
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">

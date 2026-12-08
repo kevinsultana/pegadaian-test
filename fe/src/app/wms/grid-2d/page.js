@@ -307,8 +307,8 @@ export default function WmsGrid2dPage() {
                       <div className="space-y-2.5">
                         <div className="p-2.5 rounded-xl bg-white/90 border border-slate-200 space-y-2">
                           <div className="flex items-center justify-between text-[10px] font-bold text-slate-600 uppercase">
-                            <span>Peta Level &amp; Bin ({cabCols[0]}-{cabCols[cabCols.length - 1]} × {cabRows[0]}-{cabRows[cabRows.length - 1]})</span>
-                            <span>{cabLevels} Level</span>
+                            <span>Denah Rak &amp; Sekat ({cabCols[0]}-{cabCols[cabCols.length - 1]} × {cabRows[0]}-{cabRows[cabRows.length - 1]})</span>
+                            <span>{cabLevels} Rak</span>
                           </div>
                           <div className="space-y-2">
                             {Array.from({ length: cabLevels }, (_, idx) => {
@@ -320,9 +320,9 @@ export default function WmsGrid2dPage() {
                                 <div key={lvl} className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
                                   <div className="flex items-center justify-between text-[10px]">
                                     <span className="font-bold text-slate-700">
-                                      Level {lvl}{' '}
+                                      Rak {lvl}{' '}
                                       <span className={`px-1.5 py-0.5 rounded font-mono ${isDouble ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200/70 text-slate-600'}`}>
-                                        {isDouble ? '2x Lebar' : '1x'}
+                                        {isDouble ? 'Lebar Ganda 2x' : 'Standar 1x'}
                                       </span>
                                     </span>
                                     <span className="font-mono text-slate-500">{lvlBoxes.length} box</span>
@@ -340,7 +340,7 @@ export default function WmsGrid2dPage() {
                                         return (
                                           <div
                                             key={binCode}
-                                            title={firstBox ? `L${lvl}-${binCode}: ${firstBox.boxCode} (${firstBox.items?.length || 0} pcs)` : `L${lvl}-${binCode}: Kosong`}
+                                            title={firstBox ? `Rak ${lvl} • Sekat ${binCode}: ${firstBox.boxCode} (${firstBox.items?.length || 0} keping)` : `Rak ${lvl} • Sekat ${binCode}: Kosong`}
                                             className={`px-1 py-1 rounded border text-center font-mono text-[9px] leading-tight ${firstBox
                                               ? slotHighlighted
                                                 ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold'

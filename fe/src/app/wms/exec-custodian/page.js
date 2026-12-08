@@ -46,13 +46,13 @@ export default function WmsExecCustodianPage() {
     const rows = Array.isArray(cab?.binRows) && cab.binRows.length ? cab.binRows : (cab?.masterCabinet?.binRows || [1, 2]);
     const levelOptions = Array.from({ length: levels }, (_, idx) => ({
       value: String(idx + 1),
-      label: `Level ${idx + 1}`,
+      label: `Rak ${idx + 1}`,
     }));
     const binOptions = [];
     rows.forEach((r) => {
       cols.forEach((col) => {
         const code = `${col}${r}`;
-        binOptions.push({ value: code, label: `Bin ${code}` });
+        binOptions.push({ value: code, label: `Sekat ${code}` });
       });
     });
     return { levelOptions, binOptions };
@@ -289,23 +289,23 @@ export default function WmsExecCustodianPage() {
                 return (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Level Rak (Opsional / Auto)</label>
+                      <label className="block font-medium text-slate-600 mb-1">Posisi Rak (Opsional / Otomatis)</label>
                       <AppSelect
                         isClearable
                         value={ptwForm.level}
                         onValueChange={(val) => setPtwForm({ ...ptwForm, level: val || '' })}
                         options={levelOptions}
-                        placeholder="Auto"
+                        placeholder="Otomatis"
                       />
                     </div>
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Bin X-Y (Opsional / Auto)</label>
+                      <label className="block font-medium text-slate-600 mb-1">Sekat / Slot (Opsional / Otomatis)</label>
                       <AppSelect
                         isClearable
                         value={ptwForm.binCode}
                         onValueChange={(val) => setPtwForm({ ...ptwForm, binCode: val || '' })}
                         options={binOptions}
-                        placeholder="Auto"
+                        placeholder="Otomatis"
                       />
                     </div>
                   </div>
@@ -443,23 +443,23 @@ export default function WmsExecCustodianPage() {
                           return (
                             <div className="grid grid-cols-2 gap-2">
                               <div>
-                                <label className="block font-medium text-slate-600 mb-1">Level Tujuan (Auto)</label>
+                                <label className="block font-medium text-slate-600 mb-1">Rak Tujuan (Otomatis)</label>
                                 <AppSelect
                                   isClearable
                                   value={movForm.level}
                                   onValueChange={(val) => setMovForm({ ...movForm, level: val || '' })}
                                   options={levelOptions}
-                                  placeholder="Auto"
+                                  placeholder="Otomatis"
                                 />
                               </div>
                               <div>
-                                <label className="block font-medium text-slate-600 mb-1">Bin X-Y Tujuan (Auto)</label>
+                                <label className="block font-medium text-slate-600 mb-1">Sekat Tujuan (Otomatis)</label>
                                 <AppSelect
                                   isClearable
                                   value={movForm.binCode}
                                   onValueChange={(val) => setMovForm({ ...movForm, binCode: val || '' })}
                                   options={binOptions}
-                                  placeholder="Auto"
+                                  placeholder="Otomatis"
                                 />
                               </div>
                             </div>
@@ -540,23 +540,23 @@ export default function WmsExecCustodianPage() {
                       return (
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block font-medium text-slate-600 mb-1">Level Tujuan (Auto)</label>
+                            <label className="block font-medium text-slate-600 mb-1">Rak Tujuan (Otomatis)</label>
                             <AppSelect
                               isClearable
                               value={movForm.level}
                               onValueChange={(val) => setMovForm({ ...movForm, level: val || '' })}
                               options={levelOptions}
-                              placeholder="Auto"
+                              placeholder="Otomatis"
                             />
                           </div>
                           <div>
-                            <label className="block font-medium text-slate-600 mb-1">Bin X-Y Tujuan (Auto)</label>
+                            <label className="block font-medium text-slate-600 mb-1">Sekat Tujuan (Otomatis)</label>
                             <AppSelect
                               isClearable
                               value={movForm.binCode}
                               onValueChange={(val) => setMovForm({ ...movForm, binCode: val || '' })}
                               options={binOptions}
-                              placeholder="Auto"
+                              placeholder="Otomatis"
                             />
                           </div>
                         </div>
