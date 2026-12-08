@@ -201,7 +201,9 @@ export default function WmsMasterPage() {
     loadData();
   }, []);
 
-  const nonVirtualLocations = (master.locations || []).filter((l) => l.type !== 'VIRTUAL' && l.isActive !== false);
+  const nonVirtualLocations = (master.locations || []).filter(
+    (l) => !['VIRTUAL', 'VIRTUAL_TRANSIT'].includes(l.type) && l.isActive !== false
+  );
 
   const resetUserForm = () => {
     setEditingUserId(null);
@@ -675,14 +677,14 @@ export default function WmsMasterPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Settings className="w-6 h-6 text-emerald-700" />
-              Pengaturan &amp; Master Data
+              Master Data
             </h1>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
               { id: 'CABINETS', label: 'Penempatan Lemari' },
               { id: 'MASTER_CABINETS', label: 'Master Lemari' },
-              { id: 'WAREHOUSES', label: 'Gudang (WH)' },
+              { id: 'WAREHOUSES', label: 'Cabang & Gudang' },
               { id: 'ZONES', label: 'Tipe Zona' },
               { id: 'PRODUCTS', label: 'Produk & Merek' },
               { id: 'DENOMINATIONS', label: 'Denominasi Emas' },
@@ -691,7 +693,7 @@ export default function WmsMasterPage() {
               { id: 'RFID_TAGS', label: 'Tag RFID' },
               { id: 'SUPPLIERS', label: 'Produsen' },
               { id: 'CUSTOMERS', label: 'Nasabah' },
-              { id: 'USERS', label: 'Pengguna & Multi-Outlet' },
+              { id: 'USERS', label: 'Pengguna & Akses Cabang' },
               { id: 'SCANNERS', label: 'Perangkat Scanner' },
             ].map((t) => (
               <button key={t.id} onClick={() => setTab(t.id)} className={`px-3.5 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
@@ -1152,13 +1154,13 @@ export default function WmsMasterPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kode Lokasi / Outlet</label>
+                  <label className="block font-medium text-slate-600 mb-1">Kode Lokasi / Cabang</label>
                   <input
                     required
                     disabled={editingLocationWh === '10'}
                     value={locationForm.code}
                     onChange={(e) => setLocationForm({ ...locationForm, code: e.target.value.toUpperCase() })}
-                    placeholder="Contoh: OUTLET-HUB"
+                    placeholder="Contoh: JKT-HUB"
                     className="w-full px-3 py-2 rounded-xl border font-mono disabled:bg-slate-100"
                   />
                 </div>
@@ -1584,26 +1586,26 @@ export default function WmsMasterPage() {
                   showToast.success(res.message);
                   loadData();
                 } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal generate Box');
+                  showToast.error(err.response?.data?.message || 'Gagal membuat nomor box');
                 }
               }}
               className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
             >
-              <h2 className="text-sm font-bold">Generate Batch Master Box</h2>
+              <h2 className="text-sm font-bold">Buat Nomor Box Baru</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Jumlah Box Tambahan</label>
                 <NumericInput min={1} max={500} required value={boxGenForm.count} onValueChange={(val) => setBoxGenForm({ ...boxGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Prefix Kode Box</label>
+                <label className="block font-medium text-slate-600 mb-1">Awalan Kode Box</label>
                 <input required value={boxGenForm.prefix} onChange={(e) => setBoxGenForm({ ...boxGenForm, prefix: e.target.value.toUpperCase() })} placeholder="BOX-" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
-                <Plus className="w-3.5 h-3.5" /> Generate Box
+                <Plus className="w-3.5 h-3.5" /> Buat Nomor Box
               </button>
               <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
                 <div>Total Box: <b>{(master.boxes || []).length}</b></div>
-                <div>Tersedia (EMPTY): <b className="text-emerald-700">{(master.boxes || []).filter((b) => b.status === 'EMPTY').length}</b></div>
+                <div>Tersedia: <b className="text-emerald-700">{(master.boxes || []).filter((b) => b.status === 'EMPTY').length}</b></div>
                 <div>Terpakai: <b className="text-amber-700">{(master.boxes || []).filter((b) => b.status !== 'EMPTY').length}</b></div>
               </div>
             </form>
@@ -1672,28 +1674,28 @@ export default function WmsMasterPage() {
                   showToast.success(res.message);
                   loadData();
                 } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal generate Segel QR');
+                  showToast.error(err.response?.data?.message || 'Gagal membuat segel QR');
                 }
               }}
               className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
             >
-              <h2 className="text-sm font-bold">Generate Batch Segel QR</h2>
+              <h2 className="text-sm font-bold">Buat Segel QR Baru</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Jumlah Segel Tambahan</label>
                 <NumericInput min={1} max={500} required value={sealGenForm.count} onValueChange={(val) => setSealGenForm({ ...sealGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Prefix Kode Segel</label>
+                <label className="block font-medium text-slate-600 mb-1">Awalan Kode Segel</label>
                 <input required value={sealGenForm.prefix} onChange={(e) => setSealGenForm({ ...sealGenForm, prefix: e.target.value.toUpperCase() })} placeholder="SEAL-" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
-                <Plus className="w-3.5 h-3.5" /> Generate Segel QR
+                <Plus className="w-3.5 h-3.5" /> Buat Segel QR
               </button>
               <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
                 <div>Total Segel: <b>{(master.seals || []).length}</b></div>
-                <div>UNUSED: <b className="text-emerald-700">{(master.seals || []).filter((s) => s.status === 'UNUSED').length}</b></div>
-                <div>ACTIVE / HOLD: <b className="text-amber-700">{(master.seals || []).filter((s) => ['ACTIVE', 'HOLD_ACTIVE'].includes(s.status)).length}</b></div>
-                <div>VOID (Rusak): <b className="text-rose-700">{(master.seals || []).filter((s) => s.status === 'VOID').length}</b></div>
+                <div>Tersedia: <b className="text-emerald-700">{(master.seals || []).filter((s) => s.status === 'UNUSED').length}</b></div>
+                <div>Terpasang / Hold: <b className="text-amber-700">{(master.seals || []).filter((s) => ['ACTIVE', 'HOLD_ACTIVE'].includes(s.status)).length}</b></div>
+                <div>Batal / Rusak: <b className="text-rose-700">{(master.seals || []).filter((s) => s.status === 'VOID').length}</b></div>
               </div>
             </form>
 
@@ -1762,12 +1764,12 @@ export default function WmsMasterPage() {
                   showToast.success(res.message);
                   loadData();
                 } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal generate Tag RFID');
+                  showToast.error(err.response?.data?.message || 'Gagal mendaftarkan tag RFID');
                 }
               }}
               className="bg-white p-5 rounded-2xl border space-y-3 h-fit"
             >
-              <h2 className="text-sm font-bold">Generate Batch Tag RFID</h2>
+              <h2 className="text-sm font-bold">Daftarkan Batch Tag RFID</h2>
               <div>
                 <label className="block font-medium text-slate-600 mb-1">Jumlah Tag Tambahan</label>
                 <NumericInput min={1} max={1000} required value={rfidGenForm.count} onValueChange={(val) => setRfidGenForm({ ...rfidGenForm, count: val })} className="w-full px-3 py-2 rounded-xl border" />
@@ -1786,12 +1788,12 @@ export default function WmsMasterPage() {
                 />
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5">
-                <Plus className="w-3.5 h-3.5" /> Generate Tag RFID
+                <Plus className="w-3.5 h-3.5" /> Daftarkan Tag RFID
               </button>
               <div className="p-3 rounded-xl bg-slate-50 border space-y-1 text-[11px]">
                 <div>Total Tag: <b>{(master.rfidTags || []).length}</b></div>
-                <div>AVAILABLE: <b className="text-emerald-700">{(master.rfidTags || []).filter((t) => t.status === 'AVAILABLE').length}</b></div>
-                <div>ASSIGNED: <b className="text-indigo-700">{(master.rfidTags || []).filter((t) => t.status === 'ASSIGNED').length}</b></div>
+                <div>Tersedia: <b className="text-emerald-700">{(master.rfidTags || []).filter((t) => t.status === 'AVAILABLE').length}</b></div>
+                <div>Terpasang: <b className="text-indigo-700">{(master.rfidTags || []).filter((t) => t.status === 'ASSIGNED').length}</b></div>
               </div>
             </form>
 
@@ -2096,18 +2098,18 @@ export default function WmsMasterPage() {
                   setCustForm({ code: '', name: '', idNumber: '', phone: '' });
                   loadData();
                 } catch (err) {
-                  showToast.error(err.response?.data?.message || 'Gagal tambah customer');
+                  showToast.error(err.response?.data?.message || 'Gagal menambahkan nasabah');
                 }
               }}
               className="bg-white p-5 rounded-2xl border space-y-3"
             >
-              <h2 className="text-sm font-bold">Tambah Customer Baru</h2>
+              <h2 className="text-sm font-bold">Tambah Nasabah Baru</h2>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Kode Customer</label>
+                <label className="block font-medium text-slate-600 mb-1">Kode Nasabah</label>
                 <input required value={custForm.code} onChange={(e) => setCustForm({ ...custForm, code: e.target.value.toUpperCase() })} placeholder="CUST-003" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Nama Lengkap Customer</label>
+                <label className="block font-medium text-slate-600 mb-1">Nama Lengkap Nasabah</label>
                 <input required value={custForm.name} onChange={(e) => setCustForm({ ...custForm, name: e.target.value })} placeholder="Nama Lengkap" className="w-full px-3 py-2 rounded-xl border" />
               </div>
               <div>
@@ -2118,7 +2120,7 @@ export default function WmsMasterPage() {
                 <label className="block font-medium text-slate-600 mb-1">Nomor HP / Telepon</label>
                 <input value={custForm.phone} onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })} placeholder="0812xxxxxxxx" className="w-full px-3 py-2 rounded-xl border" />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Simpan Customer</button>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Simpan Nasabah</button>
             </form>
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
               <table className="w-full text-left">
@@ -2356,7 +2358,7 @@ export default function WmsMasterPage() {
               <div className="bg-white rounded-2xl border p-4 space-y-3 text-xs">
                 <div className="flex items-center gap-2 font-bold text-slate-800">
                   <Shield className="w-4 h-4 text-emerald-700" />
-                  <span>Referensi Matriks Peran (Role Master &amp; Dual Control)</span>
+                  <span>Daftar Peran &amp; Hak Akses</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {master.roles.map((r) => (

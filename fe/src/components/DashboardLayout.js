@@ -67,7 +67,7 @@ export default function DashboardLayout({ children }) {
   if (loading || !user) {
     return (
       <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
-        Memuat Pegadaian WMS-PGD v4.0...
+        Memuat sistem...
       </div>
     );
   }
@@ -121,7 +121,7 @@ export default function DashboardLayout({ children }) {
   ].filter((sec) => sec.items.length > 0);
 
   const handleLogout = async () => {
-    const ok = await confirmAction('Keluar Sistem', 'Yakin ingin keluar dari WMS-PGD v4.0?', 'Ya, Keluar');
+    const ok = await confirmAction('Keluar Akun', 'Yakin ingin keluar dari sesi saat ini?', 'Ya, Keluar');
     if (ok) {
       showToast.success('Berhasil keluar');
       logout();
@@ -136,8 +136,8 @@ export default function DashboardLayout({ children }) {
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 truncate">Pegadaian WMS-PGD</div>
-            <div className="text-[11px] text-emerald-700 font-semibold truncate">MVP v4.0 • No WO, No Movement</div>
+            <div className="text-sm font-bold text-slate-900 truncate">Khazanah Pegadaian</div>
+            <div className="text-[11px] text-emerald-700 font-semibold truncate">Manajemen Stok &amp; Vault</div>
           </div>
         </div>
 
@@ -192,7 +192,7 @@ export default function DashboardLayout({ children }) {
           {(assignedOutlets.length > 1 || canViewAllOutlets) && (
             <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
               <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Pindah Outlet Aktif
+                Cabang / Outlet Aktif
               </label>
               <AppSelect
                 isDisabled={switching}
@@ -215,7 +215,7 @@ export default function DashboardLayout({ children }) {
                 }}
                 options={[
                   ...(canViewAllOutlets
-                    ? [{ value: 'ALL', label: 'ALL — Semua Outlet (Konsolidasi)' }]
+                    ? [{ value: 'ALL', label: 'Semua Outlet' }]
                     : []),
                   ...assignedOutlets.map((o) => ({
                     value: o.code,

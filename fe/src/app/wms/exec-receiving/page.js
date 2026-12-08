@@ -161,10 +161,10 @@ export default function WmsExecReceivingPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <QrCode className="w-6 h-6 text-emerald-700" />
-              Penerimaan &amp; QC Vault
+              Penerimaan &amp; QC
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Terima Fisik (Masuk Box) → Uji Kualitas 1 per 1 (Lolos / Defect / Hold H+1) → Staging &amp; Karantina
+              Terima fisik ke dalam box, uji kualitas per keping, lanjutkan hold H+1, atau proses staging &amp; karantina.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -201,28 +201,28 @@ export default function WmsExecReceivingPage() {
                 }}
                 className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
               >
-                <h2 className="text-sm font-bold">Terima Fisik &amp; Kemas ke Box (WO-RCV)</h2>
+                <h2 className="text-sm font-bold">Terima Fisik &amp; Kemas Box</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Kerja (WO-RCV Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Penerimaan</label>
                   <AppSelect
                     value={rcvWo}
                     onValueChange={(val) => setRcvWo(val)}
                     options={rcvWos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.rootDocRef || w.ownershipType})` }))}
-                    placeholder="-- Pilih WO-RCV Aktif --"
+                    placeholder="-- Pilih WO Penerimaan --"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Kode Box Penerimaan (EMPTY)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Box Kosong</label>
                     <AppSelect
                       value={rcvBoxCode}
                       onValueChange={(val) => setRcvBoxCode(val)}
                       options={emptyBoxOptions}
-                      placeholder="-- Pilih Master Box --"
+                      placeholder="-- Pilih Box Kosong --"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Segel QR Box (UNUSED)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Segel QR Tersedia</label>
                     <AppSelect
                       value={rcvSealCode}
                       onValueChange={(val) => setRcvSealCode(val)}
@@ -233,7 +233,7 @@ export default function WmsExecReceivingPage() {
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block font-medium text-slate-600">Daftar Serial Number Keping Emas (Wajib semua item, 1 per baris)</label>
+                    <label className="block font-medium text-slate-600">Daftar Serial Number Emas (1 per baris)</label>
                     <span className={`font-mono text-[11px] font-semibold ${targetQty > 0 && enteredSerialsCount === targetQty ? 'text-emerald-700' : 'text-amber-700'}`}>
                       {enteredSerialsCount.toLocaleString('id-ID')} {targetQty > 0 ? `/ ${targetQty.toLocaleString('id-ID')} keping` : 'keping'}
                     </span>
@@ -241,7 +241,7 @@ export default function WmsExecReceivingPage() {
                   <textarea rows={5} required value={rcvSerials} onChange={(e) => setRcvSerials(e.target.value)} placeholder="SN-A500-0001&#10;SN-A500-0002" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">
-                  Simpan ke Box &amp; Terbitkan WO-TQC
+                  Simpan ke Box &amp; Lanjut QC
                 </button>
               </form>
 
@@ -299,10 +299,10 @@ export default function WmsExecReceivingPage() {
                 }}
                 className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
               >
-                <h2 className="text-sm font-bold">Uji Kualitas 1 per 1 (WO-TQC)</h2>
+                <h2 className="text-sm font-bold">Uji Kualitas per Keping</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Nomor Perintah QC (WO-TQC Aktif)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Nomor WO Uji Kualitas</label>
                     <AppSelect
                       value={tqcWo}
                       onValueChange={(val) => {
@@ -310,11 +310,11 @@ export default function WmsExecReceivingPage() {
                         syncTqcSelection(tqcWos.find((w) => w.woNumber === val));
                       }}
                       options={tqcWos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
-                      placeholder="-- Pilih WO-TQC Aktif --"
+                      placeholder="-- Pilih WO Uji Kualitas --"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Segel Box Dibuka untuk QC (VOID)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Segel Box Asal (Dibuka)</label>
                     <input
                       value={tqcSourceSeal}
                       onChange={(e) => setTqcSourceSeal(e.target.value.toUpperCase())}
@@ -383,14 +383,14 @@ export default function WmsExecReceivingPage() {
 
                 {passedSerials.length > 0 && (
                   <div className="space-y-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <div className="font-bold text-emerald-900">Lolos QC ({passedSerials.length} item) → Box Staging (WO-STG)</div>
+                    <div className="font-bold text-emerald-900">Lolos QC ({passedSerials.length} keping) → Staging</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-emerald-900 mb-0.5">Kode Box Lolos QC (EMPTY)</label>
+                        <label className="block text-[11px] font-medium text-emerald-900 mb-0.5">Box Kosong (Lolos QC)</label>
                         <AppSelect value={boxCode} onValueChange={(val) => setBoxCode(val)} options={emptyBoxOptions} placeholder="-- Pilih Box --" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-emerald-900 mb-0.5">Segel QR Baru (UNUSED)</label>
+                        <label className="block text-[11px] font-medium text-emerald-900 mb-0.5">Segel QR Baru</label>
                         <AppSelect value={sealCode} onValueChange={(val) => setSealCode(val)} options={unusedSealOptions} placeholder="-- Pilih Segel --" />
                       </div>
                     </div>
@@ -399,19 +399,19 @@ export default function WmsExecReceivingPage() {
 
                 {defectSerials.length > 0 && (
                   <div className="space-y-2 p-3 rounded-xl bg-rose-50 border border-rose-200">
-                    <div className="font-bold text-rose-900">Tidak Lolos / Defect ({defectSerials.length} item) → Zona Karantina (WO-QRT)</div>
+                    <div className="font-bold text-rose-900">Cacat / Defect ({defectSerials.length} keping) → Karantina</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Kode Box Defect (EMPTY)</label>
+                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Box Kosong (Defect)</label>
                         <AppSelect value={defectBoxCode} onValueChange={(val) => setDefectBoxCode(val)} options={emptyBoxOptions} placeholder="-- Pilih Box --" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Segel QR Defect (UNUSED)</label>
+                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Segel QR Defect</label>
                         <AppSelect value={defectSealCode} onValueChange={(val) => setDefectSealCode(val)} options={unusedSealOptions} placeholder="-- Pilih Segel --" />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Lemari Zona Karantina</label>
+                      <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Lemari Karantina</label>
                       <AppSelect value={quarantineCabinetCode} onValueChange={(val) => setQuarantineCabinetCode(val)} options={cabinetOptions} placeholder="-- Pilih Lemari Karantina --" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -420,7 +420,7 @@ export default function WmsExecReceivingPage() {
                         <input value={defectReason} onChange={(e) => setDefectReason(e.target.value)} placeholder="Alasan Defect" className="w-full px-2 py-1.5 rounded-lg border bg-white" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">URL / Path Foto Bukti</label>
+                        <label className="block text-[11px] font-medium text-rose-900 mb-0.5">Foto Bukti (URL / Path)</label>
                         <input value={defectPhoto} onChange={(e) => setDefectPhoto(e.target.value)} placeholder="/uploads/qc/defect-01.jpg" className="w-full px-2 py-1.5 rounded-lg border bg-white font-mono" />
                       </div>
                     </div>
@@ -429,26 +429,26 @@ export default function WmsExecReceivingPage() {
 
                 {holdSerials.length > 0 && (
                   <div className="space-y-2 p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <div className="font-bold text-amber-900">Hold QC sampai Besok ({holdSerials.length} item) → Zona QC (WO-RSM)</div>
+                    <div className="font-bold text-amber-900">Hold QC sampai Besok ({holdSerials.length} keping) → Zona QC</div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Kode Box Hold QC (EMPTY)</label>
+                        <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Box Kosong (Hold QC)</label>
                         <AppSelect value={holdBoxCode} onValueChange={(val) => setHoldBoxCode(val)} options={emptyBoxOptions} placeholder="-- Pilih Box --" />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Segel QR Hold Baru (UNUSED)</label>
+                        <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Segel QR Hold Baru</label>
                         <AppSelect value={holdSealCode} onValueChange={(val) => setHoldSealCode(val)} options={unusedSealOptions} placeholder="-- Pilih Segel --" />
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Lemari Penyimpanan Zona QC</label>
+                      <label className="block text-[11px] font-medium text-amber-900 mb-0.5">Lemari Zona QC</label>
                       <AppSelect value={qcCabinetCode} onValueChange={(val) => setQcCabinetCode(val)} options={cabinetOptions} placeholder="-- Pilih Lemari Zona QC --" />
                     </div>
                   </div>
                 )}
 
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">
-                  Simpan Hasil QC &amp; Terbitkan WO Turunan
+                  Simpan Hasil QC
                 </button>
               </form>
 
@@ -465,9 +465,9 @@ export default function WmsExecReceivingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/resume', { woNumber: rsmWo, holdSealCode: rsmSeal }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-sky-700">Lanjut QC H+1 (WO-RSM — Buka Segel Hold)</h2>
+                <h2 className="text-sm font-bold text-sky-700">Lanjut QC H+1 (Buka Segel Hold)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Lanjut QC (WO-RSM Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Lanjut QC</label>
                   <AppSelect
                     value={rsmWo}
                     onValueChange={(val) => {
@@ -476,15 +476,15 @@ export default function WmsExecReceivingPage() {
                       if (found?.payload?.sealCode) setRsmSeal(found.payload.sealCode);
                     }}
                     options={wos.filter((w) => w.woType === 'WO_RSM').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
-                    placeholder="-- Pilih WO-RSM Aktif --"
+                    placeholder="-- Pilih WO Lanjut QC --"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Scan Segel Hold yang Akan Dibuka (VOID)</label>
-                  <input required value={rsmSeal} onChange={(e) => setRsmSeal(e.target.value.toUpperCase())} placeholder="Scan Segel Hold (HOLD_ACTIVE)" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                  <label className="block font-medium text-slate-600 mb-1">Segel Hold yang Dibuka</label>
+                  <input required value={rsmSeal} onChange={(e) => setRsmSeal(e.target.value.toUpperCase())} placeholder="Scan segel hold" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
                 <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 text-white font-bold">
-                  Buka Segel Hold &amp; Terbitkan WO-TQC Lanjutan
+                  Buka Segel Hold &amp; Lanjut QC
                 </button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RSM' && w.woNumber === rsmWo)} title="Detail WO-RSM" emptyText="Pilih WO-RSM aktif untuk melihat detail box hold yang akan dilanjutkan QC-nya." />
@@ -492,23 +492,23 @@ export default function WmsExecReceivingPage() {
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hold', { woNumber: hldWo, boxCode: hldBox, sealCode: hldSeal, serialNumbers: hldSerials.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-amber-700">Hold Manual (Jika Ada WO-HLD Khusus)</h2>
+                <h2 className="text-sm font-bold text-amber-700">Tahan QC Manual (Hold)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Hold (WO-HLD Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Hold</label>
                   <AppSelect
                     value={hldWo}
                     onValueChange={(val) => setHldWo(val)}
                     options={wos.filter((w) => w.woType === 'WO_HLD').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                    placeholder="-- Pilih WO-HLD Aktif --"
+                    placeholder="-- Pilih WO Hold --"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Kode Box Pending (EMPTY)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Box Kosong</label>
                     <AppSelect value={hldBox} onValueChange={(val) => setHldBox(val)} options={emptyBoxOptions} placeholder="-- Pilih Box --" />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Segel QR Hold (UNUSED)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Segel QR Hold</label>
                     <AppSelect value={hldSeal} onValueChange={(val) => setHldSeal(val)} options={unusedSealOptions} placeholder="-- Pilih Segel --" />
                   </div>
                 </div>
@@ -528,9 +528,9 @@ export default function WmsExecReceivingPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
               <div className="space-y-4">
                 <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/staging', { woNumber: stgWo, sealCode: stgSeal }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                  <h2 className="text-sm font-bold">WO-STG: Serah Terima Staging → Terbit WO-PTW</h2>
+                  <h2 className="text-sm font-bold">Serah Terima ke Staging</h2>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Staging (WO-STG Aktif)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Nomor WO Staging</label>
                     <AppSelect
                       value={stgWo}
                       onValueChange={(val) => {
@@ -539,23 +539,23 @@ export default function WmsExecReceivingPage() {
                         if (found?.payload?.sealCode) setStgSeal(found.payload.sealCode);
                       }}
                       options={wos.filter((w) => w.woType === 'WO_STG').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
-                      placeholder="-- Pilih WO-STG Aktif --"
+                      placeholder="-- Pilih WO Staging --"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Scan Segel QR Box</label>
+                    <label className="block font-medium text-slate-600 mb-1">Segel QR Box</label>
                     <input required value={stgSeal} onChange={(e) => setStgSeal(e.target.value.toUpperCase())} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                   </div>
-                  <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Konfirmasi Serah Terima</button>
+                  <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Terima ke Staging</button>
                 </form>
                 <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_STG' && w.woNumber === stgWo)} title="Detail WO-STG" emptyText="Pilih WO-STG aktif untuk melihat detail box & segel serah terima." />
               </div>
 
               <div className="space-y-4">
                 <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/quarantine', { woNumber: qrtWo, action: qrtAction, serialNumbers: qrtSerials.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                  <h2 className="text-sm font-bold text-rose-700">WO-QRT: Disposisi Karantina Defect</h2>
+                  <h2 className="text-sm font-bold text-rose-700">Tindak Lanjut Karantina Defect</h2>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Karantina (WO-QRT Aktif)</label>
+                    <label className="block font-medium text-slate-600 mb-1">Nomor WO Karantina</label>
                     <AppSelect
                       value={qrtWo}
                       onValueChange={(val) => {
@@ -564,18 +564,18 @@ export default function WmsExecReceivingPage() {
                         if (found?.payload?.defectSerials) setQrtSerials(found.payload.defectSerials.join('\n'));
                       }}
                       options={wos.filter((w) => w.woType === 'WO_QRT').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                      placeholder="-- Pilih WO-QRT Aktif --"
+                      placeholder="-- Pilih WO Karantina --"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-600 mb-1">Keputusan Disposisi Karantina</label>
+                    <label className="block font-medium text-slate-600 mb-1">Tindakan Karantina</label>
                     <AppSelect
                       isSearchable={false}
                       value={qrtAction}
                       onValueChange={(val) => setQrtAction(val)}
                       options={[
-                        { value: 'RETURN_VENDOR', label: 'Retur ke Produsen (Terbit SJ-RTR)' },
-                        { value: 'RE_QC', label: 'Re-QC (Auto-Spawn WO-TQC Baru)' },
+                        { value: 'RETURN_VENDOR', label: 'Retur ke Produsen (Terbitkan Surat Jalan)' },
+                        { value: 'RE_QC', label: 'Uji Kualitas Ulang (Re-QC)' },
                       ]}
                     />
                   </div>
@@ -583,7 +583,7 @@ export default function WmsExecReceivingPage() {
                     <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number Defect (1 per baris)</label>
                     <textarea rows={3} required value={qrtSerials} onChange={(e) => setQrtSerials(e.target.value)} placeholder="SN Defect" className="w-full px-3 py-2 rounded-xl border font-mono" />
                   </div>
-                  <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold">Simpan Disposisi Karantina</button>
+                  <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold">Simpan Tindak Lanjut</button>
                 </form>
                 <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_QRT' && w.woNumber === qrtWo)} title="Detail WO-QRT" emptyText="Pilih WO-QRT aktif untuk melihat detail barang defect." />
               </div>

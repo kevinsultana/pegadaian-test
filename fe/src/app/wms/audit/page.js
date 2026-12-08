@@ -15,7 +15,7 @@ export default function WmsAuditPage() {
       const res = await apiClient.get(`/wms/audit${sn ? `?serial=${encodeURIComponent(sn)}` : ''}`);
       setData(res.data || { auditTrails: [], items: [], seals: [] });
     } catch {
-      showToast.error('Gagal memuat Audit Trail');
+      showToast.error('Gagal memuat jejak audit');
     }
   };
 
@@ -30,19 +30,19 @@ export default function WmsAuditPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <FileText className="w-6 h-6 text-emerald-700" />
-              Jejak Audit &amp; Telusur
+              Jejak Audit
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Riwayat kronologis per keping emas, Work Order, segel QR, RFID, outlet, dan scanner.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Riwayat kronologis per keping emas, Work Order, segel QR, RFID, cabang, dan scanner.</p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
-            <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari Serial Number..." className="w-full sm:w-72 px-3 py-1.5 rounded-xl border font-mono bg-white" />
+            <input value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase())} placeholder="Cari nomor seri (Serial Number)..." className="w-full sm:w-72 px-3 py-1.5 rounded-xl border font-mono bg-white" />
             <button onClick={() => loadData(serial)} className="px-3.5 py-1.5 rounded-xl bg-emerald-700 text-white font-semibold inline-flex items-center gap-1"><Search className="w-3.5 h-3.5" /> Cari</button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           <div className="bg-white p-5 rounded-2xl border space-y-3 max-h-135 overflow-y-auto">
-            <h2 className="text-sm font-bold">Kronologi Keping Emas ({data.items?.length || 0})</h2>
+            <h2 className="text-sm font-bold">Riwayat Keping Emas ({data.items?.length || 0})</h2>
             {(data.items || []).map((it) => (
               <div key={it.id} className="p-3 rounded-xl border space-y-1.5">
                 <div className="flex justify-between">
@@ -63,7 +63,7 @@ export default function WmsAuditPage() {
           </div>
 
           <div className="bg-white p-5 rounded-2xl border space-y-2 max-h-135 overflow-y-auto">
-            <h2 className="text-sm font-bold">Log Aktivitas &amp; Segel Batal</h2>
+            <h2 className="text-sm font-bold">Log Aktivitas Sistem</h2>
             {(data.auditTrails || []).map((a) => (
               <div key={a.id} className="py-2 border-b border-slate-100 space-y-0.5">
                 <div className="flex justify-between">

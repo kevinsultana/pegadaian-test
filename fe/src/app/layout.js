@@ -18,8 +18,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: 'Pegadaian Smart Vault — Sistem Manajemen Khazanah Emas',
-  description: 'Sistem Manajemen Khazanah Emas Terintegrasi Vault Pusat & Hub Cabang PT Pegadaian',
+  title: 'Khazanah Emas Pegadaian — Sistem Manajemen Stok & Vault',
+  description: 'Sistem pengelolaan stok emas, khazanah Vault, dan Hub Cabang PT Pegadaian',
 };
 
 export default function RootLayout({ children }) {

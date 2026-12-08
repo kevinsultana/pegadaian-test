@@ -163,7 +163,7 @@ export default function WmsGrid2dPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Grid className="w-6 h-6 text-emerald-700" />
-              Peta Okupansi Lemari
+              Peta Lemari
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Daftar lemari per gudang dan zona beserta isi box bersegel QR dan keping RFID.

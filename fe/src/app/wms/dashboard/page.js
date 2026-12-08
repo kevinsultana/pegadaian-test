@@ -18,7 +18,7 @@ export default function WmsDashboardPage() {
       const res = await apiClient.get('/wms/dashboard');
       setData(res.data);
     } catch {
-      showToast.error('Gagal memuat dashboard WMS v4.0');
+      showToast.error('Gagal memuat dashboard');
     } finally {
       setLoading(false);
     }
@@ -37,10 +37,10 @@ export default function WmsDashboardPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <LayoutDashboard className="w-6 h-6 text-emerald-700" />
-              Dashboard Operasional
+              Dashboard
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pantauan PO terbuka, antrian Work Order aktif, stok Vault, In-Transit, dan Hub RFID.
+              Ringkasan pengadaan terbuka, Work Order aktif, stok Vault, dalam pengiriman, dan Hub cabang.
             </p>
           </div>
           <button onClick={loadData} className="px-3.5 py-2 rounded-xl border bg-white text-xs font-semibold flex items-center gap-1.5">
@@ -51,13 +51,13 @@ export default function WmsDashboardPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
           {[
             { label: 'PO Terbuka', val: s.openProcurementOrders ?? 0, cls: 'bg-sky-50 border-sky-200 text-sky-800' },
-            { label: 'WO Aktif', val: s.activeWorkOrders ?? 0, cls: 'bg-amber-50 border-amber-200 text-amber-800' },
-            { label: 'Vault COMPANY (Pcs)', val: s.vaultCompanyPcs ?? 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-            { label: 'Vault CUSTOMER (Pcs)', val: s.vaultCustomerPcs ?? 0, cls: 'bg-purple-50 border-purple-200 text-purple-800' },
-            { label: 'In-Transit WH 90 (Pcs)', val: s.inTransitPcs ?? 0, cls: 'bg-cyan-50 border-cyan-200 text-cyan-800' },
-            { label: 'Hub RFID WH 20 (Pcs)', val: s.inHubPcs ?? 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
+            { label: 'Work Order Aktif', val: s.activeWorkOrders ?? 0, cls: 'bg-amber-50 border-amber-200 text-amber-800' },
+            { label: 'Stok Perusahaan di Vault', val: s.vaultCompanyPcs ?? 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+            { label: 'Titipan Nasabah di Vault', val: s.vaultCustomerPcs ?? 0, cls: 'bg-purple-50 border-purple-200 text-purple-800' },
+            { label: 'Dalam Pengiriman', val: s.inTransitPcs ?? 0, cls: 'bg-cyan-50 border-cyan-200 text-cyan-800' },
+            { label: 'Stok di Hub Cabang', val: s.inHubPcs ?? 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
             { label: 'Hold & Karantina', val: s.holdOrDefectPcs ?? 0, cls: 'bg-rose-50 border-rose-200 text-rose-800' },
-            { label: 'Sudah Keluar', val: s.releasedPcs ?? 0, cls: 'bg-slate-100 border-slate-200 text-slate-700' },
+            { label: 'Sudah Diserahkan', val: s.releasedPcs ?? 0, cls: 'bg-slate-100 border-slate-200 text-slate-700' },
           ].map((c) => (
             <div key={c.label} className={`p-4 rounded-2xl border ${c.cls}`}>
               <div className="text-[11px] font-semibold">{c.label}</div>

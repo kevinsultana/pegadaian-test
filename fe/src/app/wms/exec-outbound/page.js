@@ -101,9 +101,9 @@ export default function WmsExecOutboundPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Truck className="w-6 h-6 text-emerald-700" />
-              Pengiriman, Hub &amp; Penjualan
+              Pengiriman &amp; Penjualan
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Transfer RFID ke Hub, penerimaan &amp; outbound Hub, penjualan Vault, penarikan nasabah, dan Surat Jalan.</p>
+            <p className="text-xs text-slate-500 mt-0.5">Kirim stok ke Hub, penerimaan &amp; penyerahan di Hub, penjualan Vault, penarikan nasabah, dan Surat Jalan.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {[
@@ -132,15 +132,15 @@ export default function WmsExecOutboundPage() {
               }}
               className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
             >
-              <h2 className="text-sm font-bold">WO-TRF: Unseal Box, Encode RFID 1-to-1 &amp; Kirim ke Hub Tujuan</h2>
+              <h2 className="text-sm font-bold">Kirim Stok Vault ke Hub</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Transfer (WO-TRF Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Transfer</label>
                   <AppSelect
                     value={trfForm.woNumber}
                     onValueChange={(val) => setTrfForm({ ...trfForm, woNumber: val })}
                     options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                    placeholder="-- Pilih WO-TRF Aktif --"
+                    placeholder="-- Pilih WO Transfer --"
                   />
                 </div>
                 <div>
@@ -183,9 +183,9 @@ export default function WmsExecOutboundPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-start">
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-receive', { woNumber: hubRcvWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-indigo-700">1. WO-RCV-{activeHubWh} (Bulk Read Hub)</h2>
+                <h2 className="text-sm font-bold text-indigo-700">1. Penerimaan Hub (Scan RFID)</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penerimaan Hub (WO-RCV-{activeHubWh})</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Penerimaan Hub</label>
                   <AppSelect
                     value={hubRcvWo}
                     onValueChange={(val) => setHubRcvWo(val)}
@@ -194,19 +194,19 @@ export default function WmsExecOutboundPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca Massal (1 per baris)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Terbaca (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Terima Bulk → Terbit WO-PTW-{activeHubWh}</button>
+                <button type="submit" className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold">Konfirmasi Terima di Hub</button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh && w.woNumber === hubRcvWo)} title={`Detail WO-RCV-${activeHubWh}`} emptyText={`Pilih WO-RCV-${activeHubWh} untuk melihat detail kiriman Hub.`} />
             </div>
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/putaway', { woNumber: hubPtwWo, cabinetQrOrCode: hubCab, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-emerald-700">2. WO-PTW-{activeHubWh} (Put-Away Lemari Hub)</h2>
+                <h2 className="text-sm font-bold text-emerald-700">2. Simpan ke Lemari Hub</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away Hub (WO-PTW-{activeHubWh})</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Put-Away Hub</label>
                   <AppSelect
                     value={hubPtwWo}
                     onValueChange={(val) => setHubPtwWo(val)}
@@ -224,19 +224,19 @@ export default function WmsExecOutboundPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC yang Disimpan (1 per baris)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Disimpan (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold">Simpan ke Lemari Hub (IN-HUB)</button>
+                <button type="submit" className="w-full py-2 rounded-xl bg-emerald-700 text-white font-bold">Simpan ke Lemari Hub</button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh && w.woNumber === hubPtwWo)} title={`Detail WO-PTW-${activeHubWh}`} emptyText={`Pilih WO-PTW-${activeHubWh} untuk melihat detail item put-away Hub.`} />
             </div>
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/hub-outbound', { woNumber: hubOutWo, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-rose-700">3. WO-OUT-{activeHubWh} (Outbound Hub)</h2>
+                <h2 className="text-sm font-bold text-rose-700">3. Penyerahan / Keluar Hub</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Outbound Hub (WO-OUT-{activeHubWh})</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Keluar Hub</label>
                   <AppSelect
                     value={hubOutWo}
                     onValueChange={(val) => setHubOutWo(val)}
@@ -245,10 +245,10 @@ export default function WmsExecOutboundPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Outbound (1 per baris)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Keluar (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold">Outbound Bulk &amp; Terbit SJ-OUT</button>
+                <button type="submit" className="w-full py-2 rounded-xl bg-rose-600 text-white font-bold">Serahkan &amp; Buat Surat Jalan</button>
               </form>
               <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_OUT' && w.whCode === activeHubWh && w.woNumber === hubOutWo)} title={`Detail WO-OUT-${activeHubWh}`} emptyText={`Pilih WO-OUT-${activeHubWh} untuk melihat detail barang outbound Hub.`} />
             </div>
@@ -259,47 +259,47 @@ export default function WmsExecOutboundPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs items-start">
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/vault-sale', { woNumber: slsWo, oldSealCode: slsSeal, releaseSerialNumbers: slsSerials.split(/[\n,]+/), remainingNewSealCode: slsRemSeal || undefined }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-emerald-700">WO-SLS-10: Penyerahan Penjualan Langsung Vault</h2>
+                <h2 className="text-sm font-bold text-emerald-700">Penyerahan Penjualan Langsung Vault</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penjualan (WO-SLS Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Penjualan</label>
                   <AppSelect
                     value={slsWo}
                     onValueChange={(val) => setSlsWo(val)}
                     options={wos.filter((w) => w.woType === 'WO_SLS').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.rootDocRef})` }))}
-                    placeholder="-- Pilih WO-SLS Aktif --"
+                    placeholder="-- Pilih WO Penjualan --"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Asal (SEAL-XXXX)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Segel Box Asal</label>
                   <input required value={slsSeal} onChange={(e) => setSlsSeal(e.target.value.toUpperCase())} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number yang Dijual (1 per baris)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number Terjual (1 per baris)</label>
                   <textarea rows={3} required value={slsSerials} onChange={(e) => setSlsSerials(e.target.value)} placeholder="SN-A500-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
                   <input value={slsRemSeal} onChange={(e) => setSlsRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0003 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Serahkan &amp; Terbit SJ-SLS-10</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Serahkan &amp; Buat Surat Jalan</button>
               </form>
-              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_SLS' && w.woNumber === slsWo)} title="Detail WO-SLS-10" emptyText="Pilih WO-SLS aktif untuk melihat detail penjualan langsung." />
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_SLS' && w.woNumber === slsWo)} title="Detail WO Penjualan" emptyText="Pilih WO penjualan aktif untuk melihat detail barang." />
             </div>
 
             <div className="space-y-4">
               <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/customer-withdraw', { woNumber: wdrWo, oldSealCode: wdrSeal, releaseSerialNumbers: wdrSerials.split(/[\n,]+/), remainingNewSealCode: wdrRemSeal || undefined }); }} className="bg-white p-5 rounded-2xl border space-y-3">
-                <h2 className="text-sm font-bold text-purple-700">WO-WDR: Penarikan Simpanan Customer</h2>
+                <h2 className="text-sm font-bold text-purple-700">Penarikan Simpanan Nasabah</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Penarikan (WO-WDR Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Penarikan</label>
                   <AppSelect
                     value={wdrWo}
                     onValueChange={(val) => setWdrWo(val)}
                     options={wos.filter((w) => w.woType === 'WO_WDR').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.rootDocRef})` }))}
-                    placeholder="-- Pilih WO-WDR Aktif --"
+                    placeholder="-- Pilih WO Penarikan --"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Scan Segel Box Customer</label>
+                  <label className="block font-medium text-slate-600 mb-1">Segel Box Nasabah</label>
                   <input required value={wdrSeal} onChange={(e) => setWdrSeal(e.target.value.toUpperCase())} placeholder="SEAL-0010" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
                 <div>
@@ -310,9 +310,9 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Sisa Box (Wajib jika parsial)</label>
                   <input value={wdrRemSeal} onChange={(e) => setWdrRemSeal(e.target.value.toUpperCase())} placeholder="SEAL-0011 (kosongkan jika habis)" className="w-full px-3 py-2 rounded-xl border font-mono" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Serahkan ke Customer &amp; Terbit SJ-WDR</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-purple-700 text-white font-bold">Serahkan ke Nasabah &amp; Buat Surat Jalan</button>
               </form>
-              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_WDR' && w.woNumber === wdrWo)} title="Detail WO-WDR" emptyText="Pilih WO-WDR aktif untuk melihat detail penarikan simpanan customer." />
+              <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_WDR' && w.woNumber === wdrWo)} title="Detail WO Penarikan" emptyText="Pilih WO penarikan aktif untuk melihat detail titipan nasabah." />
             </div>
           </div>
         )}
@@ -329,7 +329,7 @@ export default function WmsExecOutboundPage() {
                     <td className="px-4 py-3 font-mono font-bold text-emerald-700">{sj.sjNumber}</td>
                     <td className="px-4 py-3 font-mono">{sj.woNumber}</td>
                     <td className="px-4 py-3">{sj.origin} → {sj.destination}</td>
-                    <td className="px-4 py-3 font-bold">{sj.qty} pcs / {sj.totalGrams} g</td>
+                    <td className="px-4 py-3 font-bold">{sj.qty} keping / {sj.totalGrams} g</td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${sj.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                         {sj.status === 'COMPLETED' ? 'Selesai Diambil' : 'Menunggu Diambil'}

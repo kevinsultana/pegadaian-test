@@ -139,7 +139,7 @@ export default function WmsStockCardPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
-                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Belum ada mutasi Stock Card</td></tr>
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-400">Belum ada mutasi kartu stok.</td></tr>
               ) : rows.map((r) => (
                 <tr key={r.id}>
                   <td className="px-3 py-2 font-mono text-[10px]">{new Date(r.timestamp).toLocaleString('id-ID')}</td>

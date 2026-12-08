@@ -20,7 +20,7 @@ export default function HomePage() {
 
   return (
     <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
-      Mengalihkan ke halaman PoC...
+      Memuat aplikasi...
     </div>
   );
 }

@@ -243,7 +243,7 @@ export default function WmsOrdersAndWoCenterPage() {
               Order &amp; Work Order
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pengadaan Produsen (PO-GLD), Simpan/Ambil Nasabah (DEP/WDR-CST), Penjualan Vault (SO-VLT), dan Work Order.
+              Pengadaan produsen, transaksi simpan/ambil nasabah, penjualan Vault, dan Work Order.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -264,19 +264,19 @@ export default function WmsOrdersAndWoCenterPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {!isReadOnly && (
               <form onSubmit={handleCreateRootWo} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Plus className="w-4 h-4 text-emerald-700" /> Rilis Manual Root WO</h2>
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><Plus className="w-4 h-4 text-emerald-700" /> Buat Work Order Baru</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jenis Work Order (WO)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Jenis Work Order</label>
                   <AppSelect
                     value={rootWoForm.woType}
                     onValueChange={(val) => setRootWoForm({ ...rootWoForm, woType: val })}
                     options={[
-                      { value: 'WO_TOP', label: 'WO-TOP (Top-Up Box Eksisting)' },
-                      { value: 'WO_MOV', label: 'WO-MOV (Mutasi Antar-Lemari)' },
-                      { value: 'WO_TRF', label: 'WO-TRF (Transfer Vault 10 → Hub 20)' },
-                      { value: 'WO_OUT', label: 'WO-OUT (Outbound Hub 20)' },
+                      { value: 'WO_TOP', label: 'WO-TOP (Tambah Isi Box)' },
+                      { value: 'WO_MOV', label: 'WO-MOV (Pindah Antar-Lemari)' },
+                      { value: 'WO_TRF', label: 'WO-TRF (Transfer Vault ke Hub)' },
+                      { value: 'WO_OUT', label: 'WO-OUT (Pengeluaran Hub)' },
                       { value: 'WO_OPN', label: 'WO-OPN (Stock Opname Lemari)' },
-                      { value: 'WO_HLD', label: 'WO-HLD (Hold Cut-Off)' },
+                      { value: 'WO_HLD', label: 'WO-HLD (Tahan QC / Hold)' },
                     ]}
                   />
                 </div>
@@ -498,7 +498,7 @@ export default function WmsOrdersAndWoCenterPage() {
                   <label className="block font-medium text-slate-600 mb-1">Catatan Perintah</label>
                   <input placeholder="Catatan perintah (opsional)" value={rootWoForm.notes} onChange={(e) => setRootWoForm({ ...rootWoForm, notes: e.target.value })} className="w-full px-3 py-2 rounded-xl border" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Terbitkan Work Order</button>
+                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Buat Work Order</button>
               </form>
             )}
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
@@ -628,21 +628,21 @@ export default function WmsOrdersAndWoCenterPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {!isReadOnly && (
               <form onSubmit={handleCreateCustOrder} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold">Order Simpan / Ambil Customer</h2>
+                <h2 className="text-sm font-bold">Order Simpan / Ambil Nasabah</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jenis Transaksi Customer</label>
+                  <label className="block font-medium text-slate-600 mb-1">Jenis Transaksi</label>
                   <AppSelect
                     isSearchable={false}
                     value={custForm.orderType}
                     onValueChange={(val) => setCustForm({ ...custForm, orderType: val })}
                     options={[
-                      { value: 'DEPOSIT', label: 'DEP-CST (Simpan / Titip Emas)' },
-                      { value: 'WITHDRAWAL', label: 'WDR-CST (Ambil / Tarik Emas)' },
+                      { value: 'DEPOSIT', label: 'Simpan / Titip Emas (DEP-CST)' },
+                      { value: 'WITHDRAWAL', label: 'Ambil / Tarik Emas (WDR-CST)' },
                     ]}
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nama Customer / Nasabah</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nama Nasabah</label>
                   <AppSelect
                     value={custForm.customerId}
                     onValueChange={(val) => setCustForm({ ...custForm, customerId: val })}
@@ -686,7 +686,7 @@ export default function WmsOrdersAndWoCenterPage() {
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr><th className="px-4 py-3">No. Dokumen</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Jenis</th><th className="px-4 py-3">Detail</th><th className="px-4 py-3">Status</th></tr>
+                  <tr><th className="px-4 py-3">No. Dokumen</th><th className="px-4 py-3">Nasabah</th><th className="px-4 py-3">Jenis</th><th className="px-4 py-3">Detail</th><th className="px-4 py-3">Status</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {custOrders.map((o) => (
@@ -708,10 +708,10 @@ export default function WmsOrdersAndWoCenterPage() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {!isReadOnly && (
               <form onSubmit={handleCreateSale} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold">Penjualan Langsung Vault (SO-VLT-10)</h2>
-                <p className="text-[11px] text-emerald-700 font-semibold">Hanya menampilkan stok COMPANY di Vault 10 (CUSTOMER terblokir).</p>
+                <h2 className="text-sm font-bold">Penjualan Langsung Vault</h2>
+                <p className="text-[11px] text-emerald-700 font-semibold">Hanya menampilkan stok perusahaan di Vault (titipan nasabah dikecualikan).</p>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Customer Pembeli</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nasabah Pembeli</label>
                   <AppSelect
                     value={saleForm.customerId}
                     onValueChange={(val) => setSaleForm({ ...saleForm, customerId: val })}
@@ -736,7 +736,7 @@ export default function WmsOrdersAndWoCenterPage() {
             <div className="lg:col-span-2 bg-white rounded-2xl border overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
-                  <tr><th className="px-4 py-3">No. SO</th><th className="px-4 py-3">Pembeli</th><th className="px-4 py-3">Serial Reserved</th><th className="px-4 py-3">Bayar</th><th className="px-4 py-3 text-right">Aksi</th></tr>
+                  <tr><th className="px-4 py-3">No. SO</th><th className="px-4 py-3">Pembeli</th><th className="px-4 py-3">Serial Terpilih</th><th className="px-4 py-3">Pembayaran</th><th className="px-4 py-3 text-right">Aksi</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {sales.map((s) => (
@@ -764,7 +764,7 @@ export default function WmsOrdersAndWoCenterPage() {
           <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 text-xs">
               <div className="flex justify-between items-center border-b pb-2">
-                <span className="font-bold text-sm">Lembar Perintah Kerja (WMS-PGD v4.0)</span>
+                <span className="font-bold text-sm">Lembar Work Order</span>
                 <button onClick={() => setPrintWo(null)}><X className="w-4 h-4" /></button>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 border space-y-1.5 font-mono">

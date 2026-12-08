@@ -200,9 +200,9 @@ export default function WmsExecCustodianPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Layers className="w-6 h-6 text-emerald-700" />
-              Penyimpanan &amp; Mutasi Vault
+              Penyimpanan Vault
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Put-away box bersegel, tambah isi box, dan mutasi antar-lemari (mendukung mode offline).</p>
+            <p className="text-xs text-slate-500 mt-0.5">Simpan box bersegel ke lemari, tambah isi box, atau pindah lemari (mendukung mode offline).</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
@@ -211,11 +211,11 @@ export default function WmsExecCustodianPage() {
               className={`px-3 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 border ${offlineMode ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-emerald-700 border-emerald-300'}`}
             >
               {offlineMode ? <WifiOff className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
-              {offlineMode ? 'Mode Offline Vault AKTIF' : 'Mode Online'}
+              {offlineMode ? 'Mode Offline Aktif' : 'Mode Online'}
             </button>
             {queue.length > 0 && (
               <button type="button" onClick={handleSyncOffline} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold inline-flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5" /> Sync FIFO ({queue.length})
+                <RefreshCw className="w-3.5 h-3.5" /> Kirim Antrian Offline ({queue.length})
               </button>
             )}
           </div>
@@ -236,14 +236,14 @@ export default function WmsExecCustodianPage() {
         {tab === 'PTW' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <form onSubmit={handlePutaway} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-              <h2 className="text-sm font-bold">WO-PTW: Put-Away Box Bersegel ke Lemari Vault</h2>
+              <h2 className="text-sm font-bold">Simpan Box Bersegel ke Lemari</h2>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Put-Away (WO-PTW Aktif)</label>
+                <label className="block font-medium text-slate-600 mb-1">Nomor WO Put-Away</label>
                 <AppSelect
                   value={ptwForm.woNumber}
                   onValueChange={(val) => setPtwForm({ ...ptwForm, woNumber: val })}
                   options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeWh).map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
-                  placeholder="-- Pilih WO-PTW Vault --"
+                  placeholder="-- Pilih WO Put-Away --"
                 />
               </div>
               <div>
@@ -301,23 +301,23 @@ export default function WmsExecCustodianPage() {
         {tab === 'TOP' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <form onSubmit={handleTopup} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-              <h2 className="text-sm font-bold">WO-TOP: Top-Up Box Eksisting (Unseal VOID → Re-Seal Baru)</h2>
+              <h2 className="text-sm font-bold">Tambah Isi Box (Ganti Segel Baru)</h2>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Top-Up (WO-TOP Aktif)</label>
+                <label className="block font-medium text-slate-600 mb-1">Nomor WO Top-Up</label>
                 <AppSelect
                   value={topForm.woNumber}
                   onValueChange={(val) => setTopForm({ ...topForm, woNumber: val })}
                   options={wos.filter((w) => w.woType === 'WO_TOP').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                  placeholder="-- Pilih WO-TOP Aktif --"
+                  placeholder="-- Pilih WO Top-Up --"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Scan Segel Lama Aktif (Akan Di-VOID)</label>
+                <label className="block font-medium text-slate-600 mb-1">Segel Lama Aktif (Akan Dibuka)</label>
                 <AppSelect
                   value={topForm.oldSealCode}
                   onValueChange={(val) => setTopForm({ ...topForm, oldSealCode: val })}
                   options={seals.filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
-                  placeholder="-- Pilih Segel Lama Aktif --"
+                  placeholder="-- Pilih Segel Lama --"
                 />
               </div>
               <div>
@@ -325,7 +325,7 @@ export default function WmsExecCustodianPage() {
                 <textarea rows={3} required value={topForm.addedText} onChange={(e) => setTopForm({ ...topForm, addedText: e.target.value })} placeholder="SN-A500-0006" className="w-full px-3 py-2 rounded-xl border font-mono" />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Scan Segel QR Baru (UNUSED)</label>
+                <label className="block font-medium text-slate-600 mb-1">Segel QR Baru Tersedia</label>
                 <AppSelect
                   value={topForm.newSealCode}
                   onValueChange={(val) => setTopForm({ ...topForm, newSealCode: val })}
@@ -333,7 +333,7 @@ export default function WmsExecCustodianPage() {
                   placeholder="-- Pilih Segel Baru --"
                 />
               </div>
-              <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold">Unseal Segel Lama &amp; Aktivasi Segel Baru</button>
+              <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold">Simpan &amp; Pasang Segel Baru</button>
             </form>
             <WoDetailPanel
               wo={wos.find((w) => w.woType === 'WO_TOP' && w.woNumber === topForm.woNumber)}
@@ -355,9 +355,9 @@ export default function WmsExecCustodianPage() {
           return (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               <form onSubmit={handleMove} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                <h2 className="text-sm font-bold">WO-MOV: Mutasi Antar-Lemari (Penuh / Per Keping)</h2>
+                <h2 className="text-sm font-bold">Pindah Antar-Lemari / Gabung Box</h2>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Nomor Perintah Mutasi (WO-MOV Aktif)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Nomor WO Mutasi</label>
                   <AppSelect
                     value={movForm.woNumber}
                     onValueChange={(val) => {
@@ -366,18 +366,18 @@ export default function WmsExecCustodianPage() {
                       else setMovForm({ ...movForm, woNumber: val });
                     }}
                     options={wos.filter((w) => w.woType === 'WO_MOV').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.sourceBoxCode || '-'} → ${w.payload?.targetBoxCode || w.targetCabinetCode || '-'})` }))}
-                    placeholder="-- Pilih WO-MOV Aktif --"
+                    placeholder="-- Pilih WO Mutasi --"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Metode Mutasi</label>
+                  <label className="block font-medium text-slate-600 mb-1">Metode Pindah</label>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'FULL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'FULL' ? 'bg-sky-600 text-white' : ''}`}>Penuh (Tanpa Rusak Segel)</button>
+                    <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'FULL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'FULL' ? 'bg-sky-600 text-white' : ''}`}>Pindah Box Utuh</button>
                     <button type="button" onClick={() => setMovForm({ ...movForm, mode: 'PARTIAL' })} className={`flex-1 py-2 rounded-xl border font-bold ${movForm.mode === 'PARTIAL' ? 'bg-amber-600 text-white' : ''}`}>Per Keping / Gabung Box</button>
                   </div>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Segel QR Box Sumber (Akan Di-VOID jika Per Keping)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Segel QR Box Asal</label>
                   <AppSelect
                     value={movForm.sealCode}
                     onValueChange={(val) => setMovForm({ ...movForm, sealCode: val })}
@@ -390,8 +390,8 @@ export default function WmsExecCustodianPage() {
                     <div>
                       <label className="block font-medium text-slate-600 mb-1">Tujuan Pengemasan</label>
                       <div className="flex gap-2">
-                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'EXISTING_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'EXISTING_BOX' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white'}`}>Gabung Box Eksisting</button>
-                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'NEW_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'NEW_BOX' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white'}`}>Box Baru / Pakai Ulang</button>
+                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'EXISTING_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'EXISTING_BOX' ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white'}`}>Gabung ke Box Lain</button>
+                        <button type="button" onClick={() => setMovForm({ ...movForm, targetType: 'NEW_BOX' })} className={`flex-1 py-1.5 rounded-xl border font-semibold ${movForm.targetType === 'NEW_BOX' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white'}`}>Pakai Box Kosong</button>
                       </div>
                     </div>
                     {movForm.targetType === 'NEW_BOX' && (

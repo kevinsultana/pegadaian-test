@@ -139,8 +139,8 @@ export default function LoginPage() {
               <ShieldCheck className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900 leading-tight">Pegadaian Smart Vault WMS</h1>
-              <p className="text-xs text-slate-500">Multi-Outlet &amp; Registered Scanner Control • v4.0</p>
+              <h1 className="text-lg font-bold text-slate-900 leading-tight">Khazanah Emas Pegadaian</h1>
+              <p className="text-xs text-slate-500">Masuk dengan akun, cabang, dan perangkat scanner</p>
             </div>
           </div>
 
@@ -178,7 +178,7 @@ export default function LoginPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                  <Building2 className="w-3.5 h-3.5" /> Outlet Login
+                  <Building2 className="w-3.5 h-3.5" /> Cabang / Outlet
                 </label>
                 <AppSelect
                   value={outletCode}
@@ -204,7 +204,7 @@ export default function LoginPage() {
               className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60 shadow-lg shadow-emerald-700/20"
             >
               <LogIn className="w-4 h-4" />
-              {submitting ? 'Memverifikasi Outlet & Scanner...' : 'Masuk ke Sistem WMS'}
+              {submitting ? 'Memeriksa akses...' : 'Masuk'}
             </button>
           </form>
         </div>
@@ -212,7 +212,7 @@ export default function LoginPage() {
         <div className="md:col-span-2 bg-slate-50 border-t md:border-t-0 md:border-l border-slate-200 p-6 flex flex-col justify-between">
           <div>
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-              Akun Demo &amp; Perangkat Terkunci
+              Akun Demo
             </h2>
             <div className="space-y-1.5">
               {DEMO_ACCOUNTS.map((acc) => (

@@ -104,7 +104,7 @@ export function AuthProvider({ children }) {
         localStorage.setItem('pegadaian_user', JSON.stringify(res.data));
         if (res.data.outletCode) localStorage.setItem('pegadaian_outlet_code', res.data.outletCode);
         if (res.data.scannerId) localStorage.setItem('pegadaian_scanner_id', res.data.scannerId);
-        showToast.success(`Konteks aktif: ${res.data.outletCode} (${res.data.scannerId})`);
+        showToast.success(`Cabang aktif: ${res.data.outletCode} (${res.data.scannerId})`);
         router.refresh();
         return { success: true, user: res.data };
       }
