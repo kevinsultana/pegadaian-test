@@ -18,6 +18,8 @@ function handleErr(res, err, fallbackMsg) {
   return sendError(res, err.message || fallbackMsg, err.statusCode || 500);
 }
 
+const CUSTODIAN_ALLOWED_ZONES = ['V', 'H'];
+
 function assertOutletWarehouseMatch(req, targetWhCode, contextLabel = 'Work Order') {
   if (!req.isAllOutlets && req.user?.role !== 'SUPER_ADMIN' && req.warehouseCode && targetWhCode && String(targetWhCode) !== String(req.warehouseCode)) {
     throw Object.assign(
@@ -25,6 +27,41 @@ function assertOutletWarehouseMatch(req, targetWhCode, contextLabel = 'Work Orde
       { statusCode: 403 }
     );
   }
+}
+
+function assertCustodianSingleOutlet(req, targetWhCode, contextLabel = 'Aksi Custodian') {
+  if (req.isAllOutlets || !req.warehouseCode) {
+    throw Object.assign(
+      new Error(`Mode Semua Outlet (ALL) aktif. Silakan pilih 1 cabang/outlet spesifik di Top Bar sebelum eksekusi ${contextLabel}.`),
+      { statusCode: 403 }
+    );
+  }
+  if (targetWhCode && String(targetWhCode) !== String(req.warehouseCode)) {
+    throw Object.assign(
+      new Error(`${contextLabel} milik Gudang WH ${targetWhCode}, sedangkan sesi aktif terkunci di ${req.outletCode} (WH ${req.warehouseCode})`),
+      { statusCode: 403 }
+    );
+  }
+}
+
+function assertVaultOrHubCabinet(cab, actionLabel = 'Operasi Custodian') {
+  if (!cab || !CUSTODIAN_ALLOWED_ZONES.includes(cab.zoneType)) {
+    throw Object.assign(
+      new Error(`Ditolak Zona Lemari: ${cab?.code || '-'} berada di zona ${cab?.zoneType || '-'}, ${actionLabel} hanya mengizinkan lemari zona Vault (V) atau Hub (H)`),
+      { statusCode: 400 }
+    );
+  }
+}
+
+function assertCustodianSourceBox(req, box, wo, actionLabel = 'Operasi Custodian') {
+  if (!box || box.status !== 'IN_VAULT' || !box.cabinet) {
+    throw Object.assign(
+      new Error(`Ditolak: Box ${box?.boxCode || '-'} (${box?.status || 'UNKNOWN'}) belum tersimpan di dalam lemari zona Vault/Hub untuk ${actionLabel}`),
+      { statusCode: 400 }
+    );
+  }
+  assertVaultOrHubCabinet(box.cabinet, actionLabel);
+  assertCustodianSingleOutlet(req, box.cabinet.warehouseCode || wo?.whCode, `Box ${box.boxCode}`);
 }
 
 async function createDeliveryNoteTx(tx, {
@@ -910,7 +947,11 @@ const execPutaway = async (req, res) => {
       const cab = await tx.cabinet.findFirst({ where: { OR: [{ code: cabKey }, { qrCode: cabKey }] }, include: { location: true } });
       if (!cab) throw Object.assign(new Error(`Lemari ${cabKey} tidak ditemukan`), { statusCode: 404 });
 
-      assertOutletWarehouseMatch(req, cab.warehouseCode || wo.whCode, `Lemari ${cab.code}`);
+      assertCustodianSingleOutlet(req, cab.warehouseCode || wo.whCode, `Put-Away ke Lemari ${cab.code}`);
+      if (wo.whCode && cab.warehouseCode && String(wo.whCode) !== String(cab.warehouseCode)) {
+        throw Object.assign(new Error(`Lemari ${cab.code} (WH ${cab.warehouseCode}) tidak sesuai dengan Gudang WO ${wo.woNumber} (WH ${wo.whCode})`), { statusCode: 400 });
+      }
+      assertVaultOrHubCabinet(cab, 'Put-Away');
 
       // HUB RFID PUTAWAY (WH != 10 / HUB)
       if (cab.location?.type === 'HUB' || (cab.warehouseCode && cab.warehouseCode !== '10') || (wo.whCode && wo.whCode !== '10')) {
@@ -987,6 +1028,12 @@ const execPutaway = async (req, res) => {
         throw Object.assign(new Error(`Segel ${sCode} tidak aktif (${seal?.status || 'NOT_FOUND'})`), { statusCode: 400 });
       }
       const box = seal.box;
+      if (box.outletCode && box.outletCode !== 'OUTLET-VAULT' && box.outletCode !== vaultOutletCode) {
+        throw Object.assign(
+          new Error(`Box ${box.boxCode} terdaftar milik outlet ${box.outletCode}, bukan ${vaultOutletCode}`),
+          { statusCode: 403 }
+        );
+      }
       if (!isCabinetRuleAllowed(cab, box.brandCode, box.weightGrams)) {
         throw Object.assign(
           new Error(`Ditolak Filter Lemari (UC-02): ${cab.code} hanya mengizinkan ${JSON.stringify(cab.allowedRules)}, tidak cocok untuk Merk ${box.brandCode} ${box.weightGrams}g`),
@@ -1059,7 +1106,10 @@ const execTopupBox = async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_TOP']);
-      const oldSeal = await tx.qrSeal.findUnique({ where: { sealCode: oldCode }, include: { box: { include: { items: true, cabinet: true } } } });
+      const oldSeal = await tx.qrSeal.findUnique({
+        where: { sealCode: oldCode },
+        include: { box: { include: { items: true, cabinet: { include: { location: true } } } } },
+      });
       if (!oldSeal || oldSeal.status !== 'ACTIVE' || !oldSeal.box) {
         throw Object.assign(new Error(`Segel lama ${oldCode} tidak aktif`), { statusCode: 400 });
       }
@@ -1069,10 +1119,16 @@ const execTopupBox = async (req, res) => {
       }
 
       const box = oldSeal.box;
+      assertCustodianSourceBox(req, box, wo, 'Top-Up Box');
       const prod = await tx.product.findUnique({ where: { code: box.brandCode } });
       const targetCab = cabinetQrOrCode
-        ? await tx.cabinet.findFirst({ where: { OR: [{ code: cabinetQrOrCode }, { qrCode: cabinetQrOrCode }] } })
+        ? await tx.cabinet.findFirst({ where: { OR: [{ code: cabinetQrOrCode }, { qrCode: cabinetQrOrCode }] }, include: { location: true } })
         : box.cabinet;
+      if (!targetCab) throw Object.assign(new Error(`Lemari tujuan ${cabinetQrOrCode || '-'} tidak ditemukan`), { statusCode: 404 });
+      assertVaultOrHubCabinet(targetCab, 'Top-Up Box');
+      assertCustodianSingleOutlet(req, targetCab.warehouseCode || wo.whCode, `Top-Up Box ${box.boxCode}`);
+      const activeOutlet = targetCab.location?.code || box.outletCode || req.outletCode || 'OUTLET-VAULT';
+      const activeWh = targetCab.warehouseCode || wo.whCode || req.warehouseCode || '10';
 
       await tx.qrSeal.update({
         where: { id: oldSeal.id },
@@ -1085,7 +1141,7 @@ const execTopupBox = async (req, res) => {
 
       await tx.vaultBox.update({
         where: { id: box.id },
-        data: { activeSealId: newSeal.id, status: targetCab ? 'IN_VAULT' : 'SEALED', cabinetId: targetCab?.id || null },
+        data: { activeSealId: newSeal.id, status: 'IN_VAULT', outletCode: activeOutlet, cabinetId: targetCab.id },
       });
 
       for (const sn of addedSns) {
@@ -1097,10 +1153,10 @@ const execTopupBox = async (req, res) => {
             weight: box.weightGrams,
             ownershipType: box.ownershipType,
             customerId: box.customerId,
-            currentStatus: targetCab ? 'IN_VAULT' : 'IN_BOX',
-            outletCode: 'OUTLET-VAULT',
+            currentStatus: 'IN_VAULT',
+            outletCode: activeOutlet,
             boxId: box.id,
-            cabinetId: targetCab?.id || null,
+            cabinetId: targetCab.id,
           },
         });
         await tx.itemHistory.create({
@@ -1110,11 +1166,11 @@ const execTopupBox = async (req, res) => {
             event: 'TOPUP_BOX_ADDED',
             actor: req.user.username,
             actorRole: req.user.role,
-            outletCode: 'OUTLET-VAULT',
+            outletCode: activeOutlet,
             scannerId: req.scannerId,
             boxCode: box.boxCode,
             sealCode: newCode,
-            cabinetCode: targetCab?.code || null,
+            cabinetCode: targetCab.code,
             details: `Top-up ke ${box.boxCode} (${oldCode} VOID -> ${newCode})`,
           },
         });
@@ -1126,8 +1182,8 @@ const execTopupBox = async (req, res) => {
         sealOrRfid: newCode,
         ownershipType: box.ownershipType,
         customerId: box.customerId,
-        whCode: '10',
-        cabinetCode: targetCab?.code || null,
+        whCode: activeWh,
+        cabinetCode: targetCab.code,
         brandCode: box.brandCode,
         weightPerPcs: box.weightGrams,
         mutationType: 'TOPUP_IN',
@@ -1168,24 +1224,31 @@ const execMoveBox = async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_MOV']);
-      const seal = await tx.qrSeal.findUnique({ where: { sealCode: sCode }, include: { box: { include: { items: true } } } });
+      const seal = await tx.qrSeal.findUnique({
+        where: { sealCode: sCode },
+        include: { box: { include: { items: true, cabinet: { include: { location: true } } } } },
+      });
       if (!seal || seal.status !== 'ACTIVE' || !seal.box) {
         throw Object.assign(new Error(`Segel ${sCode} tidak aktif`), { statusCode: 400 });
       }
       const box = seal.box;
+      assertCustodianSourceBox(req, box, wo, 'Mutasi Lemari');
 
       if (mode === 'FULL') {
         if (!dstKey) throw Object.assign(new Error('Lemari tujuan wajib dipilih'), { statusCode: 400 });
-        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] } });
+        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] }, include: { location: true } });
         if (!dstCab) throw Object.assign(new Error(`Lemari tujuan ${dstKey} tidak ditemukan`), { statusCode: 404 });
+        assertVaultOrHubCabinet(dstCab, 'Mutasi Lemari');
+        assertCustodianSingleOutlet(req, dstCab.warehouseCode || wo.whCode, `Lemari tujuan ${dstCab.code}`);
         if (!isCabinetRuleAllowed(dstCab, box.brandCode, box.weightGrams)) {
           throw Object.assign(new Error(`Ditolak Filter Lemari: ${dstCab.code} tidak mengizinkan Merk ${box.brandCode} ${box.weightGrams}g`), { statusCode: 400 });
         }
 
+        const activeOutlet = dstCab.location?.code || box.outletCode || req.outletCode || 'OUTLET-VAULT';
         const slot = await allocateCabinetBin(tx, dstCab.id, level, binCode, box.id);
-        await tx.vaultBox.update({ where: { id: box.id }, data: { cabinetId: dstCab.id, status: 'IN_VAULT' } });
+        await tx.vaultBox.update({ where: { id: box.id }, data: { cabinetId: dstCab.id, status: 'IN_VAULT', outletCode: activeOutlet } });
         await setBoxBinPosition(tx, box.id, slot.level, slot.binCode);
-        await tx.item.updateMany({ where: { boxId: box.id }, data: { cabinetId: dstCab.id, currentStatus: 'IN_VAULT' } });
+        await tx.item.updateMany({ where: { boxId: box.id }, data: { cabinetId: dstCab.id, currentStatus: 'IN_VAULT', outletCode: activeOutlet } });
         if (box.items.length > 0) {
           await tx.itemHistory.createMany({
             data: box.items.map((it) => ({
@@ -1194,7 +1257,7 @@ const execMoveBox = async (req, res) => {
               event: 'MUTATE_FULL_BOX',
               actor: req.user.username,
               actorRole: req.user.role,
-              outletCode: 'OUTLET-VAULT',
+              outletCode: activeOutlet,
               scannerId: req.scannerId,
               boxCode: box.boxCode,
               sealCode: sCode,
@@ -1248,14 +1311,15 @@ const execMoveBox = async (req, res) => {
         const existingTarget = await tx.vaultBox.findUnique({
           where: { boxCode: tgtBox },
           include: {
-            cabinet: true,
+            cabinet: { include: { location: true } },
             items: true,
             seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } },
           },
         });
-        if (!existingTarget || existingTarget.status === 'EMPTY') {
-          throw Object.assign(new Error(`Box tujuan ${tgtBox} tidak aktif ditemukan untuk penggabungan`), { statusCode: 404 });
+        if (!existingTarget || existingTarget.status !== 'IN_VAULT') {
+          throw Object.assign(new Error(`Box tujuan ${tgtBox} tidak berstatus tersimpan di brankas (IN_VAULT) untuk penggabungan`), { statusCode: 404 });
         }
+        assertCustodianSourceBox(req, existingTarget, wo, 'Penggabungan Box');
         if (
           existingTarget.brandCode !== box.brandCode ||
           Number(existingTarget.weightGrams) !== Number(box.weightGrams) ||
@@ -1268,9 +1332,6 @@ const execMoveBox = async (req, res) => {
             ),
             { statusCode: 400 }
           );
-        }
-        if (!existingTarget.cabinet) {
-          throw Object.assign(new Error(`Box tujuan ${tgtBox} belum berada di lemari manapun`), { statusCode: 400 });
         }
         finalCabinet = existingTarget.cabinet;
 
@@ -1294,8 +1355,10 @@ const execMoveBox = async (req, res) => {
       } else {
         // NEW_BOX (atau pakai ulang boxCode yang sebelumnya berstatus EMPTY)
         if (!dstKey) throw Object.assign(new Error('Lemari tujuan wajib dipilih'), { statusCode: 400 });
-        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] } });
+        const dstCab = await tx.cabinet.findFirst({ where: { OR: [{ code: dstKey }, { qrCode: dstKey }] }, include: { location: true } });
         if (!dstCab) throw Object.assign(new Error(`Lemari tujuan ${dstKey} tidak ditemukan`), { statusCode: 404 });
+        assertVaultOrHubCabinet(dstCab, 'Mutasi Lemari');
+        assertCustodianSingleOutlet(req, dstCab.warehouseCode || wo.whCode, `Lemari tujuan ${dstCab.code}`);
         if (!isCabinetRuleAllowed(dstCab, box.brandCode, box.weightGrams)) {
           throw Object.assign(new Error(`Ditolak Filter Lemari: ${dstCab.code} tidak mengizinkan Merk ${box.brandCode} ${box.weightGrams}g`), { statusCode: 400 });
         }
@@ -1304,6 +1367,10 @@ const execMoveBox = async (req, res) => {
         const existingByCode = await tx.vaultBox.findUnique({ where: { boxCode: tgtBox } });
         if (existingByCode && existingByCode.status !== 'EMPTY') {
           throw Object.assign(new Error(`Kode box ${tgtBox} masih aktif digunakan (${existingByCode.status}). Pilih mode Gabung Box Eksisting atau pakai kode box lain.`), { statusCode: 409 });
+        }
+        const dstOutlet = dstCab.location?.code || req.outletCode || 'OUTLET-VAULT';
+        if (existingByCode && existingByCode.outletCode && existingByCode.outletCode !== 'OUTLET-VAULT' && existingByCode.outletCode !== dstOutlet) {
+          throw Object.assign(new Error(`Box kosong ${tgtBox} terdaftar milik outlet ${existingByCode.outletCode}, bukan ${dstOutlet}`), { statusCode: 403 });
         }
 
         const newTgtSeal = tCheck

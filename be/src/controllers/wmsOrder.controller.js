@@ -149,8 +149,13 @@ const withDbRetry = async (fn, retries = 2) => {
   throw lastErr;
 };
 
+const CUSTODIAN_ZONES = ['V', 'H'];
+
 const listMasterBundle = async (req, res) => {
   try {
+    const scope = String(req.query.scope || '').toLowerCase();
+    const isCustodianScope = scope === 'custodian';
+
     const data = await withDbRetry(async () => {
       await ensureAllMasterDefaults();
 
@@ -170,23 +175,77 @@ const listMasterBundle = async (req, res) => {
         FROM "zone_types"
         ORDER BY "code" ASC
       `;
-      const cabinets = await prisma.cabinet.findMany({
-        include: {
-          location: true,
-          boxes: { include: { items: true, seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } } } },
-          items: { where: { currentStatus: 'IN_HUB' } },
-        },
-        orderBy: { code: 'asc' },
-      });
-      const seals = await prisma.qrSeal.findMany({ orderBy: { sealCode: 'asc' } });
-      const boxes = await prisma.vaultBox.findMany({
-        include: {
-          cabinet: true,
-          seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } },
-          _count: { select: { items: true } },
-        },
-        orderBy: { boxCode: 'asc' },
-      });
+
+      const blockAllViewCustodian = isCustodianScope && (req.isAllOutlets || !req.warehouseCode);
+      const allowedEmptyOutlets = Array.from(new Set([req.outletCode, 'OUTLET-VAULT'].filter(Boolean)));
+      const custodianVaultCabinetFilter = {
+        warehouseCode: req.warehouseCode,
+        zoneType: { in: CUSTODIAN_ZONES },
+      };
+
+      const cabinets = blockAllViewCustodian
+        ? []
+        : await prisma.cabinet.findMany({
+            where: isCustodianScope ? custodianVaultCabinetFilter : undefined,
+            include: {
+              location: true,
+              boxes: { include: { items: true, seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } } } },
+              items: { where: { currentStatus: 'IN_HUB' } },
+            },
+            orderBy: { code: 'asc' },
+          });
+
+      const seals = blockAllViewCustodian
+        ? []
+        : await prisma.qrSeal.findMany({
+            where: isCustodianScope
+              ? {
+                  OR: [
+                    { status: 'UNUSED' },
+                    {
+                      status: 'ACTIVE',
+                      box: {
+                        status: 'IN_VAULT',
+                        cabinet: custodianVaultCabinetFilter,
+                      },
+                    },
+                  ],
+                }
+              : undefined,
+            include: {
+              box: {
+                include: {
+                  cabinet: { include: { location: true } },
+                },
+              },
+            },
+            orderBy: { sealCode: 'asc' },
+          });
+
+      const boxes = blockAllViewCustodian
+        ? []
+        : await prisma.vaultBox.findMany({
+            where: isCustodianScope
+              ? {
+                  OR: [
+                    {
+                      status: 'IN_VAULT',
+                      cabinet: custodianVaultCabinetFilter,
+                    },
+                    {
+                      status: 'EMPTY',
+                      outletCode: { in: allowedEmptyOutlets },
+                    },
+                  ],
+                }
+              : undefined,
+            include: {
+              cabinet: { include: { location: true } },
+              seals: { where: { status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } },
+              _count: { select: { items: true } },
+            },
+            orderBy: { boxCode: 'asc' },
+          });
       const rfidTags = await prisma.rfidTagPool.findMany({
         include: { assignedItem: true, location: true },
         orderBy: { epc: 'asc' },

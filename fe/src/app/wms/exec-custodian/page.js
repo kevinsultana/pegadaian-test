@@ -8,11 +8,14 @@ import { showToast, confirmAction } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
 import { getOfflineQueue, enqueueOfflineTx, clearOfflineQueue } from '@/lib/offlineQueue';
-import { Layers, Wifi, WifiOff, RefreshCw, Loader2 } from 'lucide-react';
+import { Layers, Wifi, WifiOff, RefreshCw, Loader2, AlertTriangle } from 'lucide-react';
+
+const CUSTODIAN_ZONES = ['V', 'H'];
 
 export default function WmsExecCustodianPage() {
-  const { scannerId, outletCode, warehouseCode } = useAuth();
-  const activeWh = warehouseCode || '10';
+  const { scannerId, outletCode, warehouseCode, isAllView } = useAuth();
+  const hasActiveOutlet = Boolean(!isAllView && warehouseCode);
+  const activeWh = hasActiveOutlet ? warehouseCode : null;
   const [tab, setTab] = useState('PTW'); // PTW | TOP | MOV
   const [offlineMode, setOfflineMode] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -23,16 +26,16 @@ export default function WmsExecCustodianPage() {
   const [boxes, setBoxes] = useState([]);
   const [seals, setSeals] = useState([]);
 
-  const [ptwForm, setPtwForm] = useState({ woNumber: '', cabinetQrOrCode: '10V1A01', sealCode: '', level: '', binCode: '' });
+  const [ptwForm, setPtwForm] = useState({ woNumber: '', cabinetQrOrCode: '', sealCode: '', level: '', binCode: '' });
   const [topForm, setTopForm] = useState({ woNumber: '', oldSealCode: '', newSealCode: '', addedText: '' });
   const [movForm, setMovForm] = useState({
     woNumber: '',
     mode: 'FULL',
     sealCode: '',
-    destCabinetQrOrCode: '10V1A02',
+    destCabinetQrOrCode: '',
     moveText: '',
     targetType: 'NEW_BOX',
-    targetBoxCode: 'BOX-02',
+    targetBoxCode: '',
     targetSealCode: '',
     remainingNewSealCode: '',
     level: '',
@@ -58,18 +61,18 @@ export default function WmsExecCustodianPage() {
     return { levelOptions, binOptions };
   };
 
-  const syncMovFromWo = (woObj) => {
+  const syncMovFromWo = (woObj, fallbackCabCode = '', fallbackBoxCode = '') => {
     if (!woObj) return;
     const pl = woObj.payload || {};
     setMovForm((prev) => ({
       ...prev,
       woNumber: woObj.woNumber,
       mode: pl.moveMode || 'FULL',
-      sealCode: pl.sourceSealCode || prev.sealCode,
-      destCabinetQrOrCode: pl.destCabinetCode || woObj.targetCabinetCode || prev.destCabinetQrOrCode,
-      moveText: Array.isArray(pl.moveSerialNumbers) ? pl.moveSerialNumbers.join('\n') : prev.moveText,
+      sealCode: pl.sourceSealCode || '',
+      destCabinetQrOrCode: pl.destCabinetCode || woObj.targetCabinetCode || fallbackCabCode,
+      moveText: Array.isArray(pl.moveSerialNumbers) ? pl.moveSerialNumbers.join('\n') : '',
       targetType: pl.targetType === 'EXISTING_BOX' ? 'EXISTING_BOX' : 'NEW_BOX',
-      targetBoxCode: pl.targetBoxCode || prev.targetBoxCode,
+      targetBoxCode: pl.targetBoxCode || fallbackBoxCode,
       targetSealCode: '',
       remainingNewSealCode: '',
       level: pl.level ? String(pl.level) : '',
@@ -79,21 +82,91 @@ export default function WmsExecCustodianPage() {
 
   const loadData = async () => {
     setQueue(getOfflineQueue());
+    if (!hasActiveOutlet || !activeWh) {
+      setWos([]);
+      setCabinets([]);
+      setBoxes([]);
+      setSeals([]);
+      setLoading(false);
+      return;
+    }
+
     try {
-      const [wRes, mRes] = await Promise.all([apiClient.get('/wms/work-orders?status=RELEASED'), apiClient.get('/wms/master')]);
-      const list = wRes.data || [];
+      const [wRes, mRes] = await Promise.all([
+        apiClient.get('/wms/work-orders?status=RELEASED'),
+        apiClient.get('/wms/master?scope=custodian'),
+      ]);
+      const list = (wRes.data || []).filter((w) => w.whCode === activeWh);
+      const filteredCabs = (mRes.data?.cabinets || []).filter(
+        (c) => c.warehouseCode === activeWh && CUSTODIAN_ZONES.includes(c.zoneType)
+      );
+      const filteredBoxes = (mRes.data?.boxes || []).filter(
+        (b) =>
+          (b.status === 'IN_VAULT' &&
+            b.cabinet?.warehouseCode === activeWh &&
+            CUSTODIAN_ZONES.includes(b.cabinet?.zoneType)) ||
+          (b.status === 'EMPTY' && (b.outletCode === outletCode || b.outletCode === 'OUTLET-VAULT'))
+      );
+      const filteredSeals = (mRes.data?.seals || []).filter(
+        (s) =>
+          s.status === 'UNUSED' ||
+          (s.status === 'ACTIVE' &&
+            s.box?.status === 'IN_VAULT' &&
+            s.box?.cabinet?.warehouseCode === activeWh &&
+            CUSTODIAN_ZONES.includes(s.box?.cabinet?.zoneType))
+      );
+
       setWos(list);
-      setCabinets((mRes.data?.cabinets || []).filter((c) => c.warehouseCode === activeWh));
-      setBoxes(mRes.data?.boxes || []);
-      setSeals(mRes.data?.seals || []);
-      const firstPtw = list.find((w) => w.woType === 'WO_PTW' && w.whCode === activeWh);
-      if (firstPtw) {
-        setPtwForm((p) => ({ ...p, woNumber: firstPtw.woNumber, sealCode: firstPtw.payload?.sealCode || p.sealCode }));
-      }
+      setCabinets(filteredCabs);
+      setBoxes(filteredBoxes);
+      setSeals(filteredSeals);
+
+      const defaultPtwCab = filteredCabs[0]?.code || '';
+      const defaultMovCab = filteredCabs[1]?.code || filteredCabs[0]?.code || '';
+      const defaultEmptyBox = filteredBoxes.find((b) => b.status === 'EMPTY')?.boxCode || '';
+
+      const firstPtw = list.find((w) => w.woType === 'WO_PTW');
+      setPtwForm((p) => {
+        const cabStillValid = filteredCabs.some((c) => c.code === p.cabinetQrOrCode || c.qrCode === p.cabinetQrOrCode);
+        return {
+          ...p,
+          woNumber: firstPtw?.woNumber || '',
+          cabinetQrOrCode: cabStillValid ? p.cabinetQrOrCode : defaultPtwCab,
+          sealCode: firstPtw?.payload?.sealCode || '',
+          level: cabStillValid ? p.level : '',
+          binCode: cabStillValid ? p.binCode : '',
+        };
+      });
+
       const firstTop = list.find((w) => w.woType === 'WO_TOP');
-      if (firstTop) setTopForm((p) => ({ ...p, woNumber: firstTop.woNumber }));
+      setTopForm((p) => {
+        const sealStillValid = filteredSeals.some((s) => s.status === 'ACTIVE' && s.sealCode === p.oldSealCode);
+        return {
+          ...p,
+          woNumber: firstTop?.woNumber || '',
+          oldSealCode: sealStillValid ? p.oldSealCode : '',
+        };
+      });
+
       const firstMov = list.find((w) => w.woType === 'WO_MOV');
-      if (firstMov) syncMovFromWo(firstMov);
+      if (firstMov) {
+        syncMovFromWo(firstMov, defaultMovCab, defaultEmptyBox);
+      } else {
+        setMovForm((p) => {
+          const cabStillValid = filteredCabs.some((c) => c.code === p.destCabinetQrOrCode || c.qrCode === p.destCabinetQrOrCode);
+          const sealStillValid = filteredSeals.some((s) => s.status === 'ACTIVE' && s.sealCode === p.sealCode);
+          const boxStillValid = filteredBoxes.some((b) => b.status === 'EMPTY' && b.boxCode === p.targetBoxCode);
+          return {
+            ...p,
+            woNumber: '',
+            sealCode: sealStillValid ? p.sealCode : '',
+            destCabinetQrOrCode: cabStillValid ? p.destCabinetQrOrCode : defaultMovCab,
+            targetBoxCode: boxStillValid ? p.targetBoxCode : defaultEmptyBox,
+            level: cabStillValid ? p.level : '',
+            binCode: cabStillValid ? p.binCode : '',
+          };
+        });
+      }
     } catch {
       showToast.error('Gagal memuat data Custodian');
     } finally {
@@ -103,7 +176,7 @@ export default function WmsExecCustodianPage() {
 
   useEffect(() => {
     loadData();
-  }, [outletCode]);
+  }, [outletCode, warehouseCode, isAllView]);
 
   const handleSyncOffline = async () => {
     const q = getOfflineQueue();
@@ -209,6 +282,21 @@ export default function WmsExecCustodianPage() {
     }
   };
 
+  const activeVaultHubSeals = seals.filter(
+    (s) =>
+      s.status === 'ACTIVE' &&
+      s.box?.status === 'IN_VAULT' &&
+      s.box?.cabinet?.warehouseCode === activeWh &&
+      CUSTODIAN_ZONES.includes(s.box?.cabinet?.zoneType)
+  );
+  const unusedSeals = seals.filter((s) => s.status === 'UNUSED');
+  const emptyBoxes = boxes.filter(
+    (b) => b.status === 'EMPTY' && (b.outletCode === outletCode || b.outletCode === 'OUTLET-VAULT')
+  );
+  const ptwWos = wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeWh);
+  const topWos = wos.filter((w) => w.woType === 'WO_TOP' && w.whCode === activeWh);
+  const movWos = wos.filter((w) => w.woType === 'WO_MOV' && w.whCode === activeWh);
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -218,7 +306,9 @@ export default function WmsExecCustodianPage() {
               <Layers className="w-6 h-6 text-emerald-700" />
               Penyimpanan Vault
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">Simpan box bersegel ke lemari, tambah isi box, atau pindah lemari (mendukung mode offline).</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Simpan box bersegel ke lemari zona Vault/Hub, tambah isi box, atau pindah lemari pada cabang aktif ({hasActiveOutlet ? `${outletCode} • WH ${activeWh}` : 'Semua Outlet / Belum Dipilih'}).
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
@@ -250,6 +340,18 @@ export default function WmsExecCustodianPage() {
           </div>
         </div>
 
+        {!hasActiveOutlet ? (
+          <div className="p-5 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <div className="font-bold text-sm">Pilih 1 Outlet / Cabang Spesifik di Top Bar</div>
+              <p>
+                Mode <b>Semua Outlet (ALL)</b> sedang aktif. Untuk menjaga keakuratan stok lemari dan box zona Vault/Hub, halaman eksekusi Custodian dikunci pada satu cabang aktif. Silakan ganti pemilih lokasi di bagian atas ke outlet cabang tertentu terlebih dahulu.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
         <div className="flex gap-2">
           {[
             { id: 'PTW', label: 'Simpan Box' },
@@ -271,17 +373,17 @@ export default function WmsExecCustodianPage() {
                 <AppSelect
                   value={ptwForm.woNumber}
                   onValueChange={(val) => setPtwForm({ ...ptwForm, woNumber: val })}
-                  options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeWh).map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
+                  options={ptwWos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
                   placeholder="-- Pilih WO Put-Away --"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Scan QR / Pilih Lemari Tujuan</label>
+                <label className="block font-medium text-slate-600 mb-1">Scan QR / Pilih Lemari Tujuan (Zona Vault / Hub)</label>
                 <AppSelect
                   value={ptwForm.cabinetQrOrCode}
                   onValueChange={(val) => setPtwForm({ ...ptwForm, cabinetQrOrCode: val, level: '', binCode: '' })}
-                  options={cabinets.map((c) => ({ value: c.code, label: `${c.code} (${c.qrCode})` }))}
-                  placeholder="-- Pilih Lemari --"
+                  options={cabinets.map((c) => ({ value: c.code, label: `${c.code} [Zona ${c.zoneType}] (${c.qrCode})` }))}
+                  placeholder="-- Pilih Lemari Vault / Hub --"
                 />
               </div>
               {(() => {
@@ -321,7 +423,7 @@ export default function WmsExecCustodianPage() {
               </button>
             </form>
             <WoDetailPanel
-              wo={wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeWh && w.woNumber === ptwForm.woNumber)}
+              wo={ptwWos.find((w) => w.woNumber === ptwForm.woNumber)}
               title="Detail Work Order (WO-PTW)"
               emptyText="Pilih WO-PTW aktif untuk melihat detail box, segel, dan barang yang akan disimpan."
             />
@@ -337,17 +439,17 @@ export default function WmsExecCustodianPage() {
                 <AppSelect
                   value={topForm.woNumber}
                   onValueChange={(val) => setTopForm({ ...topForm, woNumber: val })}
-                  options={wos.filter((w) => w.woType === 'WO_TOP').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                  options={topWos.map((w) => ({ value: w.woNumber, label: w.woNumber }))}
                   placeholder="-- Pilih WO Top-Up --"
                 />
               </div>
               <div>
-                <label className="block font-medium text-slate-600 mb-1">Segel Lama Aktif (Akan Dibuka)</label>
+                <label className="block font-medium text-slate-600 mb-1">Segel Lama Aktif di Vault/Hub (Akan Dibuka)</label>
                 <AppSelect
                   value={topForm.oldSealCode}
                   onValueChange={(val) => setTopForm({ ...topForm, oldSealCode: val })}
-                  options={seals.filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
-                  placeholder="-- Pilih Segel Lama --"
+                  options={activeVaultHubSeals.map((s) => ({ value: s.sealCode, label: `${s.sealCode} (${s.box?.boxCode || '-'} • ${s.box?.cabinet?.code || '-'})` }))}
+                  placeholder="-- Pilih Segel Box di Lemari V/H --"
                 />
               </div>
               <div>
@@ -359,7 +461,7 @@ export default function WmsExecCustodianPage() {
                 <AppSelect
                   value={topForm.newSealCode}
                   onValueChange={(val) => setTopForm({ ...topForm, newSealCode: val })}
-                  options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                  options={unusedSeals.map((s) => ({ value: s.sealCode, label: s.sealCode }))}
                   placeholder="-- Pilih Segel Baru --"
                 />
               </div>
@@ -369,7 +471,7 @@ export default function WmsExecCustodianPage() {
               </button>
             </form>
             <WoDetailPanel
-              wo={wos.find((w) => w.woType === 'WO_TOP' && w.woNumber === topForm.woNumber)}
+              wo={topWos.find((w) => w.woNumber === topForm.woNumber)}
               title="Detail Work Order (WO-TOP)"
               emptyText="Pilih WO-TOP aktif untuk melihat detail target penambahan isi box."
             />
@@ -377,7 +479,7 @@ export default function WmsExecCustodianPage() {
         )}
 
         {tab === 'MOV' && (() => {
-          const selectedMovWo = wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === movForm.woNumber);
+          const selectedMovWo = movWos.find((w) => w.woNumber === movForm.woNumber);
           const movPl = selectedMovWo?.payload || {};
           const movedCount = movForm.moveText.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).length;
           const srcBefore = Number(movPl.sourceTotalPcs || movedCount);
@@ -394,11 +496,11 @@ export default function WmsExecCustodianPage() {
                   <AppSelect
                     value={movForm.woNumber}
                     onValueChange={(val) => {
-                      const found = wos.find((w) => w.woType === 'WO_MOV' && w.woNumber === val);
+                      const found = movWos.find((w) => w.woNumber === val);
                       if (found) syncMovFromWo(found);
                       else setMovForm({ ...movForm, woNumber: val });
                     }}
-                    options={wos.filter((w) => w.woType === 'WO_MOV').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.sourceBoxCode || '-'} → ${w.payload?.targetBoxCode || w.targetCabinetCode || '-'})` }))}
+                    options={movWos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.sourceBoxCode || '-'} → ${w.payload?.targetBoxCode || w.targetCabinetCode || '-'})` }))}
                     placeholder="-- Pilih WO Mutasi --"
                   />
                 </div>
@@ -410,12 +512,12 @@ export default function WmsExecCustodianPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Segel QR Box Asal</label>
+                  <label className="block font-medium text-slate-600 mb-1">Segel QR Box Asal (Zona Vault / Hub)</label>
                   <AppSelect
                     value={movForm.sealCode}
                     onValueChange={(val) => setMovForm({ ...movForm, sealCode: val })}
-                    options={seals.filter((s) => s.status === 'ACTIVE').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
-                    placeholder="-- Pilih Segel Box Aktif --"
+                    options={activeVaultHubSeals.map((s) => ({ value: s.sealCode, label: `${s.sealCode} (${s.box?.boxCode || '-'} • ${s.box?.cabinet?.code || '-'})` }))}
+                    placeholder="-- Pilih Segel Box Aktif (V/H) --"
                   />
                 </div>
                 {movForm.mode === 'PARTIAL' && (
@@ -430,12 +532,12 @@ export default function WmsExecCustodianPage() {
                     {movForm.targetType === 'NEW_BOX' && (
                       <div className="space-y-2">
                         <div>
-                          <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi</label>
+                          <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi (Zona Vault / Hub)</label>
                           <AppSelect
                             value={movForm.destCabinetQrOrCode}
                             onValueChange={(val) => setMovForm({ ...movForm, destCabinetQrOrCode: val, level: '', binCode: '' })}
-                            options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
-                            placeholder="-- Pilih Lemari --"
+                            options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name} [Zona ${c.zoneType}]` }))}
+                            placeholder="-- Pilih Lemari Vault / Hub --"
                           />
                         </div>
                         {(() => {
@@ -478,7 +580,7 @@ export default function WmsExecCustodianPage() {
                           <AppSelect
                             value={movForm.targetBoxCode}
                             onValueChange={(val) => setMovForm({ ...movForm, targetBoxCode: val })}
-                            options={boxes.filter((b) => b.status === 'EMPTY').map((b) => ({ value: b.boxCode, label: b.boxCode }))}
+                            options={emptyBoxes.map((b) => ({ value: b.boxCode, label: b.boxCode }))}
                             placeholder="-- Pilih Box Kosong --"
                           />
                         ) : (
@@ -491,7 +593,7 @@ export default function WmsExecCustodianPage() {
                           isClearable
                           value={movForm.targetSealCode}
                           onValueChange={(val) => setMovForm({ ...movForm, targetSealCode: val })}
-                          options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                          options={unusedSeals.map((s) => ({ value: s.sealCode, label: s.sealCode }))}
                           placeholder="Auto / Pilih"
                         />
                       </div>
@@ -501,7 +603,7 @@ export default function WmsExecCustodianPage() {
                           isClearable
                           value={movForm.remainingNewSealCode}
                           onValueChange={(val) => setMovForm({ ...movForm, remainingNewSealCode: val })}
-                          options={seals.filter((s) => s.status === 'UNUSED').map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                          options={unusedSeals.map((s) => ({ value: s.sealCode, label: s.sealCode }))}
                           placeholder="Auto / Pilih"
                         />
                       </div>
@@ -527,12 +629,12 @@ export default function WmsExecCustodianPage() {
                 {movForm.mode === 'FULL' && (
                   <div className="space-y-2">
                     <div>
-                      <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi</label>
+                      <label className="block font-medium text-slate-600 mb-1">Lemari Tujuan Mutasi (Zona Vault / Hub)</label>
                       <AppSelect
                         value={movForm.destCabinetQrOrCode}
                         onValueChange={(val) => setMovForm({ ...movForm, destCabinetQrOrCode: val, level: '', binCode: '' })}
-                        options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
-                        placeholder="-- Pilih Lemari --"
+                        options={cabinets.map((c) => ({ value: c.code, label: `${c.code} — ${c.name} [Zona ${c.zoneType}]` }))}
+                        placeholder="-- Pilih Lemari Vault / Hub --"
                       />
                     </div>
                     {(() => {
@@ -577,6 +679,8 @@ export default function WmsExecCustodianPage() {
             </div>
           );
         })()}
+          </>
+        )}
       </div>
     </DashboardLayout>
   );
