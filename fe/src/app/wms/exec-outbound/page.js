@@ -22,12 +22,56 @@ export default function WmsExecOutboundPage() {
   const [sjList, setSjList] = useState([]);
   const [previewSj, setPreviewSj] = useState(null);
 
-  const [trfForm, setTrfForm] = useState({ woNumber: '', targetWhCode: '20', oldSealCode: '', bindingsText: 'SN-A500-0001:E28011606000020A1B000001', shippingSeal: 'SHIP-01' });
+  const [trfForm, setTrfForm] = useState({
+    woNumber: '',
+    targetWhCode: '20',
+    oldSealCode: '',
+    remainingNewSealCode: '',
+    shippingSeal: 'SHIP-01',
+  });
+  const [trfPairs, setTrfPairs] = useState([]); // [{ serialNumber, rfidEpc }]
   const [hubRcvWo, setHubRcvWo] = useState('');
   const [hubPtwWo, setHubPtwWo] = useState('');
   const [hubOutWo, setHubOutWo] = useState('');
   const [hubCab, setHubCab] = useState('');
+  const [hubLevel, setHubLevel] = useState('');
+  const [hubBinCode, setHubBinCode] = useState('');
   const [hubEpcs, setHubEpcs] = useState('');
+
+  const syncTrfFromWo = (woObj) => {
+    if (!woObj) return;
+    const pl = woObj.payload || {};
+    setTrfForm((p) => ({
+      ...p,
+      woNumber: woObj.woNumber,
+      targetWhCode: pl.targetWhCode || p.targetWhCode || '20',
+      oldSealCode: pl.sourceSealCode || '',
+      remainingNewSealCode: '',
+    }));
+    if (Array.isArray(pl.bindings) && pl.bindings.length > 0) {
+      setTrfPairs(pl.bindings.map((b) => ({ serialNumber: b.serialNumber, rfidEpc: b.rfidEpc })));
+    } else if (Array.isArray(pl.serialNumbers) && pl.serialNumbers.length > 0) {
+      setTrfPairs(pl.serialNumbers.map((sn) => ({ serialNumber: sn, rfidEpc: '' })));
+    } else {
+      setTrfPairs([]);
+    }
+  };
+
+  const getHubSlotOptions = (cabCode) => {
+    const cab = (master.cabinets || []).find((c) => c.code === cabCode || c.qrCode === cabCode);
+    const levels = Number(cab?.levels || cab?.masterCabinet?.levels) || 4;
+    const cols = Array.isArray(cab?.binCols) && cab.binCols.length ? cab.binCols : (cab?.masterCabinet?.binCols || ['A', 'B', 'C', 'D']);
+    const rows = Array.isArray(cab?.binRows) && cab.binRows.length ? cab.binRows : (cab?.masterCabinet?.binRows || [1, 2]);
+    const levelOptions = Array.from({ length: levels }, (_, idx) => ({ value: String(idx + 1), label: `Level ${idx + 1}` }));
+    const binOptions = [];
+    rows.forEach((r) => {
+      cols.forEach((col) => {
+        const code = `${col}${r}`;
+        binOptions.push({ value: code, label: `Bin ${code}` });
+      });
+    });
+    return { levelOptions, binOptions };
+  };
 
   const [slsWo, setSlsWo] = useState('');
   const [slsSeal, setSlsSeal] = useState('');
@@ -41,7 +85,7 @@ export default function WmsExecOutboundPage() {
   const loadAll = async () => {
     try {
       const [wRes, mRes, sRes] = await Promise.all([
-        apiClient.get('/wms/work-orders?status=RELEASED'),
+        apiClient.get('/wms/work-orders?status=RELEASED,IN_PROGRESS'),
         apiClient.get('/wms/master'),
         apiClient.get('/wms/delivery-notes'),
       ]);
@@ -51,7 +95,13 @@ export default function WmsExecOutboundPage() {
       setSjList(sRes.data || []);
 
       const f = (t, wh) => list.find((w) => w.woType === t && (!wh || w.whCode === wh));
-      if (f('WO_TRF')) setTrfForm((p) => ({ ...p, woNumber: f('WO_TRF').woNumber }));
+      if (f('WO_TRF')) {
+        const current = list.find((w) => w.woType === 'WO_TRF' && w.woNumber === trfForm.woNumber) || f('WO_TRF');
+        syncTrfFromWo(current);
+      } else {
+        setTrfForm((p) => ({ ...p, woNumber: '' }));
+        setTrfPairs([]);
+      }
       if (f('WO_RCV', activeHubWh)) {
         const w = f('WO_RCV', activeHubWh);
         setHubRcvWo(w.woNumber);
@@ -140,27 +190,60 @@ export default function WmsExecOutboundPage() {
           </div>
         </div>
 
-        {tab === 'TRF' && (
+        {tab === 'TRF' && (() => {
+          const selectedTrfWo = wos.find((w) => w.woType === 'WO_TRF' && w.woNumber === trfForm.woNumber);
+          const trfPl = selectedTrfWo?.payload || {};
+          const isTagged = Boolean(trfPl.tagged);
+          const availRfids = (master.rfidTags || []).filter((t) => t.status === 'AVAILABLE');
+          const unusedSeals = (master.seals || []).filter((s) => s.status === 'UNUSED');
+          const isPartialBox = Number(trfPl.sourceTotalPcs || 0) > trfPairs.length && trfPairs.length > 0;
+          const usedEpcsInForm = new Set(trfPairs.map((p) => p.rfidEpc).filter(Boolean));
+
+          const handleAutoAssignRfids = () => {
+            if (trfPairs.length === 0) return showToast.error('Pilih WO-TRF terlebih dahulu');
+            const pool = [...availRfids];
+            let idx = 0;
+            const next = trfPairs.map((p) => {
+              if (p.rfidEpc) return p;
+              while (idx < pool.length && usedEpcsInForm.has(pool[idx].epc)) idx += 1;
+              if (idx < pool.length) {
+                const picked = pool[idx].epc;
+                usedEpcsInForm.add(picked);
+                idx += 1;
+                return { ...p, rfidEpc: picked };
+              }
+              return p;
+            });
+            setTrfPairs(next);
+            showToast.success('Tag RFID tersedia berhasil dipasangkan otomatis');
+          };
+
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const bindings = trfForm.bindingsText.split(/[\n,]+/).map((line) => {
-                  const [serialNumber, rfidEpc] = line.split(':').map((s) => s.trim());
-                  return { serialNumber, rfidEpc };
-                }).filter((b) => b.serialNumber && b.rfidEpc);
-                execPost('/wms/exec/transfer-hub', { woNumber: trfForm.woNumber, targetWhCode: trfForm.targetWhCode || '20', oldSealCode: trfForm.oldSealCode || undefined, bindings, shippingSeal: trfForm.shippingSeal });
-              }}
-              className="bg-white p-5 rounded-2xl border space-y-3 text-xs"
-            >
-              <h2 className="text-sm font-bold">Kirim Stok Vault ke Hub</h2>
+            <div className="bg-white p-5 rounded-2xl border space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold">WO-TRF: Tagging RFID &amp; Kirim Stok Vault ke Hub</h2>
+                {selectedTrfWo && (
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isTagged ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {isTagged ? 'Tahap 1 Selesai • Siap Kirim Fisik' : 'Tahap 1: Menunggu Tagging RFID'}
+                  </span>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor WO Transfer</label>
                   <AppSelect
                     value={trfForm.woNumber}
-                    onValueChange={(val) => setTrfForm({ ...trfForm, woNumber: val })}
-                    options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                    onValueChange={(val) => {
+                      const found = wos.find((w) => w.woType === 'WO_TRF' && w.woNumber === val);
+                      if (found) syncTrfFromWo(found);
+                      else setTrfForm({ ...trfForm, woNumber: val });
+                    }}
+                    options={wos.filter((w) => w.woType === 'WO_TRF').map((w) => ({
+                      value: w.woNumber,
+                      label: `${w.woNumber}${w.payload?.tagged ? ' [Siap Kirim]' : ''} (${w.payload?.sourceBoxCode || '-'} • ${w.qtyTarget} pcs)`,
+                    }))}
                     placeholder="-- Pilih WO Transfer --"
                   />
                 </div>
@@ -170,38 +253,148 @@ export default function WmsExecOutboundPage() {
                     value={trfForm.targetWhCode}
                     onValueChange={(val) => setTrfForm({ ...trfForm, targetWhCode: val })}
                     options={(master.locations || [])
-                      .filter((l) => l.type === 'HUB' && l.isActive !== false)
+                      .filter((l) => l.type === 'HUB')
                       .map((l) => ({ value: l.warehouseCode, label: `${l.code} (WH ${l.warehouseCode}) — ${l.name}` }))}
                     placeholder="Pilih Hub tujuan..."
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-medium text-slate-600 mb-1">Segel Box Asal (Akan Di-VOID)</label>
-                  <input value={trfForm.oldSealCode} onChange={(e) => setTrfForm({ ...trfForm, oldSealCode: e.target.value.toUpperCase() })} placeholder="SEAL-0001 (opsional)" className="w-full px-3 py-2 rounded-xl border font-mono" />
+
+              {/* TAHAP 1: TAGGING RFID & UNSEAL DI VAULT */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!trfForm.woNumber) return showToast.error('Pilih WO-TRF aktif');
+                  if (trfPairs.some((p) => !p.serialNumber || !p.rfidEpc)) {
+                    return showToast.error('Lengkapi pasangan Tag RFID untuk setiap Serial Number');
+                  }
+                  execPost('/wms/exec/transfer-hub/tag', {
+                    woNumber: trfForm.woNumber,
+                    targetWhCode: trfForm.targetWhCode || '20',
+                    oldSealCode: trfForm.oldSealCode || undefined,
+                    remainingNewSealCode: trfForm.remainingNewSealCode || undefined,
+                    bindings: trfPairs,
+                  }, 'Menyimpan Tagging RFID & Unseal Box...');
+                }}
+                className={`p-3.5 rounded-xl border space-y-3 ${isTagged ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-slate-800">Tahap 1 — Tagging RFID &amp; Unseal Box di Vault</div>
+                  {!isTagged && trfPairs.length > 0 && (
+                    <button type="button" onClick={handleAutoAssignRfids} className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold text-[11px]">
+                      Auto-Assign Tag RFID ({availRfids.length} tersedia)
+                    </button>
+                  )}
                 </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-medium text-slate-600 mb-1">Segel Box Asal (Akan Di-VOID)</label>
+                    <input
+                      disabled={isTagged}
+                      value={trfForm.oldSealCode}
+                      onChange={(e) => setTrfForm({ ...trfForm, oldSealCode: e.target.value.toUpperCase() })}
+                      placeholder="SEAL-0001 (opsional)"
+                      className="w-full px-3 py-2 rounded-xl border font-mono bg-white disabled:bg-slate-100"
+                    />
+                  </div>
+                  {isPartialBox && (
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Segel Baru Sisa Box Asal (Auto jika kosong)</label>
+                      <AppSelect
+                        isClearable
+                        isDisabled={isTagged}
+                        value={trfForm.remainingNewSealCode}
+                        onValueChange={(val) => setTrfForm({ ...trfForm, remainingNewSealCode: val || '' })}
+                        options={unusedSeals.map((s) => ({ value: s.sealCode, label: s.sealCode }))}
+                        placeholder="Auto / Pilih Segel"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {trfPairs.length > 0 ? (
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {trfPairs.map((pair, idx) => (
+                      <div key={pair.serialNumber} className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center bg-white p-2 rounded-xl border">
+                        <div className="font-mono font-bold text-slate-800">
+                          {idx + 1}. {pair.serialNumber}
+                        </div>
+                        <AppSelect
+                          isDisabled={isTagged}
+                          value={pair.rfidEpc}
+                          onValueChange={(val) => {
+                            setTrfPairs((prev) => prev.map((row, i) => (i === idx ? { ...row, rfidEpc: val } : row)));
+                          }}
+                          options={[
+                            ...(pair.rfidEpc && !availRfids.some((t) => t.epc === pair.rfidEpc)
+                              ? [{ value: pair.rfidEpc, label: `${pair.rfidEpc} (Terpasang)` }]
+                              : []),
+                            ...availRfids
+                              .filter((t) => t.epc === pair.rfidEpc || !usedEpcsInForm.has(t.epc))
+                              .slice(0, 100)
+                              .map((t) => ({ value: t.epc, label: t.epc })),
+                          ]}
+                          placeholder="-- Pilih Tag RFID --"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-500 italic">Pilih WO-TRF untuk melihat daftar Serial Number yang akan di-tagging RFID.</div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={Boolean(busyKey) || isTagged || trfPairs.length === 0}
+                  className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {busyKey === '/wms/exec/transfer-hub/tag' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {isTagged ? 'Tagging RFID Sudah Tersimpan' : 'Tahap 1: Simpan Tagging RFID & Unseal Box'}
+                </button>
+              </form>
+
+              {/* TAHAP 2: KIRIM FISIK & TERBIT SJ-TRF */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  execPost('/wms/exec/transfer-hub', {
+                    woNumber: trfForm.woNumber,
+                    targetWhCode: trfForm.targetWhCode || '20',
+                    shippingSeal: trfForm.shippingSeal,
+                  }, 'Mengirim fisik ke Hub & menerbitkan SJ-TRF...');
+                }}
+                className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 space-y-3"
+              >
+                <div className="font-bold text-emerald-900">Tahap 2 — Konfirmasi Kirim Fisik &amp; Terbit SJ-TRF</div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor Segel Pengiriman (Surat Jalan)</label>
-                  <input value={trfForm.shippingSeal} onChange={(e) => setTrfForm({ ...trfForm, shippingSeal: e.target.value.toUpperCase() })} placeholder="SHIP-01" className="w-full px-3 py-2 rounded-xl border font-mono" />
+                  <input
+                    required
+                    value={trfForm.shippingSeal}
+                    onChange={(e) => setTrfForm({ ...trfForm, shippingSeal: e.target.value.toUpperCase() })}
+                    placeholder="SHIP-01"
+                    className="w-full px-3 py-2 rounded-xl border font-mono bg-white"
+                  />
                 </div>
-              </div>
-              <div>
-                <label className="block font-medium text-slate-600 mb-1">Pairing 1-to-1 Serial Number : RFID EPC (1 pasang per baris)</label>
-                <textarea rows={4} required value={trfForm.bindingsText} onChange={(e) => setTrfForm({ ...trfForm, bindingsText: e.target.value })} placeholder="SN-A500-0001:E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />
-              </div>
-              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-                {busyKey === '/wms/exec/transfer-hub' && <Loader2 className="w-4 h-4 animate-spin" />}
-                {busyKey === '/wms/exec/transfer-hub' ? 'Mengirim ke Hub...' : 'Encode RFID, Terbit SJ-TRF & Kirim (WH 90)'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={Boolean(busyKey) || !isTagged}
+                  className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {busyKey === '/wms/exec/transfer-hub' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busyKey === '/wms/exec/transfer-hub' ? 'Mengirim ke Hub...' : 'Tahap 2: Kirim Fisik ke Hub & Terbit SJ-TRF'}
+                </button>
+              </form>
+            </div>
             <WoDetailPanel
-              wo={wos.find((w) => w.woType === 'WO_TRF' && w.woNumber === trfForm.woNumber)}
+              wo={selectedTrfWo}
               title="Detail Work Order (WO-TRF)"
               emptyText="Pilih WO-TRF aktif untuk melihat detail barang yang akan dikirim ke Hub."
             />
           </div>
-        )}
+          );
+        })()}
 
         {tab === 'HUB' && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs items-start">
@@ -212,7 +405,11 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Nomor WO Penerimaan Hub</label>
                   <AppSelect
                     value={hubRcvWo}
-                    onValueChange={(val) => setHubRcvWo(val)}
+                    onValueChange={(val) => {
+                      setHubRcvWo(val);
+                      const found = wos.find((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh && w.woNumber === val);
+                      if (found?.payload?.rfidList) setHubEpcs(found.payload.rfidList.join('\n'));
+                    }}
                     options={wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeHubWh).map((w) => ({ value: w.woNumber, label: w.woNumber }))}
                     placeholder={`-- Pilih WO-RCV-${activeHubWh} --`}
                   />
@@ -230,13 +427,29 @@ export default function WmsExecOutboundPage() {
             </div>
 
             <div className="space-y-4">
-              <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/putaway', { woNumber: hubPtwWo, cabinetQrOrCode: hubCab, epcList: hubEpcs.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  execPost('/wms/exec/putaway', {
+                    woNumber: hubPtwWo,
+                    cabinetQrOrCode: hubCab,
+                    epcList: hubEpcs.split(/[\n,]+/),
+                    level: hubLevel ? Number(hubLevel) : undefined,
+                    binCode: hubBinCode || undefined,
+                  });
+                }}
+                className="bg-white p-5 rounded-2xl border space-y-3"
+              >
                 <h2 className="text-sm font-bold text-emerald-700">2. Simpan ke Lemari Hub</h2>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Nomor WO Put-Away Hub</label>
                   <AppSelect
                     value={hubPtwWo}
-                    onValueChange={(val) => setHubPtwWo(val)}
+                    onValueChange={(val) => {
+                      setHubPtwWo(val);
+                      const found = wos.find((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh && w.woNumber === val);
+                      if (found?.payload?.epcList) setHubEpcs(found.payload.epcList.join('\n'));
+                    }}
                     options={wos.filter((w) => w.woType === 'WO_PTW' && w.whCode === activeHubWh).map((w) => ({ value: w.woNumber, label: w.woNumber }))}
                     placeholder={`-- Pilih WO-PTW-${activeHubWh} --`}
                   />
@@ -245,11 +458,42 @@ export default function WmsExecOutboundPage() {
                   <label className="block font-medium text-slate-600 mb-1">Lemari Hub Tujuan (WH {activeHubWh})</label>
                   <AppSelect
                     value={hubCab}
-                    onValueChange={(val) => setHubCab(val)}
-                    options={(master.cabinets || []).filter((c) => c.warehouseCode === activeHubWh).map((c) => ({ value: c.code, label: c.code }))}
+                    onValueChange={(val) => {
+                      setHubCab(val);
+                      setHubLevel('');
+                      setHubBinCode('');
+                    }}
+                    options={(master.cabinets || []).filter((c) => c.warehouseCode === activeHubWh).map((c) => ({ value: c.code, label: `${c.code} — ${c.name}` }))}
                     placeholder="-- Pilih Lemari Hub --"
                   />
                 </div>
+                {(() => {
+                  const { levelOptions, binOptions } = getHubSlotOptions(hubCab);
+                  return (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Level Rak (Auto)</label>
+                        <AppSelect
+                          isClearable
+                          value={hubLevel}
+                          onValueChange={(val) => setHubLevel(val || '')}
+                          options={levelOptions}
+                          placeholder="Auto"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-slate-600 mb-1">Bin X-Y (Auto)</label>
+                        <AppSelect
+                          isClearable
+                          value={hubBinCode}
+                          onValueChange={(val) => setHubBinCode(val || '')}
+                          options={binOptions}
+                          placeholder="Auto"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Daftar RFID EPC Disimpan (1 per baris)</label>
                   <textarea rows={4} required value={hubEpcs} onChange={(e) => setHubEpcs(e.target.value)} placeholder="E28011606000020A1B000001" className="w-full px-3 py-2 rounded-xl border font-mono" />

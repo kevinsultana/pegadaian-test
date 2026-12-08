@@ -207,40 +207,56 @@ async function allocateCabinetBin(tx, cabinetId, preferredLevel = null, preferre
   const rows = Array.isArray(cab.binRows) && cab.binRows.length > 0 ? cab.binRows : [1, 2];
   const levelsCount = Number(cab.levels) || 4;
 
-  const occupied = await tx.$queryRaw`
+  const occupiedBoxes = await tx.$queryRaw`
     SELECT "id", "level", "binCode"
     FROM "vault_boxes"
     WHERE "cabinetId" = ${cabinetId}
       AND "status" IN ('SEALED', 'IN_VAULT', 'HOLD', 'QUARANTINE')
   `;
 
-  const occupiedSet = new Set(
-    occupied
+  const occupiedItems = await tx.$queryRaw`
+    SELECT "id", "level", "binCode"
+    FROM "items"
+    WHERE "cabinetId" = ${cabinetId}
+      AND "currentStatus" = 'IN_HUB'
+      AND "level" IS NOT NULL
+      AND "binCode" IS NOT NULL
+  `;
+
+  const occupiedSet = new Set([
+    ...occupiedBoxes
       .filter((b) => (!excludeBoxId || b.id !== excludeBoxId) && b.level && b.binCode)
-      .map((b) => `${b.level}-${String(b.binCode).toUpperCase()}`)
-  );
+      .map((b) => `${b.level}-${String(b.binCode).toUpperCase()}`),
+    ...occupiedItems.map((it) => `${it.level}-${String(it.binCode).toUpperCase()}`),
+  ]);
 
   if (preferredLevel && preferredBinCode) {
     const lvl = Number(preferredLevel);
     const bin = String(preferredBinCode).trim().toUpperCase();
     const key = `${lvl}-${bin}`;
     if (occupiedSet.has(key)) {
-      throw Object.assign(new Error(`Slot Level ${lvl} Bin ${bin} di lemari tersebut sudah terisi box lain`), { statusCode: 409 });
+      throw Object.assign(new Error(`Slot Rak ${lvl} Sekat ${bin} di lemari tersebut sudah terisi`), { statusCode: 409 });
     }
     return { level: lvl, binCode: bin };
   }
 
-  for (let lvl = 1; lvl <= levelsCount; lvl++) {
+  const startLvl = preferredLevel ? Number(preferredLevel) : 1;
+  const endLvl = preferredLevel ? Number(preferredLevel) : levelsCount;
+  for (let lvl = startLvl; lvl <= endLvl; lvl++) {
     for (const r of rows) {
       for (const c of cols) {
         const bin = `${String(c).toUpperCase()}${r}`;
+        if (preferredBinCode && String(preferredBinCode).trim().toUpperCase() !== bin) continue;
         if (!occupiedSet.has(`${lvl}-${bin}`)) {
           return { level: lvl, binCode: bin };
         }
       }
     }
   }
-  return { level: 1, binCode: `${cols[0]}${rows[0]}` };
+  return {
+    level: preferredLevel ? Number(preferredLevel) : 1,
+    binCode: preferredBinCode ? String(preferredBinCode).trim().toUpperCase() : `${cols[0]}${rows[0]}`,
+  };
 }
 
 async function setBoxBinPosition(tx, boxId, level, binCode) {
@@ -252,12 +268,27 @@ async function setBoxBinPosition(tx, boxId, level, binCode) {
   `;
 }
 
+async function setItemsBinPosition(tx, itemIds, level, binCode) {
+  if (!Array.isArray(itemIds) || itemIds.length === 0) return;
+  const lvl = level ? Number(level) : null;
+  const bin = binCode ? String(binCode).toUpperCase() : null;
+  for (const id of itemIds) {
+    await tx.$executeRaw`
+      UPDATE "items"
+      SET "level" = ${lvl},
+          "binCode" = ${bin}
+      WHERE "id" = ${id}
+    `;
+  }
+}
+
 module.exports = {
   nextSequenceNumber,
   nextAutoSealCode,
   activateOrCreateBox,
   allocateCabinetBin,
   setBoxBinPosition,
+  setItemsBinPosition,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,

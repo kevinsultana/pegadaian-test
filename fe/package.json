@@ -18,7 +18,8 @@
     "react-dom": "19.3.0",
     "react-hot-toast": "^2.6.1",
     "react-select": "^5.10.2",
-    "sweetalert2": "^11.26.25"
+    "sweetalert2": "^11.26.25",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

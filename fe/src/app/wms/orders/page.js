@@ -34,6 +34,11 @@ export default function WmsOrdersAndWoCenterPage() {
     targetBoxCode: 'BOX-NEW-01',
     destCabinetCode: '',
   });
+  const [trfPlan, setTrfPlan] = useState({
+    sourceBoxId: '',
+    serialNumbers: [],
+    targetWhCode: '20',
+  });
 
   const canApprove = !isReadOnly && ['ROLE_ADM', 'SUPER_ADMIN'].includes(user?.role);
 
@@ -69,6 +74,10 @@ export default function WmsOrdersAndWoCenterPage() {
         if (!m.products.some((p) => p.code === rootWoForm.brandCode)) setRootWoForm((p) => ({ ...p, brandCode: firstCode }));
       }
       const activeDenoms = (m.denominations || []).filter((d) => d.isActive).map((d) => Number(d.weightGrams));
+      const firstHub = (m.locations || []).find((l) => l.type === 'HUB');
+      if (firstHub && !trfPlan.targetWhCode) {
+        setTrfPlan((p) => ({ ...p, targetWhCode: firstHub.warehouseCode }));
+      }
       if (activeDenoms.length) {
         const defaultW = activeDenoms.includes(500) ? 500 : activeDenoms[0];
         if (!activeDenoms.includes(Number(poForm.weightGrams))) setPoForm((p) => ({ ...p, weightGrams: defaultW }));
@@ -169,6 +178,9 @@ export default function WmsOrdersAndWoCenterPage() {
 
   const selectedMovSourceBox = activeVaultBoxes.find((b) => b.id === movPlan.sourceBoxId);
   const selectedMovTargetBox = activeVaultBoxes.find((b) => b.id === movPlan.targetBoxId);
+  const hubLocations = (master.locations || []).filter((l) => l.type === 'HUB');
+  const trfEligibleBoxes = activeVaultBoxes.filter((b) => b.warehouseCode === '10' && b.ownershipType === 'COMPANY');
+  const selectedTrfSourceBox = trfEligibleBoxes.find((b) => b.id === trfPlan.sourceBoxId);
 
   const handleCreateRootWo = async (e) => {
     e.preventDefault();
@@ -232,10 +244,42 @@ export default function WmsOrdersAndWoCenterPage() {
             destCabinetCode: destCabCode,
           },
         };
+      } else if (rootWoForm.woType === 'WO_TRF') {
+        if (!selectedTrfSourceBox) {
+          return showToast.error('Pilih Box Sumber di Vault yang akan ditransfer ke Hub');
+        }
+        if (trfPlan.serialNumbers.length === 0) {
+          return showToast.error('Pilih minimal 1 keping (SN) yang akan ditransfer');
+        }
+        if (!trfPlan.targetWhCode) {
+          return showToast.error('Pilih Hub Tujuan transfer');
+        }
+        const hubLoc = hubLocations.find((l) => l.warehouseCode === trfPlan.targetWhCode);
+        body = {
+          ...rootWoForm,
+          whCode: '10',
+          ownershipType: 'COMPANY',
+          brandCode: selectedTrfSourceBox.brandCode,
+          weightGrams: Number(selectedTrfSourceBox.weightGrams),
+          qtyTarget: trfPlan.serialNumbers.length,
+          payload: {
+            sourceBoxId: selectedTrfSourceBox.id,
+            sourceBoxCode: selectedTrfSourceBox.boxCode,
+            sourceSealCode: selectedTrfSourceBox.sealCode,
+            sourceTotalPcs: (selectedTrfSourceBox.items || []).length,
+            sourceCabinetCode: selectedTrfSourceBox.cabinetCode,
+            serialNumbers: trfPlan.serialNumbers,
+            targetWhCode: trfPlan.targetWhCode,
+            targetOutletCode: hubLoc?.code || `HUB-${trfPlan.targetWhCode}`,
+          },
+        };
       }
 
       const res = await apiClient.post('/wms/work-orders', body);
       showToast.success(res.message);
+      if (rootWoForm.woType === 'WO_TRF') {
+        setTrfPlan((p) => ({ ...p, sourceBoxId: '', serialNumbers: [] }));
+      }
       if (rootWoForm.woType === 'WO_MOV') {
         setMovPlan({
           moveMode: 'PARTIAL',
@@ -479,6 +523,85 @@ export default function WmsOrdersAndWoCenterPage() {
                             .map((c) => ({ value: c.code, label: `${c.name} (${c.code})` }))}
                           placeholder="-- Pilih Lemari Tujuan --"
                         />
+                      </div>
+                    )}
+                  </div>
+                ) : rootWoForm.woType === 'WO_TRF' ? (
+                  <div className="space-y-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Hub Tujuan Pengiriman (Stok COMPANY)</label>
+                      <AppSelect
+                        value={trfPlan.targetWhCode}
+                        onValueChange={(val) => setTrfPlan((p) => ({ ...p, targetWhCode: val }))}
+                        options={hubLocations.map((l) => ({ value: l.warehouseCode, label: `WH ${l.warehouseCode} — ${l.name} (${l.code})` }))}
+                        placeholder="-- Pilih Hub Tujuan --"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 mb-1">Box Sumber di Vault (Stok COMPANY)</label>
+                      <AppSelect
+                        value={trfPlan.sourceBoxId}
+                        onValueChange={(boxId) => {
+                          const found = trfEligibleBoxes.find((b) => b.id === boxId);
+                          setTrfPlan((p) => ({
+                            ...p,
+                            sourceBoxId: boxId,
+                            serialNumbers: found ? (found.items || []).map((it) => it.id) : [],
+                          }));
+                        }}
+                        options={trfEligibleBoxes.map((b) => ({
+                          value: b.id,
+                          label: `${b.boxCode} (${b.sealCode || '-'}) • ${b.cabinetCode} • Merk ${b.brandCode} ${Number(b.weightGrams).toLocaleString('id-ID')}g • ${(b.items || []).length} pcs`,
+                        }))}
+                        placeholder={trfEligibleBoxes.length ? '-- Pilih Box Vault --' : 'Tidak ada box COMPANY aktif di Vault'}
+                      />
+                    </div>
+                    {selectedTrfSourceBox && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="font-medium text-slate-600">
+                            Pilih Keping yang Ditransfer ({trfPlan.serialNumbers.length}/{(selectedTrfSourceBox.items || []).length} pcs)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTrfPlan((p) => ({
+                                ...p,
+                                serialNumbers: (selectedTrfSourceBox.items || []).map((it) => it.id),
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                          >
+                            Pilih Semua
+                          </button>
+                        </div>
+                        <div className="max-h-36 overflow-y-auto space-y-1 bg-white p-2 rounded-lg border">
+                          {(selectedTrfSourceBox.items || []).map((it) => {
+                            const checked = trfPlan.serialNumbers.includes(it.id);
+                            return (
+                              <label key={it.id} className="flex items-center gap-2 text-[11px] font-mono cursor-pointer py-0.5">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setTrfPlan((p) => ({
+                                      ...p,
+                                      serialNumbers: checked
+                                        ? p.serialNumbers.filter((sn) => sn !== it.id)
+                                        : [...p.serialNumbers, it.id],
+                                    }));
+                                  }}
+                                />
+                                <span>{it.id}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <div className="text-[11px] text-slate-600">
+                          {trfPlan.serialNumbers.length === (selectedTrfSourceBox.items || []).length
+                            ? `Seluruh isi box ${selectedTrfSourceBox.boxCode} ditransfer → segel ${selectedTrfSourceBox.sealCode || '-'} akan di-VOID & box dikosongkan.`
+                            : `Sisa ${(selectedTrfSourceBox.items || []).length - trfPlan.serialNumbers.length} keping di ${selectedTrfSourceBox.boxCode} akan disegel ulang otomatis saat tagging RFID.`}
+                        </div>
                       </div>
                     )}
                   </div>

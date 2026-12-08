@@ -78,15 +78,24 @@ const getGridOccupancy2D = async (req, res) => {
       orderBy: [{ warehouseCode: 'asc' }, { code: 'asc' }],
     });
 
-    // Lampirkan level & binCode terbaru dari vault_boxes serta master_cabinets
-    const binRows = await prisma.$queryRaw`SELECT "id", "level", "binCode" FROM "vault_boxes" WHERE "cabinetId" IS NOT NULL`;
+    // Lampirkan level & binCode terbaru dari vault_boxes dan items (Hub)
+    const [binRows, itemBinRows] = await Promise.all([
+      prisma.$queryRaw`SELECT "id", "level", "binCode" FROM "vault_boxes" WHERE "cabinetId" IS NOT NULL`,
+      prisma.$queryRaw`SELECT "id", "level", "binCode" FROM "items" WHERE "cabinetId" IS NOT NULL AND "currentStatus" = 'IN_HUB'`,
+    ]);
     const binMap = new Map(binRows.map((b) => [b.id, { level: b.level, binCode: b.binCode }]));
+    const itemBinMap = new Map(itemBinRows.map((it) => [it.id, { level: it.level, binCode: it.binCode }]));
     const enriched = cabinets.map((c) => ({
       ...c,
       boxes: (c.boxes || []).map((b) => ({
         ...b,
         level: binMap.get(b.id)?.level ?? b.level ?? null,
         binCode: binMap.get(b.id)?.binCode ?? b.binCode ?? null,
+      })),
+      items: (c.items || []).map((it) => ({
+        ...it,
+        level: itemBinMap.get(it.id)?.level ?? it.level ?? null,
+        binCode: itemBinMap.get(it.id)?.binCode ?? it.binCode ?? null,
       })),
     }));
 

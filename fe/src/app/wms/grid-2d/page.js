@@ -1,11 +1,21 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import DashboardLayout from '@/components/DashboardLayout';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
-import { Grid, Search, ChevronDown, ChevronUp, X, RefreshCw, Loader2 } from 'lucide-react';
+import { Grid, Search, ChevronDown, ChevronUp, X, RefreshCw, Loader2, Box } from 'lucide-react';
+
+const Cabinet3DViewer = dynamic(() => import('@/components/wms/Cabinet3DViewer'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[55vh] min-h-[340px] flex items-center justify-center rounded-2xl border bg-slate-50 text-xs text-slate-500 gap-2">
+      <Loader2 className="w-5 h-5 animate-spin text-emerald-700" /> Memuat modul 3D Three.js...
+    </div>
+  ),
+});
 
 const BOX_STATUS_BADGE = {
   IN_VAULT: 'bg-emerald-100 text-emerald-800',
@@ -105,6 +115,7 @@ export default function WmsGrid2dPage() {
   const [zoneFilter, setZoneFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedCabinets, setExpandedCabinets] = useState({});
+  const [cabinet3DId, setCabinet3DId] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
@@ -277,26 +288,36 @@ export default function WmsGrid2dPage() {
                     <span>{formatAllowedRules(cab.allowedRules, products)}</span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setExpandedCabinets((prev) => ({ ...prev, [cab.id]: !prev[cab.id] }))}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-left transition"
-                  >
-                    <span className="font-semibold text-slate-800">{summaryText}</span>
-                    {(totalBoxCount > 0 || totalHubPieces > 0) && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
-                        {isExpanded ? (
-                          <>
-                            Tutup <ChevronUp className="w-3.5 h-3.5" />
-                          </>
-                        ) : (
-                          <>
-                            Lihat Isi <ChevronDown className="w-3.5 h-3.5" />
-                          </>
-                        )}
-                      </span>
-                    )}
-                  </button>
+                  <div className="flex items-stretch gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCabinets((prev) => ({ ...prev, [cab.id]: !prev[cab.id] }))}
+                      className="flex-1 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-left transition"
+                    >
+                      <span className="font-semibold text-slate-800">{summaryText}</span>
+                      {(totalBoxCount > 0 || totalHubPieces > 0) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
+                          {isExpanded ? (
+                            <>
+                              Tutup <ChevronUp className="w-3.5 h-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              Lihat Isi <ChevronDown className="w-3.5 h-3.5" />
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCabinet3DId(cab.id)}
+                      title="Buka Visualisasi Lemari 3D"
+                      className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1.5 shrink-0 transition"
+                    >
+                      <Box className="w-3.5 h-3.5" /> 3D
+                    </button>
+                  </div>
 
                   {isExpanded && (totalBoxCount > 0 || totalHubPieces > 0) && (() => {
                     const cabLevels = Number(cab.levels || cab.masterCabinet?.levels) || 4;
@@ -316,6 +337,7 @@ export default function WmsGrid2dPage() {
                               const lvlCfg = cabLevelConfigs.find((c) => Number(c.level) === lvl);
                               const isDouble = lvlCfg?.widthType === 'DOUBLE';
                               const lvlBoxes = (cab.boxes || []).filter((b) => Number(b.level) === lvl);
+                              const lvlHubItems = (cab.items || []).filter((it) => Number(it.level) === lvl);
                               return (
                                 <div key={lvl} className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
                                   <div className="flex items-center justify-between text-[10px]">
@@ -325,32 +347,51 @@ export default function WmsGrid2dPage() {
                                         {isDouble ? 'Lebar Ganda 2x' : 'Standar 1x'}
                                       </span>
                                     </span>
-                                    <span className="font-mono text-slate-500">{lvlBoxes.length} box</span>
+                                    <span className="font-mono text-slate-500">
+                                      {lvlBoxes.length > 0 && lvlHubItems.length > 0
+                                        ? `${lvlBoxes.length} box • ${lvlHubItems.length} pcs`
+                                        : lvlHubItems.length > 0
+                                        ? `${lvlHubItems.length} pcs RFID`
+                                        : `${lvlBoxes.length} box`}
+                                    </span>
                                   </div>
                                   <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, cabCols.length)}, minmax(0, 1fr))` }}>
                                     {cabRows.map((row) =>
                                       cabCols.map((col) => {
                                         const binCode = `${col}${row}`;
                                         const slotBoxes = lvlBoxes.filter((b) => String(b.binCode || '').toUpperCase() === binCode);
+                                        const slotItems = lvlHubItems.filter((it) => String(it.binCode || '').toUpperCase() === binCode);
                                         const firstBox = slotBoxes[0];
+                                        const hasItems = slotItems.length > 0;
+                                        const hasContent = Boolean(firstBox) || hasItems;
                                         const slotHighlighted =
-                                          firstBox &&
-                                          query &&
-                                          (matchesBox(firstBox));
+                                          (firstBox && query && matchesBox(firstBox)) ||
+                                          (hasItems && query && slotItems.some(matchesItem));
+                                        const titleText = firstBox
+                                          ? `Rak ${lvl} • Sekat ${binCode}: ${firstBox.boxCode} (${firstBox.items?.length || 0} keping)`
+                                          : hasItems
+                                          ? `Rak ${lvl} • Sekat ${binCode}: ${slotItems.length} keping (${slotItems.map((it) => it.id).join(', ')})`
+                                          : `Rak ${lvl} • Sekat ${binCode}: Kosong`;
                                         return (
                                           <div
                                             key={binCode}
-                                            title={firstBox ? `Rak ${lvl} • Sekat ${binCode}: ${firstBox.boxCode} (${firstBox.items?.length || 0} keping)` : `Rak ${lvl} • Sekat ${binCode}: Kosong`}
-                                            className={`px-1 py-1 rounded border text-center font-mono text-[9px] leading-tight ${firstBox
+                                            title={titleText}
+                                            className={`px-1 py-1 rounded border text-center font-mono text-[9px] leading-tight ${hasContent
                                               ? slotHighlighted
                                                 ? 'bg-amber-100 border-amber-500 text-amber-950 font-bold'
-                                                : 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                                                : firstBox
+                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                                                : 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
                                               : 'bg-white border-dashed border-slate-200 text-slate-400'
                                               }`}
                                           >
                                             <div>{binCode}</div>
                                             <div className="truncate text-[8px]">
-                                              {firstBox ? `${firstBox.boxCode}${slotBoxes.length > 1 ? ` +${slotBoxes.length - 1}` : ''}` : '—'}
+                                              {firstBox
+                                                ? `${firstBox.boxCode}${slotBoxes.length > 1 ? ` +${slotBoxes.length - 1}` : ''}`
+                                                : hasItems
+                                                ? `${slotItems.length} pcs`
+                                                : '—'}
                                             </div>
                                           </div>
                                         );
@@ -412,18 +453,44 @@ export default function WmsGrid2dPage() {
                           );
                         })}
 
-                        {visibleItems.length > 0 && (
-                          <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
-                            <div className="font-bold text-indigo-900">{visibleItems.length} keping RFID IN_HUB</div>
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {visibleItems.map((it) => (
-                                <span key={it.id} className="px-1.5 py-0.5 rounded bg-white border font-mono text-[10px]">
-                                  {it.id}
-                                </span>
+                        {visibleItems.length > 0 && (() => {
+                          const bySlot = new Map();
+                          visibleItems.forEach((it) => {
+                            const key = it.level && it.binCode ? `Rak ${it.level} • ${it.binCode}` : 'Belum Dislot';
+                            if (!bySlot.has(key)) bySlot.set(key, []);
+                            bySlot.get(key).push(it);
+                          });
+                          return (
+                            <div className="space-y-2">
+                              {Array.from(bySlot.entries()).map(([slotLabel, slotList]) => (
+                                <div key={slotLabel} className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-indigo-900">{slotList.length} keping RFID IN_HUB</span>
+                                    <span className="px-1.5 py-0.5 rounded bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px] font-bold">
+                                      {slotLabel}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {slotList.map((it) => {
+                                      const snHighlighted = query && String(it.id || '').toUpperCase().includes(query);
+                                      return (
+                                        <span
+                                          key={it.id}
+                                          className={`px-1.5 py-0.5 rounded border font-mono text-[10px] ${snHighlighted
+                                            ? 'bg-amber-100 border-amber-400 text-amber-950 font-bold'
+                                            : 'bg-white border-indigo-100 text-slate-800'
+                                            }`}
+                                        >
+                                          {it.id}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               ))}
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     );
                   })()}
@@ -432,6 +499,60 @@ export default function WmsGrid2dPage() {
             })}
           </div>
         )}
+
+        {cabinet3DId && (() => {
+          const active3DCab = filteredCabinets.find((c) => c.id === cabinet3DId) || cabinets.find((c) => c.id === cabinet3DId);
+          if (!active3DCab) return null;
+          const active3DZone = zoneTypes.find((z) => z.code === active3DCab.zoneType);
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+              <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl border border-slate-200 p-4 sm:p-5 space-y-4 max-h-[94vh] overflow-y-auto">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <Box className="w-5 h-5 text-emerald-700" />
+                        Visualisasi 3D — {active3DCab.name}
+                      </h2>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 font-mono text-[11px] font-bold text-slate-700">
+                        {active3DCab.code} • WH {active3DCab.warehouseCode} • Zona {active3DCab.zoneType}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Aturan Isi: {formatAllowedRules(active3DCab.allowedRules, products)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-[220px]">
+                      <AppSelect
+                        value={active3DCab.id}
+                        onValueChange={(val) => setCabinet3DId(val)}
+                        options={filteredCabinets.map((c) => ({
+                          value: c.id,
+                          label: `${c.code} — ${c.name}`,
+                        }))}
+                        placeholder="Ganti Lemari..."
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCabinet3DId(null)}
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <Cabinet3DViewer
+                  cabinet={active3DCab}
+                  zoneColor={active3DZone?.color}
+                  searchQuery={searchQuery}
+                />
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </DashboardLayout >
   );

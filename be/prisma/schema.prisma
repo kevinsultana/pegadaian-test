@@ -526,6 +526,8 @@ model Item {
   box           VaultBox?     @relation(fields: [boxId], references: [id], onDelete: SetNull)
   cabinetId     String?
   cabinet       Cabinet?      @relation(fields: [cabinetId], references: [id], onDelete: SetNull)
+  level         Int?          // Level 1..N di lemari Hub
+  binCode       String?       // Koordinat Axis X-Y di lemari Hub, mis. "A1"
   rfidTag       String?       @unique
   rfidTagPool   RfidTagPool?
   defectPhoto   String?

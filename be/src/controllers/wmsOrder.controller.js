@@ -719,7 +719,11 @@ const listWorkOrders = async (req, res) => {
   const { woType, status, whCode } = req.query;
   const where = {};
   if (woType) where.woType = woType;
-  if (status) where.status = status;
+  if (status) {
+    const statuses = String(status).split(',').map((s) => s.trim()).filter(Boolean);
+    if (statuses.length > 1) where.status = { in: statuses };
+    else if (statuses.length === 1) where.status = statuses[0];
+  }
   if (whCode) {
     where.whCode = String(whCode);
   } else if (!req.isAllOutlets && req.warehouseCode) {

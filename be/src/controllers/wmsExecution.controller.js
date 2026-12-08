@@ -6,6 +6,7 @@ const {
   activateOrCreateBox,
   allocateCabinetBin,
   setBoxBinPosition,
+  setItemsBinPosition,
   requireActiveWorkOrder,
   isCabinetRuleAllowed,
   appendStockCardLedger,
@@ -1044,10 +1045,16 @@ const execPutaway = async (req, res) => {
           }
         }
 
+        const binSlot = await allocateCabinetBin(tx, cab.id, level, binCode);
+        const slotLevel = binSlot.level;
+        const slotBin = binSlot.binCode;
+        const slotLabel = slotLevel || slotBin ? ` [Rak ${slotLevel || '-'} • ${slotBin || '-'}]` : '';
+
         await tx.item.updateMany({
           where: { id: { in: items.map((i) => i.id) } },
           data: { currentStatus: 'IN_HUB', outletCode: hubOutletCode, cabinetId: cab.id },
         });
+        await setItemsBinPosition(tx, items.map((i) => i.id), slotLevel, slotBin);
 
         for (const it of items) {
           await tx.itemHistory.create({
@@ -1061,7 +1068,7 @@ const execPutaway = async (req, res) => {
               scannerId: req.scannerId,
               cabinetCode: cab.code,
               rfidEpc: it.rfidTag,
-              details: `Bulk Put-Away RFID masuk ${cab.code} (${hubOutletCode} / IN_HUB)`,
+              details: `Bulk Put-Away RFID masuk ${cab.code}${slotLabel} (${hubOutletCode} / IN_HUB)`,
             },
           });
         }
@@ -1082,8 +1089,8 @@ const execPutaway = async (req, res) => {
         });
 
         await tx.workOrder.update({ where: { id: wo.id }, data: { status: 'COMPLETED', executedBy: req.user.username, executedAt: new Date() } });
-        await logAudit(tx, req, 'WO_PTW_HUB_EXECUTED', `${wo.woNumber}: ${items.length} RFID masuk ${cab.code} (${hubOutletCode})`, wo.woNumber);
-        return { mode: 'HUB_RFID', cabinetCode: cab.code, outletCode: hubOutletCode, count: items.length };
+        await logAudit(tx, req, 'WO_PTW_HUB_EXECUTED', `${wo.woNumber}: ${items.length} RFID masuk ${cab.code}${slotLabel} (${hubOutletCode})`, wo.woNumber);
+        return { mode: 'HUB_RFID', cabinetCode: cab.code, level: slotLevel, binCode: slotBin, outletCode: hubOutletCode, count: items.length };
       }
 
       // VAULT QR BOX PUTAWAY (WH 10)
@@ -1567,12 +1574,12 @@ const execMoveBox = async (req, res) => {
 };
 
 // =====================================================================
-// 7. WO-TRF (BRIDGING QR -> RFID + SJ-TRF + VIRTUAL 90 + AUTO-SPAWN WO-RCV-20)
+// 7. WO-TRF (TAHAP 1: TAGGING RFID & UNSEAL DI VAULT, TAHAP 2: KIRIM FISIK + SJ-TRF + WH 90 + AUTO-SPAWN WO-RCV-HUB)
 // =====================================================================
 
-const execTransferToHub = async (req, res) => {
+const execTagTransferToHub = async (req, res) => {
   try {
-    const { woNumber, oldSealCode, bindings, shippingSeal = 'SHIP-SEAL-01' } = req.body;
+    const { woNumber, oldSealCode, remainingNewSealCode, bindings, targetWhCode } = req.body;
     const oldCode = oldSealCode ? String(oldSealCode).trim().toUpperCase() : null;
     if (!Array.isArray(bindings) || bindings.length === 0) {
       return sendError(res, 'bindings [{ serialNumber, rfidEpc }] wajib diisi', 400);
@@ -1583,8 +1590,184 @@ const execTransferToHub = async (req, res) => {
       if (wo.ownershipType !== 'COMPANY') {
         throw Object.assign(new Error('Ditolak (Segregasi Kepemilikan): Transfer Hub hanya untuk stok COMPANY'), { statusCode: 403 });
       }
+      const originWh = wo.whCode || req.warehouseCode || '10';
+      assertOutletWarehouseMatch(req, originWh, `Tagging Transfer ${wo.woNumber}`);
+
+      const cleanBindings = [];
+      const serialList = [];
+      const rfidList = [];
+      const affectedBoxIds = new Set();
+      let sampleBrand = wo.brandCode || 'A';
+      let sampleWeight = Number(wo.weightGrams || 500);
+
+      for (const pair of bindings) {
+        const sn = String(pair.serialNumber || '').trim().toUpperCase();
+        const epc = String(pair.rfidEpc || '').trim().toUpperCase();
+        if (!sn || !epc) {
+          throw Object.assign(new Error('Setiap baris pairing wajib memiliki Serial Number dan Tag RFID'), { statusCode: 400 });
+        }
+        const item = await tx.item.findUnique({ where: { id: sn } });
+        if (!item) throw Object.assign(new Error(`SN ${sn} tidak ditemukan`), { statusCode: 404 });
+        if (item.ownershipType !== 'COMPANY') {
+          throw Object.assign(new Error(`Ditolak (Segregasi): ${sn} milik CUSTOMER, dilarang ditransfer ke Hub`), { statusCode: 403 });
+        }
+        if (['IN_TRANSIT', 'IN_HUB', 'RELEASED', 'RETURNED'].includes(item.currentStatus)) {
+          throw Object.assign(new Error(`Item ${sn} berstatus ${item.currentStatus}, tidak dapat di-tagging ulang untuk dikirim`), { statusCode: 400 });
+        }
+
+        const tag = await tx.rfidTagPool.findUnique({ where: { epc } });
+        if (!tag || (tag.status !== 'AVAILABLE' && !(tag.status === 'ASSIGNED' && tag.assignedItemId === sn))) {
+          throw Object.assign(new Error(`RFID ${epc} tidak tersedia (status: ${tag?.status || 'NOT_FOUND'})`), { statusCode: 409 });
+        }
+
+        if (item.boxId) affectedBoxIds.add(item.boxId);
+        sampleBrand = item.productCode;
+        sampleWeight = Number(item.weight);
+        serialList.push(sn);
+        rfidList.push(epc);
+        cleanBindings.push({ serialNumber: sn, rfidEpc: epc });
+
+        await tx.item.update({
+          where: { id: sn },
+          data: { rfidTag: epc, currentStatus: 'IN_STAGING', boxId: null, cabinetId: null },
+        });
+        if (tag.status === 'AVAILABLE') {
+          await tx.rfidTagPool.update({
+            where: { id: tag.id },
+            data: { status: 'ASSIGNED', assignedItemId: sn, assignedAt: new Date() },
+          });
+        }
+        await tx.itemHistory.create({
+          data: {
+            itemId: sn,
+            woNumber: wo.woNumber,
+            event: 'TRF_RFID_TAGGED',
+            actor: req.user.username,
+            actorRole: req.user.role,
+            outletCode: req.outletCode || 'OUTLET-VAULT',
+            scannerId: req.scannerId,
+            sealCode: oldCode,
+            rfidEpc: epc,
+            details: `Tagging RFID ${epc} di Vault sebelum kirim fisik ke Hub`,
+          },
+        });
+      }
 
       if (oldCode) {
+        const sealByCode = await tx.qrSeal.findUnique({ where: { sealCode: oldCode }, include: { box: true } });
+        if (sealByCode?.box?.id) affectedBoxIds.add(sealByCode.box.id);
+      }
+
+      let disposedBoxes = [];
+      let resealedBoxes = [];
+      for (const boxId of affectedBoxIds) {
+        const box = await tx.vaultBox.findUnique({ where: { id: boxId } });
+        if (!box) continue;
+        const activeSeals = await tx.qrSeal.findMany({ where: { boxId: box.id, status: { in: ['ACTIVE', 'HOLD_ACTIVE'] } } });
+        for (const s of activeSeals) {
+          await tx.qrSeal.update({
+            where: { id: s.id },
+            data: { status: 'VOID', voidedBy: req.user.username, voidReason: `TRF_TAG_${wo.woNumber}`, voidedAt: new Date() },
+          });
+        }
+        const remainingCount = await tx.item.count({ where: { boxId: box.id } });
+        if (remainingCount === 0) {
+          await tx.vaultBox.update({
+            where: { id: box.id },
+            data: { status: 'EMPTY', cabinetId: null, activeSealId: null },
+          });
+          await setBoxBinPosition(tx, box.id, null, null);
+          disposedBoxes.push(box.boxCode);
+        } else {
+          let newSeal = null;
+          if (remainingNewSealCode) {
+            newSeal = await tx.qrSeal.findUnique({ where: { sealCode: String(remainingNewSealCode).trim().toUpperCase() } });
+            if (!newSeal || newSeal.status !== 'UNUSED') {
+              throw Object.assign(new Error(`Segel baru ${remainingNewSealCode} tidak tersedia / bukan UNUSED`), { statusCode: 409 });
+            }
+          } else {
+            newSeal = await tx.qrSeal.findFirst({ where: { status: 'UNUSED' }, orderBy: { sealCode: 'asc' } });
+            if (!newSeal) {
+              throw Object.assign(new Error('Tidak ada Segel QR UNUSED tersisa untuk menyegel ulang box asal'), { statusCode: 409 });
+            }
+          }
+          await tx.qrSeal.update({
+            where: { id: newSeal.id },
+            data: { status: 'ACTIVE', boxId: box.id, woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() },
+          });
+          await tx.vaultBox.update({
+            where: { id: box.id },
+            data: { activeSealId: newSeal.id },
+          });
+          resealedBoxes.push(`${box.boxCode} (${newSeal.sealCode}, sisa ${remainingCount} pcs)`);
+        }
+      }
+
+      const destWh = String(targetWhCode || wo.payload?.targetWhCode || '20').trim();
+      const updatedPayload = {
+        ...(wo.payload && typeof wo.payload === 'object' ? wo.payload : {}),
+        tagged: true,
+        taggedAt: new Date().toISOString(),
+        taggedBy: req.user.username,
+        targetWhCode: destWh,
+        bindings: cleanBindings,
+        serialNumbers: serialList,
+        rfidList,
+        disposedBoxes,
+        resealedBoxes,
+      };
+
+      const updatedWo = await tx.workOrder.update({
+        where: { id: wo.id },
+        data: {
+          status: 'IN_PROGRESS',
+          brandCode: sampleBrand,
+          weightGrams: sampleWeight,
+          qtyTarget: serialList.length,
+          payload: updatedPayload,
+        },
+      });
+
+      await logAudit(
+        tx,
+        req,
+        'WO_TRF_TAGGED',
+        `${wo.woNumber}: ${serialList.length} keping di-tagging RFID (${rfidList.join(', ')}) di Vault, siap kirim fisik ke WH ${destWh}`,
+        wo.woNumber
+      );
+
+      return { workOrder: updatedWo, taggedCount: serialList.length, disposedBoxes, resealedBoxes };
+    });
+
+    return sendSuccess(res, result, `Tahap 1 selesai: ${result.taggedCount} keping berhasil di-tagging RFID & siap dikirim ke Hub.`);
+  } catch (err) {
+    return handleErr(res, err, 'Gagal melakukan tagging RFID Transfer Hub');
+  }
+};
+
+const execTransferToHub = async (req, res) => {
+  try {
+    const { woNumber, oldSealCode, bindings: rawBindings, shippingSeal = 'SHIP-SEAL-01' } = req.body;
+    const oldCode = oldSealCode ? String(oldSealCode).trim().toUpperCase() : null;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_TRF']);
+      if (wo.ownershipType !== 'COMPANY') {
+        throw Object.assign(new Error('Ditolak (Segregasi Kepemilikan): Transfer Hub hanya untuk stok COMPANY'), { statusCode: 403 });
+      }
+
+      const bindings =
+        Array.isArray(rawBindings) && rawBindings.length > 0
+          ? rawBindings
+          : Array.isArray(wo.payload?.bindings)
+          ? wo.payload.bindings
+          : [];
+
+      if (bindings.length === 0) {
+        throw Object.assign(new Error('Belum ada data pairing SN & RFID. Jalankan Tahap 1 (Tagging RFID) terlebih dahulu.'), { statusCode: 400 });
+      }
+
+      if (!wo.payload?.tagged && oldCode) {
         const seal = await tx.qrSeal.findUnique({ where: { sealCode: oldCode }, include: { box: true } });
         if (seal && seal.status === 'ACTIVE') {
           await tx.qrSeal.update({
@@ -1593,6 +1776,7 @@ const execTransferToHub = async (req, res) => {
           });
           if (seal.box) {
             await tx.vaultBox.update({ where: { id: seal.box.id }, data: { status: 'EMPTY', cabinetId: null, activeSealId: null } });
+            await setBoxBinPosition(tx, seal.box.id, null, null);
           }
         }
       }
@@ -1611,7 +1795,7 @@ const execTransferToHub = async (req, res) => {
           throw Object.assign(new Error(`Ditolak (Segregasi): ${sn} milik CUSTOMER, dilarang ditransfer ke Hub`), { statusCode: 403 });
         }
         const tag = await tx.rfidTagPool.findUnique({ where: { epc } });
-        if (!tag || tag.status !== 'AVAILABLE') {
+        if (!tag || (tag.status !== 'AVAILABLE' && !(tag.status === 'ASSIGNED' && tag.assignedItemId === sn))) {
           throw Object.assign(new Error(`RFID ${epc} tidak tersedia`), { statusCode: 409 });
         }
 
@@ -1624,10 +1808,12 @@ const execTransferToHub = async (req, res) => {
           where: { id: sn },
           data: { rfidTag: epc, currentStatus: 'IN_TRANSIT', outletCode: 'VIRTUAL-TRANSIT', boxId: null, cabinetId: null },
         });
-        await tx.rfidTagPool.update({
-          where: { id: tag.id },
-          data: { status: 'ASSIGNED', assignedItemId: sn, assignedAt: new Date() },
-        });
+        if (tag.status === 'AVAILABLE') {
+          await tx.rfidTagPool.update({
+            where: { id: tag.id },
+            data: { status: 'ASSIGNED', assignedItemId: sn, assignedAt: new Date() },
+          });
+        }
         await tx.itemHistory.create({
           data: {
             itemId: sn,
@@ -1639,7 +1825,7 @@ const execTransferToHub = async (req, res) => {
             scannerId: req.scannerId,
             sealCode: oldCode,
             rfidEpc: epc,
-            details: `Unseal ${oldCode || '-'} -> Encode RFID ${epc} -> In-Transit Virtual 90`,
+            details: `Kirim Fisik RFID ${epc} -> In-Transit Virtual 90 (${shippingSeal})`,
           },
         });
       }
@@ -1809,6 +1995,7 @@ const execHubOutbound = async (req, res) => {
       if (items.length === 0) throw Object.assign(new Error('Tidak ada item IN_HUB yang cocok dengan EPC'), { statusCode: 404 });
 
       await tx.item.updateMany({ where: { id: { in: items.map((i) => i.id) } }, data: { currentStatus: 'RELEASED', cabinetId: null } });
+      await setItemsBinPosition(tx, items.map((i) => i.id), null, null);
 
       for (const it of items) {
         await tx.itemHistory.create({
@@ -2231,6 +2418,7 @@ module.exports = {
   execPutaway,
   execTopupBox,
   execMoveBox,
+  execTagTransferToHub,
   execTransferToHub,
   execHubReceive,
   execHubOutbound,

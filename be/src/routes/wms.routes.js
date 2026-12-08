@@ -97,7 +97,8 @@ router.post('/exec/putaway', requireRoles(['ROLE_CST', 'SUPER_ADMIN']), requireS
 router.post('/exec/topup', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execTopupBox);
 router.post('/exec/move', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['QR_OFFLINE']), execCtrl.execMoveBox);
 
-router.post('/exec/transfer-hub', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['RFID_PRINTER_ENCODER', 'QR_OFFLINE']), execCtrl.execTransferToHub);
+router.post('/exec/transfer-hub/tag', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['RFID_PRINTER_ENCODER', 'QR_OFFLINE', 'WEB_BROWSER']), execCtrl.execTagTransferToHub);
+router.post('/exec/transfer-hub', requireRoles(['ROLE_RCV', 'ROLE_CST', 'SUPER_ADMIN']), requireScannerTech(['RFID_PRINTER_ENCODER', 'QR_OFFLINE', 'WEB_BROWSER']), execCtrl.execTransferToHub);
 router.post('/exec/hub-receive', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.execHubReceive);
 router.post('/exec/hub-outbound', requireRoles(['ROLE_CST', 'ROLE_RCV', 'SUPER_ADMIN']), requireScannerTech(['RFID_HANDHELD', 'RFID_GATE', 'RFID_PRINTER_ENCODER']), execCtrl.execHubOutbound);
 
