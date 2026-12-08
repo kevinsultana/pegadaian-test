@@ -1,14 +1,16 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const { syncCabinetBuiltInBoxes } = require('../src/utils/wmsHelpers');
 
 const prisma = new PrismaClient();
 
-function buildDefaultLevelConfigs(levels = 4, capacity = 8) {
+function buildDefaultLevelConfigs(levels = 4, capacity = 8, sizeCategory = 'SEDANG') {
   return Array.from({ length: levels }, (_, idx) => ({
     level: idx + 1,
     widthType: 'SINGLE',
     capacity,
+    sizeCategory,
   }));
 }
 
@@ -366,19 +368,21 @@ async function main() {
     });
   }
 
-  // 8. Master Lemari (MasterCabinet)
+  // 8. Master Lemari (MasterCabinet) dengan Kategori Ukuran (KECIL / SEDANG / BESAR)
   const masterCabinetsData = [
     ...Array.from({ length: 10 }, (_, idx) => {
       const num = String(idx + 1).padStart(2, '0');
+      const sizeCategory = idx < 4 ? 'KECIL' : idx < 8 ? 'SEDANG' : 'BESAR';
       return {
         code: `LEMARI-${num}`,
-        name: `Lemari Fisik ${num}`,
+        name: `Lemari Fisik ${num} (${sizeCategory})`,
         levels: 4,
         binCols: ['A', 'B', 'C', 'D'],
         binRows: [1, 2],
         maxBoxPerLevel: 8,
-        levelConfigs: buildDefaultLevelConfigs(4, 8),
-        description: '4 Level, Axis X (A-D) x Axis Y (1-2), kapasitas 8 box per level',
+        sizeCategory,
+        levelConfigs: buildDefaultLevelConfigs(4, 8, sizeCategory),
+        description: `4 Lantai, Kesamping (A-D) x Kedalam (1-2), kategori ${sizeCategory}`,
       };
     }),
     {
@@ -388,8 +392,9 @@ async function main() {
       binCols: ['A', 'B', 'C', 'D'],
       binRows: [1, 2],
       maxBoxPerLevel: 8,
-      levelConfigs: buildDefaultLevelConfigs(4, 8),
-      description: null,
+      sizeCategory: 'BESAR',
+      levelConfigs: buildDefaultLevelConfigs(4, 8, 'BESAR'),
+      description: '4 Lantai, Kesamping (A-D) x Kedalam (1-2), kategori BESAR',
     },
   ];
 
@@ -397,14 +402,15 @@ async function main() {
   for (const mc of masterCabinetsData) {
     const id = crypto.randomUUID();
     await prisma.$executeRawUnsafe(
-      `INSERT INTO master_cabinets (id, code, name, levels, "binCols", "binRows", "maxBoxPerLevel", "levelConfigs", description, "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5::text[], $6::int4[], $7, $8::jsonb, $9, NOW(), NOW())
+      `INSERT INTO master_cabinets (id, code, name, levels, "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", description, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5::text[], $6::int4[], $7, $8, $9::jsonb, $10, NOW(), NOW())
        ON CONFLICT (code) DO UPDATE SET
          name = EXCLUDED.name,
          levels = EXCLUDED.levels,
          "binCols" = EXCLUDED."binCols",
          "binRows" = EXCLUDED."binRows",
          "maxBoxPerLevel" = EXCLUDED."maxBoxPerLevel",
+         "sizeCategory" = EXCLUDED."sizeCategory",
          "levelConfigs" = EXCLUDED."levelConfigs",
          description = EXCLUDED.description,
          "updatedAt" = NOW()`,
@@ -415,6 +421,7 @@ async function main() {
       mc.binCols,
       mc.binRows,
       mc.maxBoxPerLevel,
+      mc.sizeCategory,
       JSON.stringify(mc.levelConfigs),
       mc.description
     );
@@ -573,28 +580,29 @@ async function main() {
       : await prisma.cabinet.create({ data: cabPayload });
     await prisma.$executeRawUnsafe(
       `UPDATE cabinets
-       SET levels = $1, "binCols" = $2::text[], "binRows" = $3::int4[], "masterCabinetId" = $4, "updatedAt" = NOW()
-       WHERE id = $5`,
+       SET levels = $1, "binCols" = $2::text[], "binRows" = $3::int4[], "sizeCategory" = $4, "masterCabinetId" = $5, "updatedAt" = NOW()
+       WHERE id = $6`,
       cab.levels,
       cab.binCols,
       cab.binRows,
+      cab.sizeCategory || (cab.code === '20H1A12' ? 'BESAR' : 'KECIL'),
       masterId,
       savedCab.id
     );
   }
 
-  // 10. Master Box (50 Box: BOX-0001 .. BOX-0050)
-  await prisma.vaultBox.createMany({
-    data: Array.from({ length: 50 }, (_, i) => ({
-      boxCode: `BOX-${String(i + 1).padStart(4, '0')}`,
-      brandCode: 'A',
-      weightGrams: 0,
-      ownershipType: 'COMPANY',
-      status: 'EMPTY',
-      outletCode: 'OUTLET-VAULT',
-    })),
-    skipDuplicates: true,
-  });
+  // 10. Box Bawaan Lemari (Otomatis dari Lantai x Kesamping x Kedalam setiap Lemari Terpasang)
+  const placedCabinets = await prisma.cabinet.findMany({ include: { location: true } });
+  const masterCabRows = await prisma.$queryRawUnsafe(`SELECT * FROM master_cabinets`);
+  const mcById = new Map(masterCabRows.map((m) => [m.id, m]));
+  const cabSizeRows = await prisma.$queryRawUnsafe(`SELECT id, "sizeCategory", "masterCabinetId" FROM cabinets`);
+  const cabSizeMap = new Map(cabSizeRows.map((r) => [r.id, r]));
+  let totalBuiltInBoxes = 0;
+  for (const pc of placedCabinets) {
+    const extra = cabSizeMap.get(pc.id);
+    const mcObj = extra?.masterCabinetId ? mcById.get(extra.masterCabinetId) : null;
+    totalBuiltInBoxes += await syncCabinetBuiltInBoxes(prisma, { ...pc, sizeCategory: extra?.sizeCategory || 'KECIL' }, mcObj);
+  }
 
   // 11. Master Segel QR (100 Segel: SEAL-0001 .. SEAL-0100)
   await prisma.qrSeal.createMany({
@@ -617,7 +625,7 @@ async function main() {
   });
 
   console.log('=== SEEDING MASTER DATA SELESAI ===');
-  console.log('Ringkasan: 3 Gudang, 6 Tipe Zona, 5 Produk, 12 Denominasi, 5 Produsen, 11 Master Lemari, 7 Lemari Terpasang, 50 Box, 100 Segel, 500 Tag RFID.');
+  console.log(`Ringkasan: 3 Gudang, 6 Tipe Zona, 5 Produk, 12 Denominasi, 5 Produsen, 11 Master Lemari, ${placedCabinets.length} Lemari Terpasang (${totalBuiltInBoxes} Box Bawaan), 100 Segel, 500 Tag RFID.`);
 }
 
 main()

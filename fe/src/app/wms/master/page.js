@@ -82,6 +82,14 @@ const SIZE_CATEGORY_BADGE = {
   BESAR: 'bg-purple-100 text-purple-800',
 };
 
+function getWeightCategory(weightGrams) {
+  const w = Number(weightGrams);
+  if (!Number.isFinite(w) || w <= 0) return 'SEDANG';
+  if (w <= 10) return 'KECIL';
+  if (w <= 100) return 'SEDANG';
+  return 'BESAR';
+}
+
 function buildDefaultLevelConfigs(levels = 4, existing = [], defaultCap = 8, defaultSize = 'SEDANG') {
   const count = Math.max(1, Math.min(10, Number(levels) || 4));
   const map = new Map((Array.isArray(existing) ? existing : []).map((c) => [Number(c.level), c]));
@@ -128,6 +136,7 @@ export default function WmsMasterPage() {
     maxBoxPerLevel: 8,
     sizeCategory: 'SEDANG',
     levelConfigs: buildDefaultLevelConfigs(4, [], 8, 'SEDANG'),
+    allowedRules: [],
     description: '',
   });
   const [boxGenForm, setBoxGenForm] = useState({ count: 10, prefix: 'BOX-' });
@@ -622,6 +631,7 @@ export default function WmsMasterPage() {
       maxBoxPerLevel: 8,
       sizeCategory: 'SEDANG',
       levelConfigs: buildDefaultLevelConfigs(4, [], 8, 'SEDANG'),
+      allowedRules: [],
       description: '',
     });
   };
@@ -670,6 +680,7 @@ export default function WmsMasterPage() {
       maxBoxPerLevel: cap,
       sizeCategory: defSize,
       levelConfigs: buildDefaultLevelConfigs(lvls, mc.levelConfigs, cap, defSize),
+      allowedRules: Array.isArray(mc.allowedRules) ? mc.allowedRules : [],
       description: mc.description || '',
     });
   };
@@ -702,6 +713,28 @@ export default function WmsMasterPage() {
       next.sort((a, b) => a - b);
       return { ...prev, binRows: next };
     });
+  };
+
+  const toggleMasterRule = (brand, weight) => {
+    setMasterCabForm((prev) => {
+      const cur = [...(prev.allowedRules || [])];
+      const idx = cur.findIndex((r) => r.brand === brand);
+      if (idx === -1) cur.push({ brand, weights: [weight] });
+      else {
+        const s = new Set(cur[idx].weights || []);
+        if (s.has(weight)) s.delete(weight);
+        else s.add(weight);
+        const w = [...s].sort((a, b) => a - b);
+        if (w.length === 0) cur.splice(idx, 1);
+        else cur[idx] = { brand, weights: w };
+      }
+      return { ...prev, allowedRules: cur };
+    });
+  };
+
+  const isMasterRuleChecked = (brand, weight) => {
+    const found = (masterCabForm.allowedRules || []).find((r) => r.brand === brand);
+    return found ? (found.weights || []).includes(weight) : false;
   };
 
   const availableMasterCabinets = (master.masterCabinets || []).filter((mc) => !mc.placedCabinetId);
@@ -771,7 +804,7 @@ export default function WmsMasterPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+              <div className="grid grid-cols-2 md:grid-cols-7 gap-3 items-end">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Kode Unit</label>
                   <input
@@ -794,7 +827,7 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Kategori Ukuran Default</label>
+                  <label className="block font-medium text-slate-600 mb-1">Kategori Ukuran</label>
                   <AppSelect
                     value={masterCabForm.sizeCategory || 'SEDANG'}
                     onValueChange={(val) =>
@@ -810,8 +843,10 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Jumlah Lantai / Rak (1–10)</label>
+                  <label className="block font-medium text-slate-600 mb-1">Lantai / Rak (1–10)</label>
                   <NumericInput
+                    min={1}
+                    max={10}
                     value={masterCabForm.levels}
                     onValueChange={(val) => {
                       const lvls = Math.max(1, Math.min(10, Number(val) || 1));
@@ -826,68 +861,69 @@ export default function WmsMasterPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-600 mb-1">Batas Default Box / Rak</label>
+                  <label className="block font-medium text-slate-600 mb-1">Kolom Sekat (1–10)</label>
                   <NumericInput
-                    value={masterCabForm.maxBoxPerLevel}
-                    onValueChange={(val) => setMasterCabForm({ ...masterCabForm, maxBoxPerLevel: Number(val) || 8 })}
-                    placeholder="8"
+                    min={1}
+                    max={10}
+                    value={(masterCabForm.binCols || []).length || 4}
+                    onValueChange={(val) => {
+                      const colCount = Math.max(1, Math.min(10, Number(val) || 1));
+                      const nextCols = ALL_AXIS_X.slice(0, colCount);
+                      setMasterCabForm((prev) => {
+                        const rowCount = (prev.binRows || []).length || 2;
+                        const cap = colCount * rowCount;
+                        return {
+                          ...prev,
+                          binCols: nextCols,
+                          maxBoxPerLevel: cap,
+                          levelConfigs: (prev.levelConfigs || []).map((lc) => ({ ...lc, capacity: cap })),
+                        };
+                      });
+                    }}
+                    placeholder="4"
+                    className="w-full px-3 py-2 rounded-xl border font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Baris Sekat (1–9)</label>
+                  <NumericInput
+                    min={1}
+                    max={9}
+                    value={(masterCabForm.binRows || []).length || 2}
+                    onValueChange={(val) => {
+                      const rowCount = Math.max(1, Math.min(9, Number(val) || 1));
+                      const nextRows = Array.from({ length: rowCount }, (_, i) => i + 1);
+                      setMasterCabForm((prev) => {
+                        const colCount = (prev.binCols || []).length || 4;
+                        const cap = colCount * rowCount;
+                        return {
+                          ...prev,
+                          binRows: nextRows,
+                          maxBoxPerLevel: cap,
+                          levelConfigs: (prev.levelConfigs || []).map((lc) => ({ ...lc, capacity: cap })),
+                        };
+                      });
+                    }}
+                    placeholder="2"
                     className="w-full px-3 py-2 rounded-xl border font-mono"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Kolom Sekat (A–J)</span>
-                    <div className="flex gap-1">
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-D</button>
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ['A', 'B', 'C', 'D', 'E'] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-E</button>
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binCols: ALL_AXIS_X })} className="px-2 py-0.5 rounded bg-white border text-[10px]">A-J</button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_AXIS_X.map((col) => {
-                      const active = (masterCabForm.binCols || []).includes(col);
-                      return (
-                        <button
-                          key={col}
-                          type="button"
-                          onClick={() => toggleMasterBinCol(col)}
-                          className={`w-8 h-8 rounded-lg font-mono font-bold border transition ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
-                        >
-                          {col}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Baris Sekat (1–10)</span>
-                    <div className="flex gap-1">
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-2</button>
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: [1, 2, 3, 4, 5] })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-5</button>
-                      <button type="button" onClick={() => setMasterCabForm({ ...masterCabForm, binRows: ALL_AXIS_Y })} className="px-2 py-0.5 rounded bg-white border text-[10px]">1-10</button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_AXIS_Y.map((row) => {
-                      const active = (masterCabForm.binRows || []).includes(row);
-                      return (
-                        <button
-                          key={row}
-                          type="button"
-                          onClick={() => toggleMasterBinRow(row)}
-                          className={`w-8 h-8 rounded-lg font-mono font-bold border transition ${active ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
-                        >
-                          {row}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+              <div className="px-3 py-2 rounded-xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Susunan otomatis per lantai:{' '}
+                  <b className="font-mono">
+                    {(masterCabForm.binCols || [])[0] || 'A'}–{(masterCabForm.binCols || [])[(masterCabForm.binCols || []).length - 1] || 'D'}
+                  </b>{' '}
+                  ({(masterCabForm.binCols || []).length} kesamping) ×{' '}
+                  <b className="font-mono">1–{(masterCabForm.binRows || []).length || 2}</b>{' '}
+                  ({(masterCabForm.binRows || []).length || 2} kedalam)
+                </span>
+                <span className="font-mono font-bold">
+                  {(masterCabForm.binCols || []).length * ((masterCabForm.binRows || []).length || 2)} box / rak • Total{' '}
+                  {(masterCabForm.levels || 4) * (masterCabForm.binCols || []).length * ((masterCabForm.binRows || []).length || 2)} box bawaan
+                </span>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
@@ -943,6 +979,51 @@ export default function WmsMasterPage() {
                 </div>
               </div>
 
+              <div className="p-3 rounded-xl bg-slate-50 border space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-700">
+                    Aturan Merek Emas (Opsional — 1 Merek atau Multi-Merek)
+                  </div>
+                  <span className="text-[10px] text-slate-500">
+                    Gramasi otomatis mengikuti Kategori Ukuran tiap Rak; kosongkan centang jika semua merek diizinkan
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {productList.length > 0 ? productList.map((p) => {
+                    const checked = (masterCabForm.allowedRules || []).some((r) => r.brand === p.code);
+                    return (
+                      <label
+                        key={p.code}
+                        className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer transition ${
+                          checked
+                            ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setMasterCabForm((prev) => {
+                              const cur = [...(prev.allowedRules || [])];
+                              const exists = cur.some((r) => r.brand === p.code);
+                              const next = exists
+                                ? cur.filter((r) => r.brand !== p.code)
+                                : [...cur, { brand: p.code, weights: [] }];
+                              return { ...prev, allowedRules: next };
+                            });
+                          }}
+                        />
+                        <span>Merk {p.code}</span>
+                        <span className="text-[11px] font-normal text-slate-500">({p.brandName || p.name})</span>
+                      </label>
+                    );
+                  }) : (
+                    <div className="text-slate-400 italic p-2">Belum ada master produk</div>
+                  )}
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <input
                   value={masterCabForm.description}
@@ -980,6 +1061,11 @@ export default function WmsMasterPage() {
                         <td className="p-3">
                           <div className="font-semibold text-slate-800">{mc.name}</div>
                           {mc.description && <div className="text-[11px] text-slate-500">{mc.description}</div>}
+                          <div className="text-[10px] text-emerald-700 font-mono mt-0.5">
+                            {Array.isArray(mc.allowedRules) && mc.allowedRules.length > 0
+                              ? mc.allowedRules.map((r) => (r.weights?.length ? `Merk ${r.brand} (${r.weights.join(',')}g)` : `Merk ${r.brand}`)).join(' • ')
+                              : 'Semua merek diizinkan'}
+                          </div>
                         </td>
                         <td className="p-3 font-mono">{mc.levels} rak (maks {mc.maxBoxPerLevel} box/rak)</td>
                         <td className="p-3 font-mono">
@@ -1128,61 +1214,40 @@ export default function WmsMasterPage() {
                         </div>
                         <div className="text-slate-600 font-mono mt-0.5">{cab.code} ({cab.locationCode10}) • QR: {cab.qrCode}</div>
                       </div>
-                      <button
-                        onClick={async () => {
-                          const res = await apiClient.put(`/wms/cabinets/${cab.id}/filter`, { allowedRules: editingRules[cab.id] || [] });
-                          showToast.success(res.message);
-                          loadData();
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-semibold inline-flex items-center gap-1 shrink-0"
-                      >
-                        <Save className="w-3 h-3" /> Simpan Aturan
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          title="Lepas / Hapus Penempatan Lemari"
+                          onClick={async () => {
+                            if (!window.confirm(`Hapus penempatan lemari ${cab.code} (${cab.name})? Unit Master Lemari akan tersedia kembali untuk dipindahkan ke cabang/zona lain.`)) return;
+                            try {
+                              const res = await apiClient.delete(`/wms/cabinets/${cab.id}`);
+                              showToast.success(res.message);
+                              loadData();
+                            } catch (err) {
+                              showToast.error(err.response?.data?.message || 'Gagal menghapus penempatan lemari');
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" /> Hapus
+                        </button>
+                      </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setExpandedCabinets((prev) => ({ ...prev, [cab.id]: !prev[cab.id] }))}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/80 hover:bg-white border border-slate-200 text-left transition"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-slate-800">Aturan Isi Lemari</span>
-                        <span className="ml-2 text-[11px] text-slate-500 truncate">{activeSummary}</span>
+                    <div className="px-3 py-2 rounded-xl bg-white/80 border border-slate-200 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-900">Aturan Merek (dari Master): </span>
+                        <span>
+                          {rules.length > 0
+                            ? rules.map((r) => (r.weights?.length ? `Merk ${r.brand} (${r.weights.map((w) => `${w}g`).join(', ')})` : `Merk ${r.brand}`)).join(' • ')
+                            : 'Semua merek diizinkan'}
+                        </span>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
-                        {isExpanded ? (
-                          <>
-                            Tutup <ChevronUp className="w-3.5 h-3.5" />
-                          </>
-                        ) : (
-                          <>
-                            Atur <ChevronDown className="w-3.5 h-3.5" />
-                          </>
-                        )}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${SIZE_CATEGORY_BADGE[cab.sizeCategory] || 'bg-slate-100 text-slate-700'}`}>
+                        {cab.sizeCategory || 'SEDANG'}
                       </span>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="space-y-2 pt-1">
-                        {productList.length > 0 ? productList.map((p) => (
-                          <div key={p.code} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-2 rounded-xl bg-white border">
-                            <span className="font-bold shrink-0">Merk {p.code} <span className="font-normal text-slate-500">({p.brandName || p.name})</span></span>
-                            <div className="flex flex-wrap gap-1.5 justify-end">
-                              {activeWeights.length > 0 ? activeWeights.map((w) => (
-                                <label key={w} className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-50 rounded border cursor-pointer">
-                                  <input type="checkbox" checked={isChecked(cab.id, p.code, w)} onChange={() => toggleRule(cab.id, p.code, w)} />
-                                  <span>{w.toLocaleString('id-ID')}g</span>
-                                </label>
-                              )) : (
-                                <span className="text-slate-400 italic">Belum ada denominasi aktif</span>
-                              )}
-                            </div>
-                          </div>
-                        )) : (
-                          <div className="text-slate-400 italic p-2">Belum ada master produk</div>
-                        )}
-                      </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}

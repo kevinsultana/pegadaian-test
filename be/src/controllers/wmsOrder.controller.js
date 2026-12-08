@@ -400,7 +400,7 @@ const createCabinet10Digit = async (req, res) => {
           name: name?.trim() || mc?.name || `Lemari ${code}`,
           qrCode,
           locationId: loc.id,
-          allowedRules,
+          allowedRules: Array.isArray(allowedRules) && allowedRules.length > 0 ? allowedRules : (Array.isArray(mc?.allowedRules) ? mc.allowedRules : []),
         },
         include: { location: true },
       });
@@ -419,6 +419,52 @@ const createCabinet10Digit = async (req, res) => {
   } catch (err) {
     console.error('createCabinet10Digit error:', err);
     return sendError(res, 'Gagal menempatkan lemari 10-digit', 500);
+  }
+};
+
+const deleteCabinet = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const cab = await prisma.cabinet.findUnique({ where: { id } });
+    if (!cab) return sendError(res, 'Penempatan lemari tidak ditemukan', 404);
+
+    const [activeBoxes, activeItems] = await Promise.all([
+      prisma.vaultBox.count({ where: { cabinetId: id, status: { not: 'EMPTY' } } }),
+      prisma.item.count({ where: { cabinetId: id } }),
+    ]);
+    if (activeBoxes > 0 || activeItems > 0) {
+      return sendError(
+        res,
+        `Lemari ${cab.code} tidak dapat dilepas/dihapus karena masih berisi ${activeBoxes} box aktif dan ${activeItems} keping emas`,
+        409
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Hapus box bawaan kosong yang tertaut ke lemari ini (tanpa segel aktif)
+      await tx.$executeRaw`
+        DELETE FROM "vault_boxes"
+        WHERE ("homeCabinetId" = ${id} OR "cabinetId" = ${id})
+          AND "status" = 'EMPTY'
+          AND "activeSealId" IS NULL
+      `;
+      await tx.cabinet.delete({ where: { id } });
+      await logAudit(
+        tx,
+        req,
+        'CABINET_UNPLACED',
+        `Penempatan lemari ${cab.code} dihapus/dilepas dari WH ${cab.warehouseCode} Zona ${cab.zoneType}`
+      );
+    });
+
+    return sendSuccess(
+      res,
+      { id: cab.id, code: cab.code },
+      `Penempatan lemari ${cab.code} berhasil dihapus. Unit Master Lemari kini tersedia untuk ditempatkan ulang.`
+    );
+  } catch (err) {
+    console.error('deleteCabinet error:', err);
+    return sendError(res, 'Gagal menghapus penempatan lemari', 500);
   }
 };
 
@@ -1544,6 +1590,7 @@ const createMasterCabinet = async (req, res) => {
       maxBoxPerLevel = 8,
       sizeCategory = 'SEDANG',
       levelConfigs = [],
+      allowedRules = [],
       description = '',
     } = req.body;
     const cleanCode = String(code || '').trim().toUpperCase();
@@ -1551,6 +1598,7 @@ const createMasterCabinet = async (req, res) => {
       return sendError(res, 'Kode dan nama Master Lemari wajib diisi', 400);
     }
     const defaultSize = normalizeSizeCategory(sizeCategory, 'SEDANG');
+    const safeRules = Array.isArray(allowedRules) ? allowedRules : [];
     const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
     const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
     const lvlCount = Math.max(1, Number(levels) || 4);
@@ -1568,7 +1616,7 @@ const createMasterCabinet = async (req, res) => {
     if (dup[0]) return sendError(res, `Master Lemari ${cleanCode} sudah terdaftar`, 409);
 
     const inserted = await prisma.$queryRaw`
-      INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", "description", "createdAt", "updatedAt")
+      INSERT INTO "master_cabinets" ("id", "code", "name", "levels", "binCols", "binRows", "maxBoxPerLevel", "sizeCategory", "levelConfigs", "allowedRules", "description", "createdAt", "updatedAt")
       VALUES (
         gen_random_uuid()::text,
         ${cleanCode},
@@ -1579,6 +1627,7 @@ const createMasterCabinet = async (req, res) => {
         ${Math.max(1, Number(maxBoxPerLevel) || 8)},
         ${defaultSize},
         ${JSON.stringify(configs)}::jsonb,
+        ${JSON.stringify(safeRules)}::jsonb,
         ${description?.trim() || null},
         NOW(),
         NOW()
@@ -1603,9 +1652,11 @@ const updateMasterCabinet = async (req, res) => {
       maxBoxPerLevel = 8,
       sizeCategory = 'SEDANG',
       levelConfigs = [],
+      allowedRules = [],
       description = '',
     } = req.body;
     const defaultSize = normalizeSizeCategory(sizeCategory, 'SEDANG');
+    const safeRules = Array.isArray(allowedRules) ? allowedRules : [];
     const cols = Array.isArray(binCols) ? binCols.map((c) => String(c).trim().toUpperCase()).filter(Boolean) : ['A', 'B', 'C', 'D'];
     const rows = Array.isArray(binRows) ? binRows.map((r) => Number(r)).filter((r) => Number.isFinite(r) && r > 0) : [1, 2];
     const lvlCount = Math.max(1, Number(levels) || 4);
@@ -1628,6 +1679,7 @@ const updateMasterCabinet = async (req, res) => {
           "maxBoxPerLevel" = ${Math.max(1, Number(maxBoxPerLevel) || 8)},
           "sizeCategory" = ${defaultSize},
           "levelConfigs" = ${JSON.stringify(configs)}::jsonb,
+          "allowedRules" = ${JSON.stringify(safeRules)}::jsonb,
           "description" = ${description?.trim() || null},
           "updatedAt" = NOW()
       WHERE "id" = ${id}
@@ -1638,7 +1690,7 @@ const updateMasterCabinet = async (req, res) => {
     // Sinkronkan juga lemari & box bawaan yang sudah terpasang dari master ini
     await prisma.cabinet.updateMany({
       where: { masterCabinetId: id },
-      data: { levels: lvlCount, binCols: cols, binRows: rows },
+      data: { levels: lvlCount, binCols: cols, binRows: rows, allowedRules: safeRules },
     });
     await prisma.$executeRaw`UPDATE "cabinets" SET "sizeCategory" = ${defaultSize} WHERE "masterCabinetId" = ${id}`;
     const linkedCabinets = await prisma.cabinet.findMany({ where: { masterCabinetId: id }, include: { location: true } });
@@ -1704,6 +1756,7 @@ module.exports = {
   createUser,
   createCustomer,
   createCabinet10Digit,
+  deleteCabinet,
   updateCabinetFilter,
   listProcurementOrders,
   createProcurementOrder,

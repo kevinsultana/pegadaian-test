@@ -37,6 +37,7 @@ router.delete('/scanners/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), access
 router.post('/customers', requireRoles(['ROLE_ADM', 'ROLE_SPV', 'SUPER_ADMIN']), orderCtrl.createCustomer);
 router.post('/cabinets', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createCabinet10Digit);
 router.put('/cabinets/:id/filter', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateCabinetFilter);
+router.delete('/cabinets/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.deleteCabinet);
 router.get('/master-cabinets', orderCtrl.listMasterCabinets);
 router.post('/master-cabinets', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.createMasterCabinet);
 router.put('/master-cabinets/:id', requireRoles(['ROLE_ADM', 'SUPER_ADMIN']), orderCtrl.updateMasterCabinet);

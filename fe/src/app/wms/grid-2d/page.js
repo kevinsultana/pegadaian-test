@@ -11,7 +11,7 @@ import { Grid, Search, ChevronDown, ChevronUp, X, RefreshCw, Loader2, Box } from
 const Cabinet3DViewer = dynamic(() => import('@/components/wms/Cabinet3DViewer'), {
   ssr: false,
   loading: () => (
-    <div className="h-[55vh] min-h-[340px] flex items-center justify-center rounded-2xl border bg-slate-50 text-xs text-slate-500 gap-2">
+    <div className="h-[55vh] min-h-85 flex items-center justify-center rounded-2xl border bg-slate-50 text-xs text-slate-500 gap-2">
       <Loader2 className="w-5 h-5 animate-spin text-emerald-700" /> Memuat modul 3D Three.js...
     </div>
   ),
@@ -90,18 +90,16 @@ function getZoneCardStyle(zoneType, customColor) {
 
 function formatAllowedRules(allowedRules, products) {
   if (!Array.isArray(allowedRules) || allowedRules.length === 0) {
-    return 'Semua merek & pecahan diperbolehkan';
+    return 'Semua merek sesuai kategori rak diperbolehkan';
   }
   return allowedRules
     .map((rule) => {
       const prod = products.find((p) => p.code === rule.brand);
       const brandLabel = prod ? `${prod.brandName || prod.name}` : `Merk ${rule.brand}`;
       const weights = Array.isArray(rule.weights) ? rule.weights : [];
-      const weightsText =
-        weights.length > 0
-          ? weights.map((w) => `${Number(w).toLocaleString('id-ID')}g`).join(', ')
-          : 'Semua pecahan';
-      return `${brandLabel}: ${weightsText}`;
+      return weights.length > 0
+        ? `${brandLabel} (${weights.map((w) => `${Number(w).toLocaleString('id-ID')}g`).join(', ')})`
+        : brandLabel;
     })
     .join(' • ');
 }
@@ -348,9 +346,8 @@ export default function WmsGrid2dPage() {
                                       <span className={`px-1.5 py-0.5 rounded font-mono ${isDouble ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200/70 text-slate-600'}`}>
                                         {isDouble ? 'Lebar Ganda 2x' : 'Standar 1x'}
                                       </span>
-                                      <span className={`px-1.5 py-0.5 rounded font-mono font-bold ${
-                                        lvlSize === 'KECIL' ? 'bg-sky-100 text-sky-800' : lvlSize === 'BESAR' ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-800'
-                                      }`}>
+                                      <span className={`px-1.5 py-0.5 rounded font-mono font-bold ${lvlSize === 'KECIL' ? 'bg-sky-100 text-sky-800' : lvlSize === 'BESAR' ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-800'
+                                        }`}>
                                         {lvlSize}
                                       </span>
                                     </span>
@@ -358,8 +355,8 @@ export default function WmsGrid2dPage() {
                                       {lvlBoxes.length > 0 && lvlHubItems.length > 0
                                         ? `${lvlBoxes.length} box • ${lvlHubItems.length} pcs`
                                         : lvlHubItems.length > 0
-                                        ? `${lvlHubItems.length} pcs RFID`
-                                        : `${lvlBoxes.length} box`}
+                                          ? `${lvlHubItems.length} pcs RFID`
+                                          : `${lvlBoxes.length} box`}
                                     </span>
                                   </div>
                                   <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, cabCols.length)}, minmax(0, 1fr))` }}>
@@ -377,8 +374,8 @@ export default function WmsGrid2dPage() {
                                         const titleText = firstBox
                                           ? `Rak ${lvl} • Sekat ${binCode}: ${firstBox.boxCode} (${firstBox.items?.length || 0} keping)`
                                           : hasItems
-                                          ? `Rak ${lvl} • Sekat ${binCode}: ${slotItems.length} keping (${slotItems.map((it) => it.id).join(', ')})`
-                                          : `Rak ${lvl} • Sekat ${binCode}: Kosong`;
+                                            ? `Rak ${lvl} • Sekat ${binCode}: ${slotItems.length} keping (${slotItems.map((it) => it.id).join(', ')})`
+                                            : `Rak ${lvl} • Sekat ${binCode}: Kosong`;
                                         return (
                                           <button
                                             key={binCode}
@@ -398,8 +395,8 @@ export default function WmsGrid2dPage() {
                                               {firstBox
                                                 ? `${firstBox.boxCode}${slotBoxes.length > 1 ? ` +${slotBoxes.length - 1}` : ''}`
                                                 : hasItems
-                                                ? `${slotItems.length} pcs`
-                                                : '—'}
+                                                  ? `${slotItems.length} pcs`
+                                                  : '—'}
                                             </div>
                                           </button>
                                         );
@@ -429,8 +426,8 @@ export default function WmsGrid2dPage() {
           const isItemMatch = (it) =>
             Boolean(
               query &&
-                (String(it.id || '').toUpperCase().includes(query) ||
-                  String(it.rfidTag || '').toUpperCase().includes(query))
+              (String(it.id || '').toUpperCase().includes(query) ||
+                String(it.rfidTag || '').toUpperCase().includes(query))
             );
           return (
             <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -580,7 +577,7 @@ export default function WmsGrid2dPage() {
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <div className="min-w-[220px]">
+                    <div className="min-w-55">
                       <AppSelect
                         value={active3DCab.id}
                         onValueChange={(val) => setCabinet3DId(val)}

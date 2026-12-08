@@ -291,6 +291,7 @@ model MasterCabinet {
   maxBoxPerLevel Int      @default(8)
   sizeCategory   String   @default("SEDANG") // KECIL (0.5-10g) | SEDANG (25-100g) | BESAR (250-1000g)
   levelConfigs   Json     @default("[]") // [{ level: 1, widthType: "SINGLE" | "DOUBLE", capacity: 8, sizeCategory: "SEDANG" }]
+  allowedRules   Json     @default("[]") // [{ brand: "A", weights: [1, 2, 5] }]
   description    String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
