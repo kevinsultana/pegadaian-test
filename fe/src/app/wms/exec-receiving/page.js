@@ -12,7 +12,7 @@ import { QrCode, CheckCircle2, Printer, X, Loader2, RefreshCw } from 'lucide-rea
 export default function WmsExecReceivingPage() {
   const { outletCode, warehouseCode } = useAuth();
   const activeWh = warehouseCode || '10';
-  const [tab, setTab] = useState('RCV'); // RCV | TQC | HLD_RSM | QRT_STG
+  const [tab, setTab] = useState('RCV'); // RCV | TQC | HLD_RSM | STG | QRT | RTR_SJ
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState(null);
   const [wos, setWos] = useState([]);
@@ -161,6 +161,22 @@ export default function WmsExecReceivingPage() {
     label: `${c.name} (${c.code} • Zona ${c.zoneType})`,
   }));
 
+  const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeWh);
+  const tqcWos = wos.filter((w) => w.woType === 'WO_TQC');
+  const hldRsmCount = wos.filter((w) => w.woType === 'WO_RSM' || w.woType === 'WO_HLD').length;
+  const stgWos = wos.filter((w) => w.woType === 'WO_STG');
+  const qrtWos = wos.filter((w) => w.woType === 'WO_QRT');
+  const pendingRtrCount = returnSjs.filter((sj) => sj.status !== 'COMPLETED').length;
+
+  const tabs = [
+    { id: 'RCV', label: 'Terima Fisik', count: rcvWos.length },
+    { id: 'TQC', label: 'Uji Kualitas & Segel', count: tqcWos.length },
+    { id: 'HLD_RSM', label: 'Lanjut QC (H+1)', count: hldRsmCount },
+    { id: 'STG', label: 'Staging', count: stgWos.length },
+    { id: 'QRT', label: 'Karantina', count: qrtWos.length },
+    { id: 'RTR_SJ', label: 'Retur Produsen', count: pendingRtrCount },
+  ];
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -172,7 +188,7 @@ export default function WmsExecReceivingPage() {
                 Penerimaan &amp; QC
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Terima fisik ke dalam box, uji kualitas per keping, lanjutkan hold H+1, atau proses staging &amp; karantina.
+                Terima fisik ke dalam box, uji kualitas per keping, lanjutkan hold H+1, staging, karantina, dan retur produsen.
               </p>
             </div>
             <button
@@ -189,21 +205,36 @@ export default function WmsExecReceivingPage() {
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
-            {[
-              { id: 'RCV', label: 'Terima Fisik' },
-              { id: 'TQC', label: 'Uji Kualitas & Segel' },
-              { id: 'HLD_RSM', label: 'Lanjut QC (H+1)' },
-              { id: 'QRT_STG', label: 'Staging & Karantina' },
-            ].map((t) => (
-              <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-2 rounded-xl text-xs font-semibold ${tab === t.id ? 'bg-emerald-700 text-white' : 'bg-white border'}`}>
-                {t.label}
-              </button>
-            ))}
+            {tabs.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+                    active ? 'bg-emerald-700 text-white shadow-sm' : 'bg-white border text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : t.count > 0
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {t.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         {tab === 'RCV' && (() => {
-          const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeWh);
           const selectedRcvWo = rcvWos.find((w) => w.woNumber === rcvWo);
           const enteredSerialsCount = rcvSerials.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean).length;
           const targetQty = Number(selectedRcvWo?.qtyTarget || 0);
@@ -550,85 +581,97 @@ export default function WmsExecReceivingPage() {
           </div>
         )}
 
-        {tab === 'QRT_STG' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-              <div className="space-y-4">
-                <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/staging', { woNumber: stgWo, sealCode: stgSeal }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                  <h2 className="text-sm font-bold">Serah Terima ke Staging</h2>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Nomor WO Staging</label>
-                    <AppSelect
-                      value={stgWo}
-                      onValueChange={(val) => {
-                        setStgWo(val);
-                        const found = wos.find((w) => w.woType === 'WO_STG' && w.woNumber === val);
-                        if (found?.payload?.sealCode) setStgSeal(found.payload.sealCode);
-                      }}
-                      options={wos.filter((w) => w.woType === 'WO_STG').map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
-                      placeholder="-- Pilih WO Staging --"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Segel QR Box</label>
-                    <input required value={stgSeal} onChange={(e) => setStgSeal(e.target.value.toUpperCase())} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
-                  </div>
-                  <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-                    {busyKey === '/wms/exec/staging' && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {busyKey === '/wms/exec/staging' ? 'Memproses...' : 'Terima ke Staging'}
-                  </button>
-                </form>
-                <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_STG' && w.woNumber === stgWo)} title="Detail WO-STG" emptyText="Pilih WO-STG aktif untuk melihat detail box & segel serah terima." />
+        {tab === 'STG' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/staging', { woNumber: stgWo, sealCode: stgSeal }, 'Memproses serah terima staging...'); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
+              <h2 className="text-sm font-bold">Serah Terima ke Staging</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nomor WO Staging</label>
+                <AppSelect
+                  value={stgWo}
+                  onValueChange={(val) => {
+                    setStgWo(val);
+                    const found = stgWos.find((w) => w.woNumber === val);
+                    if (found?.payload?.sealCode) setStgSeal(found.payload.sealCode);
+                  }}
+                  options={stgWos.map((w) => ({ value: w.woNumber, label: `${w.woNumber} (${w.payload?.boxCode || '-'})` }))}
+                  placeholder="-- Pilih WO Staging --"
+                />
               </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Segel QR Box</label>
+                <input required value={stgSeal} onChange={(e) => setStgSeal(e.target.value.toUpperCase())} placeholder="SEAL-0001" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                {busyKey === '/wms/exec/staging' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {busyKey === '/wms/exec/staging' ? 'Memproses...' : 'Terima ke Staging'}
+              </button>
+            </form>
+            <WoDetailPanel
+              wo={stgWos.find((w) => w.woNumber === stgWo)}
+              title="Detail Work Order (WO-STG)"
+              emptyText="Pilih WO-STG aktif untuk melihat detail box & segel serah terima."
+            />
+          </div>
+        )}
 
-              <div className="space-y-4">
-                <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/quarantine', { woNumber: qrtWo, action: qrtAction, serialNumbers: qrtSerials.split(/[\n,]+/) }); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
-                  <h2 className="text-sm font-bold text-rose-700">Tindak Lanjut Karantina Defect</h2>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Nomor WO Karantina</label>
-                    <AppSelect
-                      value={qrtWo}
-                      onValueChange={(val) => {
-                        setQrtWo(val);
-                        const found = wos.find((w) => w.woType === 'WO_QRT' && w.woNumber === val);
-                        if (found?.payload?.defectSerials) setQrtSerials(found.payload.defectSerials.join('\n'));
-                      }}
-                      options={wos.filter((w) => w.woType === 'WO_QRT').map((w) => ({ value: w.woNumber, label: w.woNumber }))}
-                      placeholder="-- Pilih WO Karantina --"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Tindakan Karantina</label>
-                    <AppSelect
-                      isSearchable={false}
-                      value={qrtAction}
-                      onValueChange={(val) => setQrtAction(val)}
-                      options={[
-                        { value: 'RETURN_VENDOR', label: 'Retur ke Produsen (Terbitkan Surat Jalan)' },
-                        { value: 'RE_QC', label: 'Uji Kualitas Ulang (Re-QC)' },
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number Defect (1 per baris)</label>
-                    <textarea rows={3} required value={qrtSerials} onChange={(e) => setQrtSerials(e.target.value)} placeholder="SN Defect" className="w-full px-3 py-2 rounded-xl border font-mono" />
-                  </div>
-                  <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-                    {busyKey === '/wms/exec/quarantine' && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {busyKey === '/wms/exec/quarantine' ? 'Menyimpan...' : 'Simpan Tindak Lanjut'}
-                  </button>
-                </form>
-                <WoDetailPanel compact wo={wos.find((w) => w.woType === 'WO_QRT' && w.woNumber === qrtWo)} title="Detail WO-QRT" emptyText="Pilih WO-QRT aktif untuk melihat detail barang defect." />
+        {tab === 'QRT' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <form onSubmit={(e) => { e.preventDefault(); execPost('/wms/exec/quarantine', { woNumber: qrtWo, action: qrtAction, serialNumbers: qrtSerials.split(/[\n,]+/) }, 'Menyimpan tindak lanjut karantina...'); }} className="bg-white p-5 rounded-2xl border space-y-3 text-xs">
+              <h2 className="text-sm font-bold text-rose-700">Tindak Lanjut Karantina Defect</h2>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Nomor WO Karantina</label>
+                <AppSelect
+                  value={qrtWo}
+                  onValueChange={(val) => {
+                    setQrtWo(val);
+                    const found = qrtWos.find((w) => w.woNumber === val);
+                    if (found?.payload?.defectSerials) setQrtSerials(found.payload.defectSerials.join('\n'));
+                  }}
+                  options={qrtWos.map((w) => ({ value: w.woNumber, label: w.woNumber }))}
+                  placeholder="-- Pilih WO Karantina --"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Tindakan Karantina</label>
+                <AppSelect
+                  isSearchable={false}
+                  value={qrtAction}
+                  onValueChange={(val) => setQrtAction(val)}
+                  options={[
+                    { value: 'RETURN_VENDOR', label: 'Retur ke Produsen (Terbitkan Surat Jalan)' },
+                    { value: 'RE_QC', label: 'Uji Kualitas Ulang (Re-QC)' },
+                  ]}
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Daftar Serial Number Defect (1 per baris)</label>
+                <textarea rows={3} required value={qrtSerials} onChange={(e) => setQrtSerials(e.target.value)} placeholder="SN Defect" className="w-full px-3 py-2 rounded-xl border font-mono" />
+              </div>
+              <button type="submit" disabled={Boolean(busyKey)} className="w-full py-2.5 rounded-xl bg-rose-600 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
+                {busyKey === '/wms/exec/quarantine' && <Loader2 className="w-4 h-4 animate-spin" />}
+                {busyKey === '/wms/exec/quarantine' ? 'Menyimpan...' : 'Simpan Tindak Lanjut'}
+              </button>
+            </form>
+            <WoDetailPanel
+              wo={qrtWos.find((w) => w.woNumber === qrtWo)}
+              title="Detail Work Order (WO-QRT)"
+              emptyText="Pilih WO-QRT aktif untuk melihat detail barang defect."
+            />
+          </div>
+        )}
+
+        {tab === 'RTR_SJ' && (
+          <div className="bg-white rounded-2xl border overflow-hidden text-xs">
+            <div className="px-4 py-3 border-b bg-slate-50 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Surat Jalan Retur Produsen ({returnSjs.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">Konfirmasi pengambilan barang retur oleh pihak produsen.</p>
               </div>
             </div>
-
-            <div className="bg-white rounded-2xl border overflow-hidden text-xs">
-              <div className="px-4 py-3 border-b bg-slate-50 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Surat Jalan Retur Produsen (SJ-RTR)</h3>
-                  <p className="text-[11px] text-slate-500">Konfirmasi pengambilan barang retur oleh pihak produsen.</p>
-                </div>
-              </div>
+            <div className="overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-500 uppercase text-[11px]">
                   <tr>
@@ -643,7 +686,7 @@ export default function WmsExecReceivingPage() {
                 <tbody className="divide-y divide-slate-100">
                   {returnSjs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                         Belum ada Surat Jalan Retur (SJ-RTR).
                       </td>
                     </tr>
@@ -654,7 +697,7 @@ export default function WmsExecReceivingPage() {
                         <td className="px-4 py-3 font-mono">{sj.woNumber}</td>
                         <td className="px-4 py-3">{sj.destination}</td>
                         <td className="px-4 py-3">
-                          <div className="font-bold">{sj.qty} pcs / {Number(sj.totalGrams).toLocaleString('id-ID')} g</div>
+                          <div className="font-bold">{sj.qty} keping / {Number(sj.totalGrams).toLocaleString('id-ID')} g</div>
                           <div className="font-mono text-[10px] text-slate-500">{(sj.serialList || []).join(', ')}</div>
                         </td>
                         <td className="px-4 py-3">
@@ -668,7 +711,7 @@ export default function WmsExecReceivingPage() {
                               <button
                                 type="button"
                                 disabled={Boolean(busyKey)}
-                                onClick={() => execPost(`/wms/delivery-notes/${sj.id}/complete`, {})}
+                                onClick={() => execPost(`/wms/delivery-notes/${sj.id}/complete`, {}, 'Mengonfirmasi pengambilan retur...')}
                                 className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold inline-flex items-center gap-1 disabled:opacity-60"
                               >
                                 {busyKey === `/wms/delivery-notes/${sj.id}/complete` ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
