@@ -73,8 +73,8 @@ export default function WmsOpnamePage() {
       const res = await apiClient.post(`/wms/opname/${id}/approve`, {}, { loadingLabel: 'Menyetujui penyesuaian opname...' });
       showToast.success(res.message);
       loadData();
-    } catch {
-      showToast.error('Gagal menyetujui penyesuaian opname');
+    } catch (err) {
+      showToast.error(err.response?.data?.message || 'Gagal menyetujui penyesuaian opname');
     } finally {
       setApprovingId(null);
     }

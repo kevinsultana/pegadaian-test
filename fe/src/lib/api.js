@@ -71,7 +71,11 @@ apiClient.interceptors.response.use(
     }
     if (error.response) {
       const { status, data } = error.response;
-      const message = data?.message || error.message || 'Terjadi kesalahan pada server';
+      const message =
+        data?.message ||
+        (Array.isArray(data?.errors) ? data.errors.join(', ') : null) ||
+        error.message ||
+        'Terjadi kesalahan pada server';
 
       // Jika sesi login expired atau unauthorized
       if (status === 401 && typeof window !== 'undefined') {
@@ -84,17 +88,15 @@ apiClient.interceptors.response.use(
         }
       }
 
-      // Jika role akses ditolak
-      if (status === 403) {
-        showToast.error(message || 'Akses ditolak: Anda tidak memiliki wewenang untuk tindakan ini.');
-      }
-
       const customError = new Error(message);
       customError.status = status;
       customError.data = data;
+      customError.response = error.response;
       return Promise.reject(customError);
     } else if (error.request) {
-      const networkError = new Error('Gagal terhubung ke server backend API. Pastikan service backend aktif.');
+      const msg = 'Gagal terhubung ke server backend API. Pastikan service backend aktif.';
+      const networkError = new Error(msg);
+      networkError.response = { data: { success: false, message: msg } };
       return Promise.reject(networkError);
     }
 
