@@ -107,6 +107,45 @@ async function createDeliveryNoteTx(tx, {
   });
 }
 
+const REENTRY_ALLOWED_STATUSES = ['RELEASED', 'RETURNED'];
+
+/**
+ * Validasi daftar SN sebelum masuk box (Terima Fisik / Top-Up).
+ * Menolak hanya SN yang masih aktif di inventori lain, sambil mengizinkan
+ * SN berstatus IN_TRANSIT (khusus WO transfer) dan RELEASED/RETURNED (masuk ulang).
+ */
+async function resolveOrRejectExistingItems(tx, sns, { allowInTransit = false, allowReentry = true, actionLabel = 'Penerimaan' } = {}) {
+  const existingItems = await tx.item.findMany({
+    where: { id: { in: sns } },
+    include: { box: true, cabinet: true },
+  });
+  const existingMap = new Map(existingItems.map((it) => [it.id, it]));
+  const conflicts = [];
+
+  for (const item of existingItems) {
+    const canReenter = allowReentry && REENTRY_ALLOWED_STATUSES.includes(item.currentStatus);
+    const canReceiveTransit = allowInTransit && item.currentStatus === 'IN_TRANSIT';
+    if (!canReenter && !canReceiveTransit) {
+      const locParts = [item.outletCode, item.cabinet?.code, item.box?.boxCode].filter(Boolean);
+      const locLabel = locParts.length > 0 ? ` di ${locParts.join(' • ')}` : '';
+      conflicts.push(`${item.id} (${item.currentStatus}${locLabel})`);
+    }
+  }
+
+  if (conflicts.length > 0) {
+    throw Object.assign(
+      new Error(`SN masih aktif terdaftar di sistem (${actionLabel}): ${conflicts.join(', ')}`),
+      { statusCode: 409 }
+    );
+  }
+
+  return {
+    existingMap,
+    newSns: sns.filter((sn) => !existingMap.has(sn)),
+    updatableItems: sns.map((sn) => existingMap.get(sn)).filter(Boolean),
+  };
+}
+
 // =====================================================================
 // 1. WO-RCV (VAULT): TERIMA FISIK -> AUTO-SPAWN WO-TQC (ATAU WO-HLD)
 // =====================================================================
@@ -122,16 +161,18 @@ const execReceiveVault = async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       const wo = await requireActiveWorkOrder(tx, woNumber, ['WO_RCV']);
+      const isTransferReceive = Boolean(wo.rootDocRef?.startsWith('SJ-TRF') || wo.payload?.sjNumber);
       const sCode = !rawSeal || rawSeal === 'AUTO' ? await nextAutoSealCode(tx) : rawSeal;
       const brandCode = wo.brandCode || 'A';
       const weight = Number(wo.weightGrams || 500);
       const product = await tx.product.findUnique({ where: { code: brandCode } });
       if (!product) throw Object.assign(new Error(`Produk ${brandCode} tidak ditemukan`), { statusCode: 404 });
 
-      const dup = await tx.item.findMany({ where: { id: { in: sns } } });
-      if (dup.length > 0) {
-        throw Object.assign(new Error(`SN sudah terdaftar: ${dup.map((d) => d.id).join(', ')}`), { statusCode: 409 });
-      }
+      const { existingMap, newSns, updatableItems } = await resolveOrRejectExistingItems(tx, sns, {
+        allowInTransit: isTransferReceive,
+        allowReentry: true,
+        actionLabel: 'Terima Fisik',
+      });
 
       const sealCheck = await tx.qrSeal.findUnique({ where: { sealCode: sCode } });
       if (sealCheck && sealCheck.status !== 'UNUSED') {
@@ -142,7 +183,12 @@ const execReceiveVault = async (req, res) => {
         ? await tx.qrSeal.update({ where: { id: sealCheck.id }, data: { status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } })
         : await tx.qrSeal.create({ data: { sealCode: sCode, status: 'ACTIVE', woNumber: wo.woNumber, activatedBy: req.user.username, activatedAt: new Date() } });
 
-      const rCab = await tx.cabinet.findFirst({ where: { warehouseCode: wo.whCode, zoneType: 'R' } });
+      const rCab = await tx.cabinet.findFirst({
+        where: { warehouseCode: wo.whCode, zoneType: 'R' },
+        include: { location: true },
+      });
+      const activeLoc = rCab?.location || (await tx.location.findFirst({ where: { warehouseCode: wo.whCode } }));
+      const targetOutletCode = activeLoc?.code || req.outletCode || 'OUTLET-VAULT';
 
       const box = await activateOrCreateBox(tx, bCode, {
         brandCode,
@@ -150,7 +196,7 @@ const execReceiveVault = async (req, res) => {
         ownershipType: wo.ownershipType,
         customerId: wo.customerId,
         status: 'SEALED',
-        outletCode: 'OUTLET-VAULT',
+        outletCode: targetOutletCode,
         cabinetId: rCab?.id || null,
         activeSealId: seal.id,
       });
@@ -162,33 +208,62 @@ const execReceiveVault = async (req, res) => {
       }
       await tx.qrSeal.update({ where: { id: seal.id }, data: { boxId: box.id } });
 
-      await tx.item.createMany({
-        data: sns.map((sn) => ({
-          id: sn,
-          productCode: brandCode,
-          brand: product.brandName,
-          weight,
-          ownershipType: wo.ownershipType,
-          customerId: wo.customerId || null,
-          currentStatus: 'IN_BOX',
-          boxId: box.id,
-          cabinetId: rCab?.id || null,
-          outletCode: 'OUTLET-VAULT',
-        })),
-      });
+      if (newSns.length > 0) {
+        await tx.item.createMany({
+          data: newSns.map((sn) => ({
+            id: sn,
+            productCode: brandCode,
+            brand: product.brandName,
+            weight,
+            ownershipType: wo.ownershipType,
+            customerId: wo.customerId || null,
+            currentStatus: 'IN_BOX',
+            boxId: box.id,
+            cabinetId: rCab?.id || null,
+            outletCode: targetOutletCode,
+          })),
+        });
+      }
+
+      for (const existingItem of updatableItems) {
+        await tx.item.update({
+          where: { id: existingItem.id },
+          data: {
+            productCode: brandCode,
+            brand: product.brandName,
+            weight,
+            ownershipType: wo.ownershipType,
+            customerId: wo.customerId || null,
+            currentStatus: 'IN_BOX',
+            boxId: box.id,
+            cabinetId: rCab?.id || null,
+            outletCode: targetOutletCode,
+          },
+        });
+      }
+
       await tx.itemHistory.createMany({
-        data: sns.map((sn) => ({
-          itemId: sn,
-          woNumber: wo.woNumber,
-          event: 'RECEIVED_AT_VAULT',
-          actor: req.user.username,
-          actorRole: req.user.role,
-          outletCode: req.outletCode || 'OUTLET-VAULT',
-          scannerId: req.scannerId,
-          boxCode: bCode,
-          sealCode: sCode,
-          details: `Diterima fisik & masuk ke ${bCode} (${sCode}) (${wo.rootDocRef || wo.woNumber})`,
-        })),
+        data: sns.map((sn) => {
+          const prev = existingMap.get(sn);
+          const event =
+            prev?.currentStatus === 'IN_TRANSIT'
+              ? 'TRANSFER_RECEIVED_AT_BOX'
+              : prev
+                ? 'REENTRY_RECEIVED_AT_VAULT'
+                : 'RECEIVED_AT_VAULT';
+          return {
+            itemId: sn,
+            woNumber: wo.woNumber,
+            event,
+            actor: req.user.username,
+            actorRole: req.user.role,
+            outletCode: req.outletCode || targetOutletCode,
+            scannerId: req.scannerId,
+            boxCode: bCode,
+            sealCode: sCode,
+            details: `${prev ? `Pindah/Masuk ulang (${prev.currentStatus})` : 'Diterima fisik'} & masuk ke ${bCode} (${sCode}) (${wo.rootDocRef || wo.woNumber})`,
+          };
+        }),
       });
 
       // Update PO jika dari PO-GLD
@@ -1144,21 +1219,30 @@ const execTopupBox = async (req, res) => {
         data: { activeSealId: newSeal.id, status: 'IN_VAULT', outletCode: activeOutlet, cabinetId: targetCab.id },
       });
 
+      const { existingMap: topupExistingMap } = await resolveOrRejectExistingItems(tx, addedSns, {
+        allowInTransit: false,
+        allowReentry: true,
+        actionLabel: 'Top-Up Box',
+      });
+
       for (const sn of addedSns) {
-        await tx.item.create({
-          data: {
-            id: sn,
-            productCode: box.brandCode,
-            brand: prod?.brandName || box.brandCode,
-            weight: box.weightGrams,
-            ownershipType: box.ownershipType,
-            customerId: box.customerId,
-            currentStatus: 'IN_VAULT',
-            outletCode: activeOutlet,
-            boxId: box.id,
-            cabinetId: targetCab.id,
-          },
-        });
+        const existingItem = topupExistingMap.get(sn);
+        const itemData = {
+          productCode: box.brandCode,
+          brand: prod?.brandName || box.brandCode,
+          weight: box.weightGrams,
+          ownershipType: box.ownershipType,
+          customerId: box.customerId,
+          currentStatus: 'IN_VAULT',
+          outletCode: activeOutlet,
+          boxId: box.id,
+          cabinetId: targetCab.id,
+        };
+        if (existingItem) {
+          await tx.item.update({ where: { id: sn }, data: itemData });
+        } else {
+          await tx.item.create({ data: { id: sn, ...itemData } });
+        }
         await tx.itemHistory.create({
           data: {
             itemId: sn,
@@ -1171,7 +1255,7 @@ const execTopupBox = async (req, res) => {
             boxCode: box.boxCode,
             sealCode: newCode,
             cabinetCode: targetCab.code,
-            details: `Top-up ke ${box.boxCode} (${oldCode} VOID -> ${newCode})`,
+            details: `Top-up ke ${box.boxCode} (${oldCode} VOID -> ${newCode})${existingItem ? ` [Masuk ulang dari ${existingItem.currentStatus}]` : ''}`,
           },
         });
       }

@@ -1,13 +1,17 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useAuth } from '@/context/AuthContext';
 import apiClient from '@/lib/api';
 import { showToast } from '@/lib/alerts';
 import { AppSelect } from '@/components/ui';
 import WoDetailPanel from '@/components/wo/WoDetailPanel';
-import { QrCode, CheckCircle2, Printer, X, Loader2, RefreshCw } from 'lucide-react';
+import { QrCode, CheckCircle2, Printer, X, Loader2, RefreshCw, Truck } from 'lucide-react';
+
+const isTransferRcvWo = (w) =>
+  w?.woType === 'WO_RCV' && (String(w.rootDocRef || '').startsWith('SJ-TRF') || Boolean(w.payload?.sjNumber));
 
 export default function WmsExecReceivingPage() {
   const { outletCode, warehouseCode } = useAuth();
@@ -102,7 +106,8 @@ export default function WmsExecReceivingPage() {
       if (qCab && !quarantineCabinetCode) setQuarantineCabinetCode(qCab.code);
       if (cCab && !qcCabinetCode) setQcCabinetCode(cCab.code);
 
-      const firstOf = (t, wh = activeWh) => list.find((w) => w.woType === t && w.whCode === wh);
+      const firstOf = (t, wh = activeWh) =>
+        list.find((w) => w.woType === t && w.whCode === wh && (t !== 'WO_RCV' || !isTransferRcvWo(w)));
       const wRcv = firstOf('WO_RCV');
       setRcvWo(wRcv ? wRcv.woNumber : '');
 
@@ -161,7 +166,8 @@ export default function WmsExecReceivingPage() {
     label: `${c.name} (${c.code} • Zona ${c.zoneType})`,
   }));
 
-  const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeWh);
+  const rcvWos = wos.filter((w) => w.woType === 'WO_RCV' && w.whCode === activeWh && !isTransferRcvWo(w));
+  const transferRcvWos = wos.filter((w) => isTransferRcvWo(w) && w.whCode === activeWh);
   const tqcWos = wos.filter((w) => w.woType === 'WO_TQC');
   const hldRsmCount = wos.filter((w) => w.woType === 'WO_RSM' || w.woType === 'WO_HLD').length;
   const stgWos = wos.filter((w) => w.woType === 'WO_STG');
@@ -240,6 +246,28 @@ export default function WmsExecReceivingPage() {
           const targetQty = Number(selectedRcvWo?.qtyTarget || 0);
 
           return (
+            <div className="space-y-4">
+              {transferRcvWos.length > 0 && (
+                <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50 text-indigo-950 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Truck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold">
+                        {transferRcvWos.length} WO Penerimaan Kiriman Transfer HO → Hub ({transferRcvWos.map((w) => w.woNumber).join(', ')})
+                      </div>
+                      <p className="text-indigo-800 mt-0.5">
+                        Kiriman transfer antar-gudang menggunakan RFID dan tidak dicatat sebagai SN baru di sini, agar SN fisik yang sama dari HO tidak bentrok.
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/wms/exec-outbound"
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shrink-0 transition"
+                  >
+                    Buka Operasional Hub →
+                  </Link>
+                </div>
+              )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               <form
                 onSubmit={(e) => {
@@ -303,10 +331,11 @@ export default function WmsExecReceivingPage() {
                 title="Detail Work Order (WO-RCV)"
                 emptyText={
                   rcvWos.length === 0
-                    ? 'Belum ada WO-RCV aktif (RELEASED) untuk Vault 10.'
+                    ? 'Belum ada WO-RCV stok baru aktif (RELEASED) di cabang ini.'
                     : 'Pilih salah satu WO-RCV pada form di samping untuk melihat detailnya.'
                 }
               />
+            </div>
             </div>
           );
         })()}
